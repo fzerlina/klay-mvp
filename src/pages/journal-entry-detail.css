@@ -1,63 +1,63 @@
 /* Journal entry detail — pages/JournalEntryDetailPage.jsx */
 .jed{padding:20px 28px 0;max-width:1240px;width:100%;margin:0 auto;box-sizing:border-box}
-.jed-back{align-self:flex-start;background:none;border:none;color:var(--color-text-tertiary);font-size:12px;font-family:var(--font-sans);cursor:pointer;padding:4px 0}
-.jed-back:hover{color:var(--color-text-primary)}
+.jed-back{align-self:flex-start;background:none;border:none;color:var(--color-action);font-size:12px;line-height:20px;font-weight:500;font-family:var(--font-sans);cursor:pointer;padding:0;height:22px}
+.jed-back:hover{color:var(--color-action-hover)}
 
 .jed-head{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
 .jed-head-main{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .jed-head-text{min-width:0}
 .jed-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.jed-title{font-family:var(--font-display);font-size:24px;font-weight:700;letter-spacing:-.01em;color:var(--color-text-primary);margin:0}
+.jed-title{font-size:24px;line-height:32px;color:var(--color-text-primary);margin:0;font-family:var(--font-heading);font-weight:400;letter-spacing:0}
 .jed-title-row .je-self-chip{margin-left:0}
-.jed-sub{margin-top:4px;font-size:13px;color:var(--color-text-secondary)}
+.jed-sub{margin-top:4px;font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
 .jed-actions{display:flex;gap:8px;flex-wrap:wrap}
 .jed-actions .drawer-btn{flex:0 0 auto}
 .jed-callout{margin-bottom:14px}
-.jed-stale{margin-bottom:14px;padding:10px 14px;border-radius:10px;background:#FBF0F0;border:1px solid #F0CFCF;color:#7A1F1F;font-size:12.5px;line-height:1.45}
+.jed-stale{margin-bottom:14px;padding:12px;border-radius:10px;background:var(--color-danger-surface);border:none;color:var(--color-danger-text);font-size:12px;line-height:20px}
 
 .jed-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
 .jed-card{background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:16px 18px}
 .jed-side{display:flex;flex-direction:column;gap:14px}
-.jed-card-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-secondary);margin-bottom:12px}
+.jed-card-title{font-size:16px;line-height:26px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--color-text-primary);margin-bottom:12px}
 
-.jed-lines{width:100%;border-collapse:collapse;font-size:12.5px}
-.jed-lines th{text-align:left;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);padding:0 10px 8px;border-bottom:1px solid var(--color-border-subtle)}
-.jed-lines td{padding:10px;border-bottom:1px solid var(--color-border-subtle);vertical-align:top;color:var(--color-text-primary)}
+.jed-lines{width:100%;border-collapse:collapse;font-size:12px;line-height:20px}
+.jed-lines th{text-align:left;height:36px;font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:0;color:var(--color-text-tertiary);background:var(--color-surface-sunken);padding:8px;border-bottom:1px solid var(--color-border-default)}
+.jed-lines td{padding:8px;border-bottom:1px solid var(--color-border-default);vertical-align:top;color:var(--color-text-primary)}
 .jed-lines .num{text-align:right;font-family:var(--font-mono);white-space:nowrap}
-.jed-lines .jed-idx{width:24px;padding-left:0;font-family:var(--font-mono);font-size:11px;color:var(--color-text-tertiary)}
-.jed-lines tfoot td{border-bottom:none;font-weight:700;padding-top:12px}
-.jed-total-lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-secondary)}
-.jed-acct{font-weight:600}
-.jed-code{font-family:var(--font-mono);font-size:11.5px;font-weight:400;color:var(--color-action)}
-.jed-path{font-size:10.5px;color:var(--color-text-tertiary);margin-top:2px}
+.jed-lines .jed-idx{width:24px;padding-left:0;font-family:var(--font-mono);font-size:12px;color:var(--color-text-tertiary)}
+.jed-lines tfoot td{border-bottom:none;font-weight:700;padding-top:8px}
+.jed-total-lbl{font-size:12px;text-transform:uppercase;letter-spacing:0;color:var(--color-text-secondary)}
+.jed-acct{font-weight:500}
+.jed-code{font-family:var(--font-mono);font-size:12px;font-weight:400;color:var(--color-action)}
+.jed-path{font-size:10px;line-height:16px;color:var(--color-text-tertiary);margin-top:2px}
 .jed-dims{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .jed-desc{color:var(--color-text-secondary)}
 .jed-muted{color:var(--color-text-tertiary)}
-.jed-payee{font-size:11.5px;color:var(--color-text-secondary);margin-top:4px}
+.jed-payee{font-size:12px;line-height:20px;color:var(--color-text-secondary);margin-top:4px}
 
 .jed-dl{margin:0;display:flex;flex-direction:column;gap:8px}
-.jed-dl > div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;font-size:12.5px}
+.jed-dl > div{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;font-size:12px;line-height:20px}
 .jed-dl dt{color:var(--color-text-tertiary)}
 .jed-dl dd{margin:0;color:var(--color-text-primary);overflow-wrap:anywhere}
 
 /* Repeats monthly — lib/recurringJournals.js */
 .jed-rec-title{display:flex;align-items:center;gap:8px}
-.jed-rec-status{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:0;text-transform:none;padding:2px 8px;border-radius:9999px;background:var(--color-surface-sunken);color:var(--color-text-secondary)}
-.jed-rec-status.active{background:#E1F5EE;color:#0F6E56}
-.jed-rec-status.paused{background:#FFF8EC;color:#7A5510}
-.jed-rec-desc{font-size:12.5px;font-weight:600;color:var(--color-text-primary)}
-.jed-rec-meta{margin-top:4px;font-size:11.5px;line-height:1.45;color:var(--color-text-tertiary)}
-.jed-rec-next{margin-top:10px;font-size:12px;color:var(--color-text-secondary)}
+.jed-rec-status{margin-left:auto;display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;height:24px;font-size:10px;line-height:16px;font-weight:500;letter-spacing:0;text-transform:none;padding:4px 8px;border:none;border-radius:999px;background:var(--color-surface-light);color:var(--color-text-tertiary)}
+.jed-rec-status.active{background:var(--color-success-surface);color:var(--color-success-text)}
+.jed-rec-status.paused{background:var(--color-warning-surface);color:var(--color-warning-text)}
+.jed-rec-desc{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary)}
+.jed-rec-meta{margin-top:4px;font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.jed-rec-next{margin-top:10px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
 .jed-rec-list{margin-top:12px;display:flex;flex-direction:column;gap:2px}
-.jed-rec-list-lbl{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);margin-bottom:4px}
-.jed-rec-item{display:flex;align-items:center;gap:10px;padding:5px 6px;margin:0 -6px;border:none;border-radius:var(--radius-sm);background:transparent;font-family:var(--font-sans);font-size:12px;color:var(--color-text-primary);cursor:pointer;text-align:left}
+.jed-rec-list-lbl{font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:0;color:var(--color-text-tertiary);margin-bottom:4px}
+.jed-rec-item{display:flex;align-items:center;gap:10px;padding:5px 6px;margin:0 -6px;border:none;border-radius:var(--radius-sm);background:transparent;font-family:var(--font-sans);font-size:12px;line-height:20px;color:var(--color-text-primary);cursor:pointer;text-align:left}
 .jed-rec-item:hover{background:var(--color-surface-sunken)}
 .jed-rec-item-date{flex:1;color:var(--color-text-secondary)}
-.jed-rec-actions{display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border-subtle)}
+.jed-rec-actions{display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border-default)}
 
 .jed-missing{margin-top:24px;padding:20px;border:1px solid var(--color-border-default);border-radius:var(--radius-lg);background:var(--color-surface-raised)}
-.jed-missing-title{font-size:15px;font-weight:700;margin-bottom:6px;color:var(--color-text-primary)}
-.jed-missing p{margin:0;font-size:12.5px;color:var(--color-text-secondary)}
+.jed-missing-title{font-size:16px;line-height:26px;font-weight:500;margin-bottom:6px;color:var(--color-text-primary)}
+.jed-missing p{margin:0;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
 
 @media (max-width:1000px){
   .jed{padding:16px 16px 0}

@@ -403,10 +403,11 @@ function FilterPopover({ values, onChange, vendors: vendorList, exceptionOnly, o
                 key={k}
                 onClick={() => toggleTier(k)}
                 style={{
-                  padding: "5px 11px", borderRadius: 9999, cursor: "pointer", fontSize: 11.5, fontWeight: 600,
-                  border: (draft.tier && draft.tier.has(k)) ? "1px solid var(--color-action)" : "1px solid var(--color-border-default)",
-                  background: (draft.tier && draft.tier.has(k)) ? "var(--color-action-wash)" : "transparent",
-                  color: (draft.tier && draft.tier.has(k)) ? "var(--color-action)" : "var(--color-text-secondary)",
+                  display: "inline-flex", alignItems: "center", gap: 8, height: 35,
+                  padding: "7px 11px", borderRadius: 999, cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: 12, lineHeight: "20px", fontWeight: 500,
+                  border: (draft.tier && draft.tier.has(k)) ? "1px solid var(--color-action-subtle)" : "1px solid var(--color-border-default)",
+                  background: (draft.tier && draft.tier.has(k)) ? "var(--color-action-wash)" : "var(--color-surface-raised)",
+                  color: (draft.tier && draft.tier.has(k)) ? "var(--color-action)" : "var(--color-text-tertiary)",
                 }}
               >
                 {lbl}
@@ -419,7 +420,7 @@ function FilterPopover({ values, onChange, vendors: vendorList, exceptionOnly, o
           <div className="lg-filter-fld-lbl">Amount range (Rp)</div>
           <div className="lg-filter-row2">
             <input type="number" className="lg-filter-input" placeholder="Min" value={draft.minAmount} onChange={(e) => update({ minAmount: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input type="number" className="lg-filter-input" placeholder="Max" value={draft.maxAmount} onChange={(e) => update({ maxAmount: e.target.value })} />
           </div>
         </div>
@@ -434,7 +435,7 @@ function FilterPopover({ values, onChange, vendors: vendorList, exceptionOnly, o
           </div>
           <div className="lg-filter-row2">
             <input type="date" className="lg-filter-input" value={draft.dateFrom} onChange={(e) => update({ dateFrom: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input type="date" className="lg-filter-input" value={draft.dateTo} onChange={(e) => update({ dateTo: e.target.value })} />
           </div>
         </div>

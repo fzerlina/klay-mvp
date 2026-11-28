@@ -363,7 +363,7 @@ function FilterPopover({ values, onChange, onClose, creators = [], posters = [],
           <div className="lg-filter-fld-lbl">Amount range (Rp)</div>
           <div className="lg-filter-row2">
             <input type="number" className="lg-filter-input" placeholder="Min" value={draft.minAmt} onChange={(e) => update({ minAmt: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input type="number" className="lg-filter-input" placeholder="Max" value={draft.maxAmt} onChange={(e) => update({ maxAmt: e.target.value })} />
           </div>
         </div>
@@ -383,7 +383,7 @@ function FilterPopover({ values, onChange, onClose, creators = [], posters = [],
           </div>
           <div className="lg-filter-row2">
             <input type="date" className="lg-filter-input" value={draft.dateFrom} onChange={(e) => update({ dateFrom: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input type="date" className="lg-filter-input" value={draft.dateTo} onChange={(e) => update({ dateTo: e.target.value })} />
           </div>
         </div>

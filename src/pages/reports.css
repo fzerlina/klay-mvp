@@ -1,5 +1,5 @@
 /* ── Reports hub ──────────────────────────────────────────────────────── */
-.rp-lede { margin-top: 6px; font-size: 13px; color: var(--color-text-secondary); }
+.rp-lede { margin-top: 4px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
 .rp-grid {
   display: grid; gap: 14px; padding: 4px 0 32px;
@@ -15,7 +15,7 @@
 }
 .rp-card:hover:not(.soon) {
   border-color: var(--color-border-strong, #C9BFB0);
-  box-shadow: 0 4px 16px rgba(60, 40, 10, 0.06);
+  box-shadow: var(--shadow-1);
   transform: translateY(-1px);
 }
 .rp-card.soon { cursor: default; opacity: .62; }
@@ -30,15 +30,16 @@
 .rp-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .rp-card-title-row { display: flex; align-items: center; gap: 8px; }
 .rp-card-title {
-  font-family: var(--font-display); font-size: 15px; font-weight: 700;
+  font-family: var(--font-sans); font-size: 16px; line-height: 26px; font-weight: 500;
   color: var(--color-text-primary);
 }
 .rp-card-soon {
-  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-  padding: 2px 7px; border-radius: 100px;
-  background: var(--color-surface-sunken, #EFEBE4); color: var(--color-text-tertiary);
+  display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 24px;
+  font-size: 10px; line-height: 16px; font-weight: 500; text-transform: none; letter-spacing: 0;
+  padding: 4px 8px; border: none; border-radius: 999px;
+  background: var(--color-surface-light); color: var(--color-text-tertiary);
 }
-.rp-card-blurb { font-size: 12.5px; line-height: 1.55; color: var(--color-text-secondary); }
+.rp-card-blurb { font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
 .rp-card-arrow {
   flex: 0 0 auto; align-self: center; font-size: 16px; font-weight: 700;
   color: var(--color-text-tertiary);

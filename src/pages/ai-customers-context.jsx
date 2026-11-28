@@ -157,7 +157,7 @@ export function makeCustomersAiContext(customers) {
                   <div className="ai-mini-name">{c.name}</div>
                   <div className="ai-mini-meta">
                     {c.type === "perusahaan" ? "Company" : "Individual"} · term {c.top}
-                    {c.arOverdue && <span style={{ color: "var(--color-danger-text)", fontWeight: 600 }}> · with late invoices</span>}
+                    {c.arOverdue && <span style={{ color: "var(--color-danger-text)", fontWeight: 500 }}> · with late invoices</span>}
                   </div>
                 </div>
                 <div className="ai-mini-amt">{fmtRpShort(c.amount)}</div>

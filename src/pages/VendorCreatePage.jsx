@@ -278,7 +278,7 @@ export default function VendorCreatePage() {
             <div className="fg2">
               <div className="form-fld">
                 <label>Vendor Code</label>
-                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Auto (VND-0xx)" style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }} />
+                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Auto (VND-0xx)" style={{ fontFamily: "var(--font-mono)", fontWeight: 500 }} />
                 <span className="vc-hint">Leave blank to auto-generate</span>
               </div>
               <div className="form-fld">
@@ -531,10 +531,10 @@ export default function VendorCreatePage() {
                       onClick={() => setTier(t.k)}
                       title={t.desc}
                       style={{
-                        padding: "6px 12px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600,
-                        border: tier === t.k ? "1px solid var(--color-action)" : "1px solid var(--color-border-default)",
-                        background: tier === t.k ? "var(--color-action-wash)" : "transparent",
-                        color: tier === t.k ? "var(--color-action)" : "var(--color-text-secondary)",
+                        display: "inline-flex", alignItems: "center", height: 35, boxSizing: "border-box", padding: "7px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12, lineHeight: "20px", fontWeight: 500,
+                        border: tier === t.k ? "1px solid var(--color-action-subtle)" : "1px solid var(--color-border-default)",
+                        background: tier === t.k ? "var(--color-action-wash)" : "var(--color-surface-raised)",
+                        color: tier === t.k ? "var(--color-action)" : "var(--color-text-tertiary)",
                       }}
                     >
                       {t.lbl}

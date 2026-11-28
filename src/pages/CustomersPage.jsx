@@ -59,7 +59,7 @@ function CustomerRow({ r, onClick, onKebab, isAlt, showKebab = true }) {
       </div>
       <div className="lg-cell-date">{npwp || <span className="lg-cell-em-dash">—</span>}</div>
       <div className="lg-cell-date">{termLabel(r.top)}</div>
-      <div style={{ fontSize: 11, color: "var(--color-text-secondary)", textAlign: "right", paddingRight: 14 }}>
+      <div style={{ fontSize: 12, color: "var(--color-text-secondary)", textAlign: "right", paddingRight: 14 }}>
         {r.creditLimit > 0 ? (
           <>
             <span className={r.overLimit ? "lg-credit-used over" : "lg-credit-used"}>{fmtRp(r.ar)}</span>

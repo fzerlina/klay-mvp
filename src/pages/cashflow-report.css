@@ -1,145 +1,146 @@
 /* ── Cash Position & Aging (route /reports/cashflow) ──────────────────────────────────────────────────── */
 .cfr-back {
   background: none; border: none; cursor: pointer; padding: 0 0 6px;
-  font-size: 12px; font-weight: 600; color: var(--color-text-tertiary);
+  font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action);
 }
-.cfr-back:hover { color: #BA5A0E; }
-.cfr-lede { margin-top: 6px; font-size: 13px; color: var(--color-text-secondary); }
+.cfr-back:hover { color: var(--color-action-hover); }
+.cfr-lede { margin-top: 4px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
 /* KPI strip — horizontal inset matches the table tabs' lg-table-wrap (24px). */
 .cfr-insights { padding: 14px 24px 32px; display: flex; flex-direction: column; gap: 18px; }
 .cfr-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .cfr-kpi {
-  padding: 14px 16px; border-radius: 12px;
+  padding: 14px 16px; border-radius: 14px;
   background: var(--color-surface-raised, #fff); border: 1px solid var(--color-border-default);
   border-left: 3px solid var(--color-border-strong, #C9BFB0);
 }
 .cfr-kpi.tone-pay { border-left-color: #A8620C; }
 .cfr-kpi.tone-recv { border-left-color: #2E7D44; }
 .cfr-kpi.tone-neutral { border-left-color: #8A8172; }
-.cfr-kpi-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-tertiary); }
-.cfr-kpi-val { margin-top: 6px; font-family: var(--font-mono); font-size: 18px; font-weight: 700; color: var(--color-text-primary); letter-spacing: -.01em; }
-.cfr-kpi-sub { margin-top: 3px; font-size: 11.5px; color: var(--color-text-secondary); }
+.cfr-kpi-lbl { font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--color-text-tertiary); }
+.cfr-kpi-val { margin-top: 6px; font-family: var(--font-mono); font-size: 20px; line-height: 28px; font-weight: 700; color: var(--color-text-primary); letter-spacing: 0; }
+.cfr-kpi-sub { margin-top: 3px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
 
 /* Two-column side blocks (bars / rankings) */
 .cfr-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cfr-side {
-  padding: 16px; border-radius: 12px;
+  padding: 16px; border-radius: 14px;
   background: var(--color-surface-raised, #fff); border: 1px solid var(--color-border-default);
 }
 .cfr-side-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
-.cfr-side-lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-tertiary); }
-.cfr-side-total { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--color-text-primary); }
+.cfr-side-lbl { font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--color-text-tertiary); }
+.cfr-side-total { font-family: var(--font-mono); font-size: 16px; line-height: 26px; font-weight: 700; color: var(--color-text-primary); }
 
 .cfr-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--color-surface-sunken, #EFEBE4); margin-bottom: 12px; }
 .cfr-bar > span { display: block; }
 
 .cfr-legend { display: flex; flex-direction: column; gap: 6px; }
-.cfr-legend-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+.cfr-legend-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; line-height: 20px; }
 .cfr-legend-lbl { display: inline-flex; align-items: center; gap: 7px; color: var(--color-text-secondary); }
 .cfr-legend-lbl i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 .cfr-legend-amt { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-primary); }
 
-.cfr-side-open { margin-top: 14px; background: none; border: none; cursor: pointer; padding: 0; font-size: 12px; font-weight: 700; color: #BA5A0E; }
+.cfr-side-open { margin-top: 14px; background: none; border: none; cursor: pointer; padding: 0; height: 22px; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action); }
+.cfr-side-open:hover { color: var(--color-action-hover); }
 
 .cfr-rank-row {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
-  padding: 7px 0; background: none; border: 0; border-bottom: 1px solid var(--color-border-subtle); border-radius: 0;
-  font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  padding: 7px 0; background: none; border: 0; border-bottom: 1px solid var(--color-border-default); border-radius: 0;
+  font: inherit; font-size: 12px; line-height: 20px; text-align: left; cursor: pointer;
 }
-.cfr-rank-row:hover .cfr-rank-name { color: #BA5A0E; text-decoration: underline; }
+.cfr-rank-row:hover .cfr-rank-name { color: var(--color-action); text-decoration: underline; }
 .cfr-rank-row:last-child { border-bottom: none; }
 .cfr-rank-name { color: var(--color-text-primary); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfr-rank-amt { font-family: var(--font-mono); font-weight: 700; margin-left: 12px; white-space: nowrap; }
 .cfr-rank-amt.pay { color: #A8620C; }
 .cfr-rank-amt.recv { color: #2E7D44; }
-.cfr-empty-row { padding: 14px 0; font-size: 12.5px; color: var(--color-text-tertiary); }
+.cfr-empty-row { padding: 14px 0; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
 /* Header controls — as-of picker + Export menu */
 .cfr-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-top: 18px; }
-.cfr-asof { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-tertiary); }
+.cfr-asof { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; line-height: 22px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--color-text-primary); }
 .cfr-asof select {
-  font-family: var(--font-sans); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0;
-  padding: 6px 8px; border-radius: var(--radius-sm, 6px); cursor: pointer;
+  font-family: var(--font-sans); font-size: 14px; line-height: 22px; font-weight: 400; text-transform: none; letter-spacing: 0;
+  height: 37px; padding: 7px 11px; border-radius: 6px; cursor: pointer;
   background: var(--color-surface-raised, #fff); color: var(--color-text-primary);
   border: 1px solid var(--color-border-default);
 }
 .cfr-btn {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  font-family: var(--font-sans); font-size: 12px; font-weight: 600; padding: 7px 13px; cursor: pointer;
-  background: var(--color-surface-raised, #fff); color: var(--color-text-secondary);
-  border: 1px solid var(--color-border-default); border-radius: var(--radius-sm, 6px);
+  box-sizing: border-box; height: 35px; font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; padding: 7px 11px; cursor: pointer;
+  background: var(--color-surface-raised); color: var(--color-action);
+  border: 1px solid var(--color-border-default); border-radius: 10px;
 }
-.cfr-btn:hover { background: var(--color-surface-sunken); border-color: var(--color-border-strong, #C9BFB0); }
+.cfr-btn:hover { background: var(--color-action-wash); border-color: var(--color-border-default); }
 .cfr-btn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .cfr-exp { position: relative; }
 .cfr-exp-menu {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; min-width: 160px; padding: 6px;
   background: var(--color-surface-raised, #fff); border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-md, 10px); box-shadow: 0 6px 20px rgba(0,0,0,.1);
+  border-radius: var(--radius-md, 10px); box-shadow: var(--shadow-1);
 }
 .cfr-exp-item {
   display: block; width: 100%; text-align: left; padding: 7px 10px; cursor: pointer;
   background: none; border: none; border-radius: var(--radius-sm, 6px);
-  font-family: var(--font-sans); font-size: 12px; font-weight: 500; color: var(--color-text-secondary);
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary);
 }
 .cfr-exp-item:hover { background: var(--color-surface-sunken); color: var(--color-text-primary); }
 
 /* Tabs + Summary/Detail toggle share one underline */
-.cfr-tabbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 18px; border-bottom: 1px solid var(--color-border-subtle); }
+.cfr-tabbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 18px; border-bottom: 1px solid var(--color-border-default); }
 .cfr-tabbar .cc-tabs { margin-top: 0; border-bottom: none; }
-.cfr-seg { display: inline-flex; margin-bottom: 6px; padding: 2px; border-radius: 8px; background: var(--color-surface-sunken, #EFEBE4); }
+.cfr-seg { display: inline-flex; margin-bottom: 6px; padding: 2px; border-radius: 10px; background: var(--color-surface-sunken, #EFEBE4); }
 .cfr-seg button {
-  font-family: var(--font-sans); font-size: 11.5px; font-weight: 600; padding: 4px 12px; cursor: pointer;
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; padding: 4px 12px; cursor: pointer;
   background: none; border: none; border-radius: 6px; color: var(--color-text-tertiary);
 }
-.cfr-seg button.on { background: var(--color-surface-raised, #fff); color: var(--color-text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.cfr-seg button.on { background: var(--color-surface-raised); color: var(--color-text-primary); box-shadow: var(--shadow-1); }
 
 /* Cash on hand */
 .cfr-cash {
-  padding: 16px; border-radius: 12px;
+  padding: 16px; border-radius: 14px;
   background: var(--color-surface-raised, #fff); border: 1px solid var(--color-border-default);
 }
-.cfr-side-total em { font-style: normal; font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--color-text-tertiary); margin-left: 4px; }
+.cfr-side-total em { font-style: normal; font-family: var(--font-sans); font-size: 12px; font-weight: 500; color: var(--color-text-tertiary); margin-left: 4px; }
 .cfr-cash-cols, .cfr-cash-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 130px 170px; gap: 12px; align-items: center; }
-.cfr-cash-cols { padding: 0 0 6px; border-bottom: 1px solid var(--color-border-subtle); font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--color-text-tertiary); }
+.cfr-cash-cols { padding: 0 0 6px; border-bottom: 1px solid var(--color-border-default); font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: 0; text-transform: uppercase; color: var(--color-text-tertiary); }
 .cfr-cash-cols > div:last-child, .cfr-cash-amt { text-align: right; }
-.cfr-cash-row { padding: 7px 0; border-bottom: 1px solid var(--color-border-subtle); font-size: 12.5px; }
+.cfr-cash-row { padding: 7px 0; border-bottom: 1px solid var(--color-border-default); font-size: 12px; line-height: 20px; }
 .cfr-cash-acct { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cfr-cash-acct i { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
 .cfr-cash-name { color: var(--color-text-primary); font-weight: 500; white-space: nowrap; }
 .cfr-cash-name sup { color: #BA5A0E; margin-left: 1px; }
-.cfr-cash-meta { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cfr-cash-group { font-size: 11.5px; color: var(--color-text-secondary); }
-.cfr-cash-rec { font-size: 11.5px; color: var(--color-text-secondary); white-space: nowrap; }
+.cfr-cash-meta { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfr-cash-group { font-size: 12px; color: var(--color-text-secondary); }
+.cfr-cash-rec { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
 .cfr-cash-rec.muted { color: var(--color-text-tertiary); }
-.cfr-cash-amt { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--color-text-primary); white-space: nowrap; }
-.cfr-cash-sub { display: flex; justify-content: space-between; padding: 9px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--color-text-primary); }
+.cfr-cash-amt { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--color-text-primary); white-space: nowrap; }
+.cfr-cash-sub { display: flex; justify-content: space-between; padding: 9px 0 4px; font-size: 12px; line-height: 20px; font-weight: 700; color: var(--color-text-primary); }
 .cfr-cash-sub span:last-child { font-family: var(--font-mono); }
 .cfr-cash-sub.muted { color: var(--color-text-secondary); }
-.cfr-cash-sec { margin-top: 14px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border-subtle); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-tertiary); }
-.cfr-cash-foot { margin-top: 10px; font-size: 11.5px; color: var(--color-text-tertiary); line-height: 1.5; }
+.cfr-cash-sec { margin-top: 14px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border-default); font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0; color: var(--color-text-tertiary); }
+.cfr-cash-foot { margin-top: 10px; font-size: 12px; color: var(--color-text-tertiary); line-height: 20px; }
 
-.cfr-side-note { margin-top: 10px; font-size: 11.5px; color: var(--color-text-tertiary); }
+.cfr-side-note { margin-top: 10px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
 /* Aging tables — the few bits the shared ap-aging.css doesn't carry */
 .cfr-party-link { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; }
-.cfr-party-link:hover { color: #BA5A0E; text-decoration: underline; }
-.cfr-tag { font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; background: var(--color-warning-surface, #FFF4DC); color: var(--color-warning-text, #8A5A00); }
+.cfr-party-link:hover { color: var(--color-action); text-decoration: underline; }
+.cfr-tag { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; font-family: var(--font-mono); font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: 0; padding: 4px 8px; border: none; border-radius: 999px; background: var(--color-warning-surface); color: var(--color-warning-text); }
 .apa-at-vendor.cfr-row-static { cursor: default; }
 /* Ledger tie-out — an aging total checked against its GL control account. */
-.cfr-tie { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; font-size: 11.5px; }
-.cfr-tie-mark { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; font-size: 9.5px; font-weight: 800; }
+.cfr-tie { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; font-size: 12px; line-height: 20px; }
+.cfr-tie-mark { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; font-size: 10px; font-weight: 700; }
 .cfr-tie.ok .cfr-tie-mark { background: var(--color-success-surface); color: var(--color-success-text); }
 .cfr-tie.off .cfr-tie-mark { background: var(--color-danger-surface); color: var(--color-danger-text); }
-.cfr-tie-state { font-weight: 600; }
+.cfr-tie-state { font-weight: 500; }
 .cfr-tie.ok .cfr-tie-state { color: var(--color-success-text); }
 .cfr-tie.off .cfr-tie-state { color: var(--color-danger-text); }
-.cfr-tie-link { border: 0; background: none; padding: 0; font: inherit; color: var(--color-text-tertiary); cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-default); text-underline-offset: 2px; }
-.cfr-tie-link:hover { color: var(--color-action); }
-.cfr-table-tie { padding: 10px 18px 2px; border-top: 1px solid var(--color-border-subtle); }
+.cfr-tie-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: var(--color-action); cursor: pointer; text-decoration: none; }
+.cfr-tie-link:hover { color: var(--color-action-hover); text-decoration: underline; text-underline-offset: 2px; }
+.cfr-table-tie { padding: 8px 8px 0; border-top: 1px solid var(--color-border-default); }
 .cfr-table-tie .cfr-tie { margin: 0 0 8px; }
-.cfr-table-note { padding: 10px 18px 14px; font-size: 11.5px; color: var(--color-text-tertiary); line-height: 1.5; border-top: 1px solid var(--color-border-subtle); }
+.cfr-table-note { padding: 8px; font-size: 12px; color: var(--color-text-tertiary); line-height: 20px; border-top: 1px solid var(--color-border-default); }
 
 /* Print / PDF — index.css hides .sb / .no-print and shows .print-only. The
    aging grids drop their fixed scroll widths so all columns fit A4. */

@@ -112,7 +112,7 @@ export default function StockTimeline({ movements, unitLabel, locations, onRecor
         <div><div className="stl-sum-lbl">Opening</div><div className="stl-sum-val">{n(summary.opening)}</div></div>
         <div><div className="stl-sum-lbl">In</div><div className="stl-sum-val rm-pos">+{n(summary.inQ)}</div></div>
         <div><div className="stl-sum-lbl">Out</div><div className="stl-sum-val rm-neg">−{n(summary.outQ)}</div></div>
-        <div><div className="stl-sum-lbl">Closing</div><div className="stl-sum-val">{n(summary.closing)} <span style={{ fontSize: 11, fontWeight: 500 }}>{unitLabel}</span></div></div>
+        <div><div className="stl-sum-lbl">Closing</div><div className="stl-sum-val">{n(summary.closing)} <span style={{ fontSize: 10, fontWeight: 500 }}>{unitLabel}</span></div></div>
       </div>
 
       {days.length === 0 && <div className="stl-empty">No movements in this period.</div>}

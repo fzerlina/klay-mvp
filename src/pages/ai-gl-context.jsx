@@ -36,7 +36,7 @@ export function computeGlInsights({
         <strong className="lg-ai-strong">{daysToClose} days</strong> tersisa before closing{" "}
         {period} — GL{" "}
         {isBalanced ? (
-          <span style={{ color: "var(--color-success-text)", fontWeight: 600 }}>balanced</span>
+          <span style={{ color: "var(--color-success-text)", fontWeight: 500 }}>balanced</span>
         ) : (
           <span className="lg-ai-danger">unbalanced</span>
         )}

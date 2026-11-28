@@ -522,7 +522,7 @@ function FilterPopover({ values, onChange, customers: custList, onClose }) {
               value={draft.minAmount}
               onChange={(e) => update({ minAmount: e.target.value })}
             />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input
               type="number"
               className="lg-filter-input"
@@ -558,7 +558,7 @@ function FilterPopover({ values, onChange, customers: custList, onClose }) {
               value={draft.dateFrom}
               onChange={(e) => update({ dateFrom: e.target.value })}
             />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input
               type="date"
               className="lg-filter-input"
@@ -1499,7 +1499,7 @@ export default function InvoicesPage() {
                     </div>
                     <div className="drawer-stat-card">
                       <div className="drawer-stat-lbl">Payment Status</div>
-                      <div className={`drawer-stat-val${selected.payStatus==="paid"?" success":selected.payStatus==="overdue"?" danger":""}`} style={{ fontSize: 13 }}>
+                      <div className={`drawer-stat-val${selected.payStatus==="paid"?" success":selected.payStatus==="overdue"?" danger":""}`} style={{ fontSize: 14 }}>
                         {PAY_LABEL[selected.payStatus] || selected.payStatus}
                       </div>
                     </div>
@@ -1564,30 +1564,30 @@ export default function InvoicesPage() {
                 <div className="drawer-section">
                   <div className="drawer-section-title">AI Insight</div>
                   {selected.isAI && (
-                    <div style={{ padding: 12, background: "var(--ai-surface)", border: "1px solid var(--ai-border)", borderRadius: "var(--radius-md)", marginBottom: 10 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--color-action)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>✦ Created by AI</div>
-                      <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: 1.55 }}>
+                    <div style={{ padding: 12, background: "var(--color-action-wash)", border: "none", borderRadius: "var(--radius-md)", color: "var(--color-action)", marginBottom: 10 }}>
+                      <div style={{ fontSize: 14, lineHeight: "22px", fontWeight: 700, color: "var(--color-action)", marginBottom: 2 }}>✦ Created by AI</div>
+                      <div style={{ fontSize: 12, color: "var(--color-action)", lineHeight: "20px" }}>
                         This invoice was auto-generated from the customer PO. OCR confidence average <strong>96%</strong>. Mato sure any manually edited fields are finalized before sending.
                       </div>
                     </div>
                   )}
                   {selected.payStatus === "overdue" && (
-                    <div style={{ padding: 12, background: "var(--color-danger-surface)", border: "1px solid var(--color-danger-border)", borderRadius: "var(--radius-md)", marginBottom: 10 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--color-danger-text)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>⚠ Past Due</div>
-                      <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: 1.55 }}>
+                    <div style={{ padding: 12, background: "var(--color-danger-surface)", border: "none", borderRadius: "var(--radius-md)", color: "var(--color-danger-text)", marginBottom: 10 }}>
+                      <div style={{ fontSize: 14, lineHeight: "22px", fontWeight: 700, color: "var(--color-danger-text)", marginBottom: 2 }}>⚠ Past Due</div>
+                      <div style={{ fontSize: 12, color: "var(--color-danger-text)", lineHeight: "20px" }}>
                         Invoice ini already passes due. Klay AI menyarankan reminder to <strong>{selected.customerName}</strong>{selected.custEmail && ` via ${selected.custEmail}`}.
                       </div>
                     </div>
                   )}
                   {selected.payStatus === "paid" && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, background: "var(--color-success-surface)", border: "1px solid var(--color-success-border)", borderRadius: "var(--radius-md)", fontSize: 12, color: "var(--color-success-text)", marginBottom: 10 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: 12, background: "var(--color-success-surface)", border: "none", borderRadius: "var(--radius-md)", fontSize: 12, lineHeight: "20px", color: "var(--color-success-text)", marginBottom: 10 }}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                       This invoice is already paid — no action needed.
                     </div>
                   )}
-                  <div style={{ padding: 12, background: "var(--color-surface-sunken)", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)" }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-tertiary)", textTransform: "uppercase", letterSpacing: ".04em", marginBottom: 4 }}>Customer Pattern</div>
-                    <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: 1.55 }}>
+                  <div style={{ padding: 12, background: "var(--color-surface-light)", border: "none", borderRadius: "var(--radius-md)", color: "var(--color-text-secondary)" }}>
+                    <div style={{ fontSize: 14, lineHeight: "22px", fontWeight: 700, color: "var(--color-text-primary)", marginBottom: 2 }}>Customer Pattern</div>
+                    <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: "20px" }}>
                       {selected.customerName} typically pays in <strong>NET 30</strong>. Klay will trigger a reminder automatically 3 days before the due date.
                     </div>
                   </div>

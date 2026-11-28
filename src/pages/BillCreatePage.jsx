@@ -1105,7 +1105,7 @@ export default function BillCreatePage() {
                 </thead>
                 <tbody>
                   {items.length === 0 && (
-                    <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--color-text-tertiary)", padding: 12, fontSize: 11 }}>No items yet — add one below.</td></tr>
+                    <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--color-text-tertiary)", padding: 12, fontSize: 12 }}>No items yet — add one below.</td></tr>
                   )}
                   {items.map((it, i) => {
                     const sub = (Number(it.qty) || 0) * (Number(it.price) || 0);
@@ -1119,7 +1119,7 @@ export default function BillCreatePage() {
                         <td><input type="text" value={fmtNum(it.price)} style={{ textAlign: "right", fontFamily: "var(--font-mono)" }} onChange={(e) => updateRow(i, { price: parseInt(e.target.value.replace(/\./g, "")) || 0 })} /></td>
                         <td><input type="text" value={fmtNum(sub)} readOnly style={{ textAlign: "right", fontWeight: 700, fontFamily: "var(--font-mono)" }} /></td>
                         <td>
-                          <select value={it.acct} onChange={(e) => updateRow(i, { acct: e.target.value })} style={{ fontSize: 11 }}>
+                          <select value={it.acct} onChange={(e) => updateRow(i, { acct: e.target.value })} style={{ fontSize: 12 }}>
                             {pickerAccounts.map((a) => (
                               <option key={a.code} value={a.code}>{a.code} · {a.name}</option>
                             ))}

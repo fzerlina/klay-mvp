@@ -654,7 +654,7 @@
   transition: all .1s ease;
   white-space: nowrap;
 }
-.gl-chip:hover { border-color: #c8c2ba; color: var(--color-text-secondary, #2E2B27); }
+.gl-chip:hover { border-color: var(--color-system-sky); color: var(--color-text-secondary, #2E2B27); }
 .gl-chip.on    { background: var(--color-action, #1A46C8); color: #fff; border-color: var(--color-action, #1A46C8); }
 
 .gl-f-right {
@@ -679,7 +679,7 @@
   transition: all .1s ease;
   font-family: var(--font-sans, sans-serif);
 }
-.gl-f-filter-btn:hover { border-color: #c8c2ba; color: var(--color-text-secondary, #2E2B27); }
+.gl-f-filter-btn:hover { border-color: var(--color-system-sky); color: var(--color-text-secondary, #2E2B27); }
 .gl-f-filter-btn svg   { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.5; }
 
 .gl-f-badge {
@@ -862,7 +862,7 @@
   cursor: pointer;
   transition: all .1s ease;
 }
-.gl-ai-btn-valid:hover { border-color: #c8c2ba; background: var(--color-surface-sunken, #F4F0EB); }
+.gl-ai-btn-valid:hover { border-color: var(--color-system-sky); background: var(--color-surface-sunken, #F4F0EB); }
 
 .gl-ai-btn-reklas {
   font-family: var(--font-sans, sans-serif);
@@ -1218,7 +1218,7 @@
   cursor: pointer;
   transition: border-color .1s ease, color .1s ease;
 }
-.gl-btn-ghost:hover { border-color: #c8c2ba; color: var(--color-text-secondary, #2E2B27); }
+.gl-btn-ghost:hover { border-color: var(--color-system-sky); color: var(--color-text-secondary, #2E2B27); }
 
 .gl-btn-primary {
   display: inline-flex;
