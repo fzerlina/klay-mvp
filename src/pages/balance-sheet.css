@@ -15,7 +15,7 @@
 
 /* Retained earnings carries the earlier years rolled in — said quietly. */
 .bs-rolled {
-  margin-left: 8px; font-size: 10.5px; color: var(--color-text-tertiary);
+  margin-left: 8px; font-size: 10px; line-height: 16px; color: var(--color-text-tertiary);
   border-bottom: 1px dotted var(--color-text-tertiary); cursor: help; white-space: nowrap;
 }
 

@@ -351,7 +351,7 @@ export default function ApAgingTable({ asOf = todayIso(), view = "detail", payme
                     <div>{formatRupiah(grandTotals.b61_90)}</div>
                     <div>{formatRupiah(grandTotals.b91_120)}</div>
                     <div>{formatRupiah(grandTotals.b_gt120)}</div>
-                    <div style={{ color: grandTotals.accrual > 0 ? "#9FCFFF" : "rgba(255,255,255,.4)" }}>
+                    <div style={{ color: grandTotals.accrual > 0 ? "var(--color-action)" : "var(--color-text-disabled)" }}>
                       {grandTotals.accrual > 0 ? formatRupiah(grandTotals.accrual) : "—"}
                     </div>
                     <div>{formatRupiah(grandTotals.total)}</div>

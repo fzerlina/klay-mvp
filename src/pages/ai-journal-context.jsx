@@ -323,7 +323,7 @@ export function makeJournalAiContext(entries) {
       <div className="ai-mini-table">
         {list.slice(0, limit).map((e) => (
           <div className="ai-mini-row" key={e.je_number}>
-            <div className="ai-mini-av" style={{ fontSize: 9 }}>{e.je_number.slice(-3)}</div>
+            <div className="ai-mini-av" style={{ fontSize: 10 }}>{e.je_number.slice(-3)}</div>
             <div className="ai-mini-body">
               <div className="ai-mini-name">{e.je_number}</div>
               <div className="ai-mini-meta">{e.memo}</div>

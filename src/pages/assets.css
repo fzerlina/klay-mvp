@@ -4,7 +4,8 @@
    items.css/item-detail.css do for Item Master — only what is genuinely new
    to this module lives here. */
 
-.fa-lede { margin-top: 6px; font-size: 13px; color: var(--color-text-secondary); max-width: 640px; }
+/* Page subtitle */
+.fa-lede { margin-top: 4px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); max-width: 640px; }
 
 /* ── Register list grid ──────────────────────────────────────────────────── */
 .fa-scroll { overflow-x: auto; }
@@ -15,47 +16,53 @@
   grid-template-columns: 88px minmax(128px, 1fr) 84px 108px 100px 138px 138px 146px 128px;
   gap: 10px;
   align-items: center;
-  padding: 11px 18px;
+  padding: 8px;
 }
+/* Table header row */
 .fa-col-header {
   background: var(--color-surface-sunken);
-  font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  min-height: 36px; box-sizing: border-box;
+  font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: normal; text-transform: uppercase;
   color: var(--color-text-tertiary);
-  padding: 9px 18px;
-  border-bottom: .5px solid var(--color-border-default);
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--color-border-default);
 }
-.fa-row { border-bottom: 1px solid var(--color-border-subtle); cursor: pointer; font-size: 12.5px; }
-.fa-row:hover { background: var(--color-surface-hover, #F7F4EE); }
+/* Table body row */
+.fa-row { background: var(--color-surface-raised); border-bottom: 1px solid var(--color-border-default); cursor: pointer; font-size: 12px; line-height: 20px; color: var(--color-text-primary); }
+.fa-row:hover { background: var(--color-surface-base); }
 .fa-num { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
 .fa-col-header .fa-num { font-family: inherit; }
-.fa-tag { font-family: var(--font-mono); font-size: 11.5px; color: var(--color-text-secondary); white-space: nowrap; }
-.fa-name { font-weight: 600; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-tag { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.fa-name { font-weight: 500; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-value { font-weight: 700; color: var(--color-text-primary); }
 .fa-dash { color: var(--color-text-tertiary); }
-.fa-class { font-size: 11.5px; color: var(--color-text-secondary); white-space: nowrap; }
+.fa-class { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
 
 /* A figure the schedule can't compute — never a bare zero. */
-.fa-none { color: var(--color-text-tertiary); font-size: 11.5px; font-style: italic; }
+.fa-none { color: var(--color-text-tertiary); font-size: 12px; font-style: italic; }
 
 /* Status pill — extends vd-status with the two lifecycle tones Item Master
    never needed (Paused; Disposed/Cancelled both read as Closed). */
-.vd-status.paused { background: var(--warning-surface); color: var(--warning-text); border-color: var(--warning-border); }
-.vd-status.closed { background: var(--color-surface-sunken); color: var(--color-text-tertiary); border-color: var(--color-border-default); }
+.vd-status.paused { background: var(--color-warning-surface); color: var(--color-warning-text); }
+.vd-status.closed { background: var(--color-surface-light); color: var(--color-text-tertiary); }
 
 /* Locked-field marker (scheduleLocked) */
-.fa-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; letter-spacing: .02em; color: var(--color-text-tertiary); }
+.fa-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: .02em; color: var(--color-text-tertiary); }
 .fa-lock svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2.2; }
-.fa-fld-tag { margin-left: 6px; padding: 1px 6px; border-radius: 9999px; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: var(--color-surface-sunken); color: var(--color-text-tertiary); }
-.fac-note { padding: 10px 12px; border: 1px solid var(--color-border-default); border-left: 3px solid var(--color-border-strong, #C9BFB0); border-radius: 6px; background: var(--color-surface-sunken); font-size: 12px; line-height: 1.55; color: var(--color-text-secondary); }
+/* Gated-field tag (badge xs, neutral) */
+.fa-fld-tag { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; margin-left: 6px; padding: 4px 8px; border-radius: var(--radius-full); font-size: 10px; line-height: 16px; font-weight: 500; text-transform: none; letter-spacing: normal; background: var(--color-surface-light); color: var(--color-text-tertiary); border: none; white-space: nowrap; }
+/* Explanatory note (neutral banner) */
+.fac-note { padding: 12px; border: none; border-radius: var(--radius-md); background: var(--color-surface-sunken); font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
 
 /* Schedule table (reuses vd-tx-table conventions) */
 .fa-sched-row.suspended { color: var(--color-text-tertiary); font-style: italic; }
 .fa-sched-row.revised td { border-top: 2px solid var(--color-action); }
-.fa-journal-row { background: var(--color-surface-sunken); font-size: 11.5px; }
-.fa-journal-row td { padding-top: 5px; padding-bottom: 5px; border-bottom: 1px solid var(--color-border-subtle); }
-.fa-sched-tag { font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 9999px; margin-left: 6px; }
-.fa-sched-tag.paused { background: var(--warning-surface); color: var(--warning-text); }
-.fa-sched-tag.revised { background: var(--color-action-wash, #E8EDFB); color: var(--color-action); }
+.fa-journal-row { background: var(--color-surface-sunken); font-size: 12px; }
+.fa-journal-row td { padding-top: 4px; padding-bottom: 4px; background: var(--color-surface-base); border-bottom: 1px solid var(--color-border-default); }
+/* Schedule-row tag (badge xs) */
+.fa-sched-tag { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: normal; text-transform: none; padding: 4px 8px; border-radius: var(--radius-full); border: none; margin-left: 6px; white-space: nowrap; font-style: normal; }
+.fa-sched-tag.paused { background: var(--color-warning-surface); color: var(--color-warning-text); }
+.fa-sched-tag.revised { background: var(--color-action-wash); color: var(--color-action); }
 
 
 /* ── The three status axes ───────────────────────────────────────────────────
@@ -63,15 +70,16 @@
    is a small badge that only appears when it isn't Active, and the operational
    status is deliberately the quietest thing on the row — it moves no money. */
 
-/* Lifecycle badge (Draft / Void) */
+/* Lifecycle badge (Draft / Void) — badge xs */
 .fa-life {
-  margin-left: 8px; padding: 1px 7px; border-radius: 9999px;
-  font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
-  background: var(--color-surface-sunken); color: var(--color-text-tertiary);
-  border: 1px solid var(--color-border-default); vertical-align: middle;
+  display: inline-flex; align-items: center; height: 24px; box-sizing: border-box;
+  margin-left: 8px; padding: 4px 8px; border-radius: var(--radius-full);
+  font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: normal; text-transform: none;
+  background: var(--color-surface-light); color: var(--color-text-tertiary);
+  border: none; vertical-align: middle; white-space: nowrap;
 }
-.fa-life.draft { background: var(--color-surface-sunken); }
-.fa-life.closed { background: var(--color-danger-surface); color: var(--color-danger-text); border-color: var(--color-danger-border); }
+.fa-life.draft { background: var(--color-action-wash); color: var(--color-action); }
+.fa-life.closed { background: var(--color-danger-surface); color: var(--color-danger-text); }
 
 /* Operational status uses the SAME pill as the book status (.vd-status plus a
    tone), so the two axes are read the same way. On the detail page it is also
@@ -90,32 +98,35 @@
   background-repeat: no-repeat;
 }
 .fa-status-select:hover:not(:disabled) { filter: brightness(0.96); }
-.fa-status-select:disabled { cursor: default; opacity: .75; background-image: none; padding-right: 10px; }
+.fa-status-select:disabled { cursor: default; opacity: .75; background-image: none; padding-right: 8px; }
 .fa-status-select option { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--color-text-primary); background: var(--color-surface-raised); }
 
 /* Section divider inside the edit dialog */
 .fa-edit-sec {
-  margin: 18px 0 2px; padding-top: 14px; border-top: 1px solid var(--color-border-subtle);
-  font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--color-text-tertiary);
+  margin: 18px 0 2px; padding-top: 14px; border-top: 1px solid var(--color-border-default);
+  font-size: 16px; line-height: 26px; font-weight: 500; letter-spacing: normal; text-transform: none;
+  color: var(--color-text-primary);
 }
-.fa-edit-input { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border-default); border-radius: 6px; background: var(--color-surface-raised); }
+/* Input */
+.fa-edit-input { width: 100%; height: 37px; box-sizing: border-box; padding: 7px 11px; border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); background: var(--color-surface-raised); font-family: var(--font-sans); font-size: 14px; line-height: 22px; font-weight: 400; color: var(--color-text-primary); }
+.fa-edit-input::placeholder { color: var(--color-text-disabled); }
+.fa-edit-input:focus { outline: none; border-color: var(--color-action); }
 .fa-op-unset {
-  background: var(--color-surface-sunken); color: var(--color-text-tertiary);
-  border-style: dashed; border-color: var(--color-border-default);
+  background: var(--color-surface-light); color: var(--color-text-tertiary);
 }
 
 
 /* Where the floor and the books disagree */
 .fa-conflict { display: inline-flex; margin-left: 6px; vertical-align: middle; }
-.fa-conflict svg { width: 12px; height: 12px; stroke: var(--warning-text); fill: none; stroke-width: 2; stroke-linejoin: round; }
+.fa-conflict svg { width: 12px; height: 12px; stroke: var(--color-warning-text); fill: none; stroke-width: 2; stroke-linejoin: round; }
 
+/* Banner */
 .fa-flag {
-  border-radius: var(--radius-md); padding: 11px 14px; font-size: 12.5px; line-height: 1.55;
-  margin-bottom: 8px; border: 1px solid;
+  border-radius: var(--radius-md); padding: 12px; font-size: 12px; line-height: 20px;
+  margin-bottom: 8px; border: none;
 }
-.fa-flag.review { background: var(--warning-surface); border-color: var(--warning-border); color: var(--warning-text); }
-.fa-flag.advisory { background: var(--color-surface-sunken); border-color: var(--color-border-default); color: var(--color-text-secondary); }
+.fa-flag.review { background: var(--color-warning-surface); color: var(--color-warning-text); }
+.fa-flag.advisory { background: var(--color-action-wash); color: var(--color-action); }
 
-/* One line under each axis on the detail page saying what it does */
-.fa-axis-note { display: block; margin-top: 3px; font-size: 11px; line-height: 1.5; color: var(--color-text-tertiary); font-weight: 400; }
+/* One line under each axis on the detail page saying what it does (hint) */
+.fa-axis-note { display: block; margin-top: 2px; font-size: 12px; line-height: 20px; color: var(--color-text-disabled); font-weight: 400; }

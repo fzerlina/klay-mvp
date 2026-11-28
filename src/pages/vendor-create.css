@@ -2,7 +2,7 @@
 
 /* Required marker */
 .vc-req{color:var(--color-danger-text);margin-left:2px}
-.vc-hint{font-size:10px;color:var(--color-text-tertiary);margin-top:2px}
+.vc-hint{font-size:12px;line-height:20px;color:var(--color-text-disabled);margin-top:2px}
 
 /* Photo upload row */
 .vc-photo{display:flex;align-items:center;gap:14px}
@@ -11,16 +11,17 @@
 .vc-photo-preview img{width:100%;height:100%;object-fit:cover}
 .vc-photo-preview svg{width:20px;height:20px;stroke:var(--color-border-default);fill:none;stroke-width:1.5}
 .vc-photo-info{flex:1;min-width:0}
-.vc-photo-title{font-size:12px;font-weight:600;color:var(--color-text-primary);margin-bottom:3px;display:flex;align-items:center;gap:6px}
-.vc-photo-optional{font-size:10px;font-weight:400;color:var(--color-text-tertiary)}
-.vc-photo-sub{font-size:11px;color:var(--color-text-tertiary);line-height:1.4}
-.vc-photo-btn{font-family:var(--font-sans);font-size:11px;font-weight:600;padding:6px 12px;background:var(--color-surface-sunken);color:var(--color-text-secondary);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);cursor:pointer;transition:all var(--transition-fast);white-space:nowrap}
-.vc-photo-btn:hover{background:#fff;border-color:var(--color-action);color:var(--color-action)}
+.vc-photo-title{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary);margin-bottom:3px;display:flex;align-items:center;gap:6px}
+.vc-photo-optional{font-size:10px;line-height:16px;font-weight:400;color:var(--color-text-tertiary)}
+.vc-photo-sub{font-size:12px;color:var(--color-text-tertiary);line-height:20px}
+/* sm secondary button */
+.vc-photo-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;padding:7px 11px;background:var(--color-surface-raised);color:var(--color-action);border:1px solid var(--color-border-default);border-radius:var(--radius-md);cursor:pointer;transition:all var(--transition-fast);white-space:nowrap}
+.vc-photo-btn:hover{background:var(--color-surface-base);color:var(--color-action-hover)}
 
 /* PKP radio group */
 .pkp-group{display:flex;flex-direction:column;gap:8px}
 .pkp-opt{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1.5px solid var(--color-border-default);border-radius:var(--radius-md);cursor:pointer;transition:all var(--transition-fast);background:var(--color-surface-raised)}
-.pkp-opt:hover{border-color:#c8c2ba;background:var(--color-surface-sunken)}
+.pkp-opt:hover{border-color:var(--color-system-sky);background:var(--color-surface-sunken)}
 .pkp-opt.selected{border-color:var(--color-action);background:var(--ai-surface)}
 .pkp-opt input[type=radio]{display:none}
 .pkp-dot{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--color-border-default);display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;transition:all var(--transition-fast);background:var(--color-surface-raised)}
@@ -28,63 +29,66 @@
 .pkp-dot-inner{width:6px;height:6px;border-radius:50%;background:#fff;display:none}
 .pkp-opt.selected .pkp-dot-inner{display:block}
 .pkp-text{flex:1;min-width:0}
-.pkp-label{font-size:12px;font-weight:600;color:var(--color-text-primary)}
-.pkp-desc{font-size:11px;color:var(--color-text-tertiary);margin-top:2px;line-height:1.45}
+.pkp-label{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary)}
+.pkp-desc{font-size:12px;color:var(--color-text-tertiary);margin-top:2px;line-height:20px}
 
 /* Bank repeater */
 .bank-list{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
 .bank-entry{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:14px}
 .bank-entry-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.bank-entry-num{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary)}
-.bank-default-toggle{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--color-text-secondary);cursor:pointer;margin-left:auto}
+.bank-entry-num{font-size:10px;line-height:16px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary)}
+.bank-default-toggle{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-secondary);cursor:pointer;margin-left:auto}
 .bank-default-toggle input{accent-color:var(--color-action);cursor:pointer}
+/* xs icon button (destructive) */
 .btn-del-bank{width:24px;height:24px;border-radius:var(--radius-sm);border:1px solid transparent;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all var(--transition-fast);color:var(--color-text-tertiary)}
-.btn-del-bank:hover{background:var(--danger-surface);border-color:var(--danger-border);color:var(--color-danger-text)}
+.btn-del-bank:hover{background:var(--color-danger-surface);border-color:transparent;color:var(--color-danger-text)}
 .btn-del-bank svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
-.btn-add-bank{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-sans);font-size:12px;font-weight:500;color:var(--color-text-tertiary);background:transparent;border:1.5px dashed var(--color-border-default);border-radius:var(--radius-md);padding:10px 14px;cursor:pointer;transition:all var(--transition-fast);width:100%;justify-content:center}
-.btn-add-bank:hover{border-color:var(--color-action);color:var(--color-action);background:var(--ai-surface)}
+.btn-add-bank{display:inline-flex;align-items:center;gap:4px;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;color:var(--color-action);background:transparent;border:1px dashed var(--color-border-default);border-radius:var(--radius-md);padding:10px 14px;cursor:pointer;transition:all var(--transition-fast);width:100%;justify-content:center}
+.btn-add-bank:hover{border-color:var(--color-action-subtle);color:var(--color-action-hover);background:var(--color-action-wash)}
 .btn-add-bank svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
 
 /* ── PRD rebuild: status, tiers, dedup, PPh recommendation ──────────────── */
 
-/* Draft status pill in the header */
-.vc-status{display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:3px 10px;border-radius:100px;background:var(--color-warning-surface);color:var(--color-warning-text);border:1px solid var(--color-warning-border)}
+/* Draft status pill in the header (badge xs, warning) */
+.vc-status{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);background:var(--color-warning-surface);color:var(--color-warning-text);border:none;white-space:nowrap}
 
 /* Small hint that a proposed field is confirmed later, before activation */
-.vc-fm-hint{font-size:10px;color:var(--color-action);margin-top:3px;font-weight:500;display:inline-flex;align-items:center;gap:4px}
+.vc-fm-hint{font-size:12px;line-height:20px;color:var(--color-action);margin-top:2px;font-weight:400;display:inline-flex;align-items:center;gap:4px}
 
 /* Finance-Manager-only locked section (Tier 3 bank on the AP-Staff create flow) */
-.vc-lock{display:flex;align-items:flex-start;gap:9px;padding:14px;background:var(--color-surface-sunken);border:1px dashed var(--color-border-default);border-radius:var(--radius-md);font-size:12px;color:var(--color-text-secondary);line-height:1.5}
-.vc-lock svg{width:15px;height:15px;stroke:var(--color-text-tertiary);fill:none;stroke-width:1.6;flex-shrink:0;margin-top:1px}
-.vc-lock strong{color:var(--color-text-primary);font-weight:600}
+.vc-lock{display:flex;align-items:flex-start;gap:8px;padding:12px;background:var(--color-surface-sunken);border:1px dashed var(--color-border-default);border-radius:var(--radius-md);font-size:12px;color:var(--color-text-secondary);line-height:20px}
+.vc-lock svg{width:15px;height:15px;stroke:var(--color-text-tertiary);fill:none;stroke-width:1.6;flex-shrink:0;margin-top:2px}
+.vc-lock strong{color:var(--color-text-primary);font-weight:500}
 
-/* NPWP deduplication brief (PRD Zone 2) */
-.vc-dedup{margin-top:10px;padding:12px 14px;background:var(--color-warning-surface);border:1px solid var(--color-warning-border);border-radius:var(--radius-md)}
-.vc-dedup-title{font-size:10px;font-weight:700;color:var(--color-warning-text);text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px;display:flex;align-items:center;gap:6px}
-.vc-dedup-body{font-size:12px;color:var(--color-text-secondary);line-height:1.5}
-.vc-dedup-body strong{color:var(--color-text-primary);font-weight:600}
-.vc-dedup-actions{display:flex;gap:8px;margin-top:11px;flex-wrap:wrap}
-.vc-dedup-btn{font-family:var(--font-sans);font-size:11px;font-weight:600;padding:6px 11px;border-radius:var(--radius-sm);cursor:pointer;border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-text-secondary);transition:all var(--transition-fast)}
-.vc-dedup-btn.primary{background:var(--color-action);color:#fff;border-color:var(--color-action)}
-.vc-dedup-btn:hover{border-color:var(--color-action)}
+/* NPWP deduplication brief (PRD Zone 2) — warning banner */
+.vc-dedup{margin-top:10px;padding:12px;background:var(--color-warning-surface);border:none;border-radius:var(--radius-md);color:var(--color-warning-text)}
+.vc-dedup-title{font-size:14px;line-height:22px;font-weight:700;color:var(--color-warning-text);text-transform:none;letter-spacing:normal;margin-bottom:2px;display:flex;align-items:center;gap:8px}
+.vc-dedup-body{font-size:12px;color:var(--color-warning-text);line-height:20px}
+.vc-dedup-body strong{color:inherit;font-weight:700}
+.vc-dedup-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.vc-dedup-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;padding:7px 11px;border-radius:var(--radius-md);cursor:pointer;border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-action);transition:all var(--transition-fast)}
+.vc-dedup-btn.primary{background:var(--color-action);color:#fff;border-color:transparent}
+.vc-dedup-btn:hover{background:var(--color-surface-base);color:var(--color-action-hover)}
+.vc-dedup-btn.primary:hover{background:var(--color-action-hover);color:#fff}
 
-/* PPh AI recommendation chip (PRD Zone 3) */
-.vc-pph-rec{margin-top:8px;padding:10px 12px;background:var(--ai-surface);border:1px solid var(--ai-border);border-radius:var(--radius-md);display:flex;align-items:flex-start;gap:10px}
-.vc-pph-rec-body{flex:1;min-width:0;font-size:11.5px;color:var(--color-text-secondary);line-height:1.5}
-.vc-pph-rec-lbl{font-size:10px;font-weight:700;color:var(--color-action);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px;display:flex;align-items:center;gap:5px}
-.vc-pph-rec-btn{font-family:var(--font-sans);font-size:11px;font-weight:600;padding:6px 11px;border-radius:var(--radius-sm);cursor:pointer;background:var(--color-action);color:#fff;border:none;white-space:nowrap;flex-shrink:0;align-self:center}
+/* PPh AI recommendation (PRD Zone 3) — info banner */
+.vc-pph-rec{margin-top:8px;padding:12px;background:var(--color-action-wash);border:none;border-radius:var(--radius-md);display:flex;align-items:flex-start;gap:8px}
+.vc-pph-rec-body{flex:1;min-width:0;font-size:12px;color:var(--color-action);line-height:20px}
+.vc-pph-rec-lbl{font-size:14px;line-height:22px;font-weight:700;color:var(--color-action);text-transform:none;letter-spacing:normal;margin-bottom:2px;display:flex;align-items:center;gap:8px}
+.vc-pph-rec-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;padding:7px 11px;border-radius:var(--radius-md);cursor:pointer;background:var(--color-action);color:#fff;border:1px solid transparent;white-space:nowrap;flex-shrink:0;align-self:center}
+.vc-pph-rec-btn:hover:not(:disabled){background:var(--color-action-hover)}
 .vc-pph-rec-btn:disabled{opacity:.5;cursor:default}
-/* Approval-gated fields note at the top of the create form */
-.vc-approval-note{font-size:11.5px;line-height:1.5;color:var(--color-text-secondary);background:var(--ai-surface);border:1px solid var(--ai-border);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:16px}
-.vc-approval-note strong{color:var(--color-text-primary)}
+/* Approval-gated fields note at the top of the create form — info banner */
+.vc-approval-note{font-size:12px;line-height:20px;color:var(--color-action);background:var(--color-action-wash);border:none;border-radius:var(--radius-md);padding:12px;margin-bottom:16px}
+.vc-approval-note strong{color:inherit;font-weight:700}
 /* Derived (read-only) tax facts — PKP + Faktur, set from entity type */
 .vc-derived{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:10px 12px}
 .vc-derived-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:3px 0}
-.vc-derived-lbl{font-size:11.5px;color:var(--color-text-tertiary)}
-.vc-derived-val{font-size:12px;font-weight:600;color:var(--color-text-primary)}
-.vc-derived-note{font-size:10px;color:var(--color-text-tertiary);margin-top:4px}
+.vc-derived-lbl{font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.vc-derived-val{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary)}
+.vc-derived-note{font-size:12px;line-height:20px;color:var(--color-text-disabled);margin-top:4px}
 
 /* No-capability notice */
 .vc-noaccess{max-width:520px;margin:64px auto;text-align:center;padding:36px 32px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg)}
-.vc-noaccess h2{font-family:var(--font-display);font-size:20px;font-weight:800;color:var(--color-text-primary);margin:0 0 8px}
-.vc-noaccess p{font-size:13px;color:var(--color-text-secondary);line-height:1.55;margin:0 0 18px}
+.vc-noaccess h2{font-size:20px;line-height:28px;color:var(--color-text-primary);margin:0 0 8px;font-family:var(--font-heading);font-weight:400;letter-spacing:0}
+.vc-noaccess p{font-size:14px;color:var(--color-text-tertiary);line-height:22px;margin:0 0 18px}

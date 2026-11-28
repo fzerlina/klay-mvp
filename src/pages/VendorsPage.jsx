@@ -53,7 +53,7 @@ function VendorRow({ r, onClick, onKebab, isSelected, isAlt, showKebab = true })
       </div>
       <div className="lg-cell-date">{npwp || <span className="lg-cell-em-dash">—</span>}</div>
       <div className="lg-cell-date">{termLabel(r.payment_terms)}</div>
-      <div style={{ fontSize: 11, color: stale ? "var(--color-warning-text)" : "var(--color-text-tertiary)", fontWeight: stale ? 600 : 400 }}>
+      <div style={{ fontSize: 12, color: stale ? "var(--color-warning-text)" : "var(--color-text-tertiary)", fontWeight: stale ? 500 : 400 }}>
         {r.lastTx ? (
           <>
             {formatDate(r.lastTx)}

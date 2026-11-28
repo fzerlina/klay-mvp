@@ -309,7 +309,7 @@ export function makeInvoicesAiContext(invoices) {
         <>
           <p>Draft reminder for <strong>{name}</strong>:</p>
           <div className="ai-mini-table" style={{ padding: "10px 12px" }}>
-            <div style={{ fontSize: 11.5, lineHeight: 1.55, color: "var(--color-text-secondary)", whiteSpace: "pre-line" }}>
+            <div style={{ fontSize: 12, lineHeight: "20px", color: "var(--color-text-secondary)", whiteSpace: "pre-line" }}>
               {`Dear Finance Team at ${name},\n\nThis is a reminder that the invoice we issued is now past its due date. We would appreciate it if you could arrange payment so we can keep things running smoothly on both sides.\n\nThe invoice details are attached. Thank you for your attention.`}
             </div>
           </div>

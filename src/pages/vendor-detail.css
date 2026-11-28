@@ -3,83 +3,86 @@
 .vd-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
 
 /* Approval-gated field marker + legend */
-.vd-gate{display:inline-block;margin-left:5px;color:var(--color-warning-text);font-size:11px;cursor:help;vertical-align:baseline}
-.vd-gate-legend{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--color-text-secondary);background:var(--color-surface-sunken);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md);padding:8px 12px;margin-bottom:14px}
+.vd-gate{display:inline-block;margin-left:5px;color:var(--color-warning-text);font-size:12px;cursor:help;vertical-align:baseline}
+.vd-gate-legend{display:flex;align-items:center;gap:8px;font-size:12px;line-height:20px;color:var(--color-text-secondary);background:var(--color-surface-sunken);border:none;border-radius:var(--radius-md);padding:12px;margin-bottom:14px}
 
 /* Version history */
-.vd-ver-intro{font-size:12px;color:var(--color-text-tertiary);margin-bottom:12px}
+.vd-ver-intro{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-bottom:12px}
 .vd-ver-list{display:flex;flex-direction:column;gap:8px}
 .vd-ver{border:1px solid var(--color-border-default);border-radius:var(--radius-md);overflow:hidden}
 .vd-ver.open{border-color:var(--color-action)}
 .vd-ver-head{width:100%;display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--color-surface-raised);border:none;cursor:pointer;text-align:left;font-family:var(--font-sans);flex-wrap:wrap}
 .vd-ver-head:hover{background:var(--color-surface-sunken)}
 .vd-ver-caret{font-size:10px;color:var(--color-text-tertiary);width:10px}
-.vd-ver-id{font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:var(--color-text-primary)}
-.vd-ver-current{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:100px;background:var(--color-success-surface,#E7F3EC);color:var(--color-success-text,#1B7A46);border:1px solid var(--color-success-border,#B8DCC6)}
-.vd-ver-meta{font-size:11.5px;color:var(--color-text-secondary)}
-.vd-ver-changed{font-size:11px;color:var(--color-text-tertiary);margin-left:auto}
-.vd-ver-snap{padding:12px 14px 14px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface-base)}
-.vd-ver-reason{font-size:11.5px;color:var(--color-text-secondary);font-style:italic;margin-bottom:10px}
-.vd-ver-grp{font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary);margin:12px 0 4px}
+.vd-ver-id{font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--color-text-primary)}
+.vd-ver-current{display:inline-flex;align-items:center;gap:4px;height:24px;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);background:var(--color-success-surface);color:var(--color-success-text);border:none;box-sizing:border-box;white-space:nowrap}
+.vd-ver-meta{font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.vd-ver-changed{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-left:auto}
+.vd-ver-snap{padding:12px 14px 14px;border-top:1px solid var(--color-border-default);background:var(--color-surface-base)}
+.vd-ver-reason{font-size:12px;line-height:20px;color:var(--color-text-secondary);font-style:italic;margin-bottom:10px}
+.vd-ver-grp{font-size:10px;line-height:16px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary);margin:12px 0 4px}
 .vd-ver-grp:first-of-type{margin-top:0}
-.vd-ver-notes{font-size:12.5px;color:var(--color-text-secondary);line-height:1.6}
+.vd-ver-notes{font-size:12px;color:var(--color-text-secondary);line-height:20px}
 
 /* Top bar */
 .vd-top{display:flex;align-items:flex-start;gap:16px;padding:22px 32px 16px;background:var(--color-surface-base)}
-.vd-back{width:32px;height:32px;border-radius:var(--radius-sm);border:1px solid var(--color-border-default);background:var(--color-surface-raised);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
+.vd-back{width:32px;height:32px;border-radius:var(--radius-md);border:1px solid var(--color-border-default);background:var(--color-surface-raised);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
 .vd-back svg{width:16px;height:16px;stroke:var(--color-text-secondary);fill:none;stroke-width:1.8}
 .vd-back:hover{border-color:var(--color-action)}
-.vd-av{width:44px;height:44px;border-radius:12px;background:var(--color-surface-sunken);border:1px solid var(--color-border-default);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:var(--color-text-secondary);flex-shrink:0}
+.vd-av{width:44px;height:44px;border-radius:12px;background:var(--color-surface-sunken);border:1px solid var(--color-border-default);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--color-text-secondary);flex-shrink:0}
 .vd-headinfo{flex:1;min-width:0}
 .vd-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.vd-title{font-family:var(--font-display);font-size:24px;font-weight:800;letter-spacing:-.02em;color:var(--color-text-primary);line-height:1.1}
-.vd-sub{font-size:12px;color:var(--color-text-tertiary);margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vd-title{font-size:24px;color:var(--color-text-primary);line-height:32px;font-family:var(--font-heading);font-weight:400;letter-spacing:0}
+.vd-sub{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .vd-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 
-/* Status pill + health chip */
-.vd-status{display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:3px 10px;border-radius:100px;border:1px solid}
-.vd-status.pending{background:var(--color-warning-surface);color:var(--color-warning-text);border-color:var(--color-warning-border)}
-.vd-status.draft{background:var(--ai-surface);color:var(--color-action);border-color:var(--ai-border)}
-.vd-status.active{background:var(--color-success-surface,#E7F3EC);color:var(--color-success-text,#1B7A46);border-color:var(--color-success-border,#B8DCC6)}
-.vd-status.inactive{background:var(--color-surface-sunken);color:var(--color-text-tertiary);border-color:var(--color-border-default)}
-.vd-status.blocked{background:var(--color-danger-surface);color:var(--color-danger-text);border-color:var(--color-danger-border)}
-.vd-hchip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:100px;font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
-.vd-hchip.review{background:var(--color-warning-surface);color:var(--color-warning-text);border:1px solid var(--color-warning-border)}
-.vd-hchip.flagged{background:var(--color-danger-surface);color:var(--color-danger-text);border:1px solid var(--color-danger-border)}
+/* Status pill + health chip (badge xs) */
+.vd-status{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);border:none;white-space:nowrap}
+.vd-status.pending{background:var(--color-warning-surface);color:var(--color-warning-text)}
+.vd-status.draft{background:var(--color-action-wash);color:var(--color-action)}
+.vd-status.active{background:var(--color-success-surface);color:var(--color-success-text)}
+.vd-status.inactive{background:var(--color-surface-light);color:var(--color-text-tertiary)}
+.vd-status.blocked{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.vd-hchip{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;padding:4px 8px;border-radius:var(--radius-full);font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;white-space:nowrap}
+.vd-hchip.review{background:var(--color-warning-surface);color:var(--color-warning-text);border:none}
+.vd-hchip.flagged{background:var(--color-danger-surface);color:var(--color-danger-text);border:none}
 
-/* Action buttons */
-.vd-btn{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-sans);font-size:12px;font-weight:600;padding:7px 13px;border-radius:var(--radius-sm);cursor:pointer;white-space:nowrap;border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-text-secondary);transition:all var(--transition-fast)}
-.vd-btn:hover{border-color:var(--color-action);color:var(--color-action)}
+/* Action buttons (sm secondary / primary / destructive-outline) */
+.vd-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;padding:7px 11px;border-radius:var(--radius-md);cursor:pointer;white-space:nowrap;border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-action);transition:all var(--transition-fast)}
+.vd-btn:hover{background:var(--color-surface-base);color:var(--color-action-hover)}
 .vd-btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8}
-.vd-btn.primary{background:var(--color-action);color:#fff;border-color:var(--color-action)}
-.vd-btn.primary:hover{filter:brightness(.94);color:#fff}
-.vd-btn.danger{color:var(--color-danger-text);border-color:var(--color-danger-border)}
+.vd-btn.primary{background:var(--color-action);color:#fff;border-color:transparent}
+.vd-btn.primary:hover{background:var(--color-action-hover);color:#fff}
+.vd-btn.danger{color:var(--color-danger-text);background:var(--color-surface-raised);border-color:var(--color-border-default)}
 .vd-btn.danger:hover{background:var(--color-danger-surface);color:var(--color-danger-text)}
 .vd-btn:disabled{opacity:.5;cursor:default}
-.vd-btn:disabled:hover{border-color:var(--color-danger-border);background:transparent}
+.vd-btn:disabled:hover{border-color:var(--color-border-default);background:var(--color-surface-raised)}
 
 /* Confirmation modal (Deactivate / Block / Reject) */
-.vd-modal-overlay{position:fixed;inset:0;background:rgba(20,16,12,.42);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
-.vd-modal{background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:22px 22px 18px;width:100%;max-width:430px;box-shadow:0 16px 48px rgba(0,0,0,.2)}
-.vd-modal-title{font-family:var(--font-display);font-size:17px;font-weight:800;color:var(--color-text-primary);margin-bottom:8px}
-.vd-modal-body{font-size:12.5px;color:var(--color-text-secondary);line-height:1.55}
-.vd-modal-reason{width:100%;margin-top:12px;padding:9px 11px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);font-family:inherit;font-size:12px;resize:vertical;background:var(--color-surface-base)}
+.vd-modal-overlay{position:fixed;inset:0;background:rgba(26,24,20,.60);display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.vd-modal{background:var(--color-surface-raised);border:none;border-radius:var(--radius-xl);padding:24px 24px 0;width:100%;max-width:480px;box-shadow:var(--shadow-3);overflow:hidden}
+.vd-modal-title{font-size:20px;line-height:28px;color:var(--color-text-primary);margin-bottom:8px;font-family:var(--font-heading);font-weight:400;letter-spacing:0}
+.vd-modal-body{font-size:14px;color:var(--color-text-tertiary);line-height:22px}
+.vd-modal-reason{width:100%;margin-top:12px;min-height:37px;padding:7px 11px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);font-family:inherit;font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);resize:vertical;background:var(--color-surface-raised);box-sizing:border-box}
+.vd-modal-reason::placeholder{color:var(--color-text-disabled)}
 .vd-modal-reason:focus{outline:none;border-color:var(--color-action)}
-.vd-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.vd-modal-actions{display:flex;justify-content:flex-end;gap:12px;margin:24px -24px 0;padding:19px 24px 20px;background:var(--color-surface-base);border-top:1px solid var(--color-border-default)}
+.vd-modal-actions .vd-btn{height:37px;padding:7px 15px;font-size:14px;line-height:22px}
 
 /* Health / status alert banner */
-.vd-alert{margin:0 32px;padding:12px 16px;border-radius:var(--radius-md);display:flex;align-items:flex-start;gap:10px;font-size:12.5px;line-height:1.5}
-.vd-alert svg{width:15px;height:15px;flex-shrink:0;margin-top:1px;fill:none;stroke-width:1.7;stroke:currentColor}
-.vd-alert.review{background:var(--color-warning-surface);border:1px solid var(--color-warning-border);color:var(--color-warning-text)}
-.vd-alert.flagged{background:var(--color-danger-surface);border:1px solid var(--color-danger-border);color:var(--color-danger-text)}
-.vd-alert.info{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);color:var(--color-text-secondary)}
+.vd-alert{margin:0 32px;padding:12px;border-radius:var(--radius-md);display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:20px}
+.vd-alert svg{width:15px;height:15px;flex-shrink:0;margin-top:2px;fill:none;stroke-width:1.7;stroke:currentColor}
+.vd-alert.review{background:var(--color-warning-surface);border:none;color:var(--color-warning-text)}
+.vd-alert.flagged{background:var(--color-danger-surface);border:none;color:var(--color-danger-text)}
+.vd-alert.info{background:var(--color-action-wash);border:none;color:var(--color-action)}
 .vd-alert strong{font-weight:700}
 
-/* Tabs */
-.vd-tabs{display:flex;gap:2px;padding:0 32px;border-bottom:1px solid var(--color-border-default);margin-top:16px}
-.vd-tab{padding:10px 14px;font-size:12.5px;font-weight:600;color:var(--color-text-tertiary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit}
-.vd-tab.active{color:var(--color-text-primary);border-bottom-color:var(--color-action)}
-.vd-tab-count{margin-left:6px;font-size:11px;opacity:.7}
+/* Tabs (underline) */
+.vd-tabs{display:flex;gap:16px;padding:0 32px;border-bottom:1px solid var(--color-border-default);margin-top:16px}
+.vd-tab{display:inline-flex;align-items:center;height:32px;box-sizing:border-box;padding:2px 4px 0;font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-secondary);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;border-top:none;border-left:none;border-right:none;font-family:inherit}
+.vd-tab.active{color:var(--color-brand);border-bottom-color:var(--color-brand)}
+.vd-tab-count{display:inline-flex;align-items:center;justify-content:center;margin-left:6px;height:18px;min-width:18px;box-sizing:border-box;padding:0 2px;border-radius:var(--radius-full);font-size:10px;line-height:16px;font-weight:700;background:var(--color-border-default);color:var(--color-text-tertiary)}
+.vd-tab.active .vd-tab-count{background:var(--color-brand);color:var(--color-warning-surface)}
 
 /* Body */
 .vd-body{padding:20px 32px 64px;max-width:1040px}
@@ -87,8 +90,8 @@
 @media(max-width:860px){.vd-grid{grid-template-columns:1fr}}
 .vd-card{background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:16px 18px}
 .vd-card.span2{grid-column:1 / -1}
-.vd-card-title{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--color-text-tertiary);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.vd-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--color-border-subtle);font-size:12.5px}
+.vd-card-title{font-size:16px;line-height:26px;font-weight:500;letter-spacing:normal;text-transform:none;color:var(--color-text-primary);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.vd-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--color-border-default);font-size:12px;line-height:20px}
 .vd-row:last-child{border-bottom:none}
 .vd-row-lbl{color:var(--color-text-tertiary);flex-shrink:0}
 .vd-row-val{color:var(--color-text-primary);text-align:right;font-weight:500;min-width:0;word-break:break-word}
@@ -98,79 +101,81 @@
 /* Bank cards */
 .vd-bank{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:12px 14px;margin-bottom:8px}
 .vd-bank:last-child{margin-bottom:0}
-.vd-bank-def{font-size:9px;font-weight:700;color:var(--color-action);letter-spacing:.06em;text-transform:uppercase;margin-bottom:5px}
-.vd-bank-lbl{font-size:10.5px;font-weight:700;color:var(--color-text-secondary);letter-spacing:.03em;text-transform:uppercase;margin-bottom:6px}
+.vd-bank-def{font-size:10px;line-height:16px;font-weight:700;color:var(--color-action);letter-spacing:.06em;text-transform:uppercase;margin-bottom:5px}
+.vd-bank-lbl{font-size:10px;line-height:16px;font-weight:700;color:var(--color-text-secondary);letter-spacing:.03em;text-transform:uppercase;margin-bottom:6px}
 .vd-bank-hint{font-weight:500;text-transform:none;letter-spacing:0;color:var(--color-text-tertiary)}
-.vd-bank-name{font-size:12.5px;font-weight:600;color:var(--color-text-primary)}
+.vd-bank-name{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary)}
 .vd-bank-btn{margin-top:12px}
-.vd-bank-acc{font-family:var(--font-mono);font-size:13px;font-weight:700;color:var(--color-text-primary);margin-top:3px;letter-spacing:.04em}
-.vd-bank-holder{font-size:11px;color:var(--color-text-tertiary);margin-top:3px}
+.vd-bank-acc{font-family:var(--font-mono);font-size:14px;font-weight:700;color:var(--color-text-primary);margin-top:3px;letter-spacing:.04em}
+.vd-bank-holder{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-top:3px}
 
-/* Health setter */
+/* Health setter (chip xs) */
 .vd-health-set{display:inline-flex;gap:4px}
-.vd-health-set button{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:100px;border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-text-tertiary);cursor:pointer;font-family:inherit}
-.vd-health-set button.on.healthy{background:var(--color-success-surface,#E7F3EC);border-color:var(--color-success-border,#B8DCC6);color:var(--color-success-text,#1B7A46)}
+.vd-health-set button{display:inline-flex;align-items:center;height:23px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;padding:3px 7px;border-radius:var(--radius-full);border:1px solid var(--color-border-default);background:var(--color-surface-raised);color:var(--color-text-tertiary);cursor:pointer;font-family:inherit}
+.vd-health-set button.on.healthy{background:var(--color-success-surface);border-color:var(--color-success-border);color:var(--color-success-text)}
 .vd-health-set button.on.review{background:var(--color-warning-surface);border-color:var(--color-warning-border);color:var(--color-warning-text)}
 .vd-health-set button.on.flagged{background:var(--color-danger-surface);border-color:var(--color-danger-border);color:var(--color-danger-text)}
 
 /* Health panel metrics */
 .vd-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 @media(max-width:640px){.vd-metrics{grid-template-columns:1fr 1fr}}
-.vd-metric-lbl{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-text-tertiary)}
-.vd-metric-val{font-size:18px;font-weight:800;color:var(--color-text-primary);margin-top:3px;font-family:var(--font-mono)}
+.vd-metric-lbl{font-size:10px;line-height:16px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--color-text-tertiary)}
+.vd-metric-val{font-size:20px;line-height:28px;font-weight:700;color:var(--color-text-primary);margin-top:3px;font-family:var(--font-mono)}
 .vd-metric-val.danger{color:var(--color-danger-text)}
 
 /* Transactions */
 .vd-tx-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px;gap:12px;flex-wrap:wrap}
-.vd-tx-out-lbl{font-size:10px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary)}
-.vd-tx-out{font-size:22px;font-weight:800;color:var(--color-text-primary);font-family:var(--font-mono)}
-.vd-tx-tablewrap{overflow-x:auto}
-.vd-tx-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.vd-tx-table th{text-align:left;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--color-text-tertiary);padding:8px 10px;border-bottom:1px solid var(--color-border-default);white-space:nowrap}
-.vd-tx-table td{padding:10px;border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}
+.vd-tx-out-lbl{font-size:10px;line-height:16px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-tertiary)}
+.vd-tx-out{font-size:20px;line-height:28px;font-weight:700;color:var(--color-text-primary);font-family:var(--font-mono)}
+.vd-tx-tablewrap{overflow-x:auto;border:1px solid var(--color-border-default);border-radius:var(--radius-lg);background:var(--color-surface-raised)}
+.vd-tx-table{width:100%;border-collapse:collapse;font-size:12px;line-height:20px}
+.vd-tx-table th{text-align:left;height:36px;box-sizing:border-box;background:var(--color-surface-sunken);font-size:10px;line-height:16px;font-weight:700;letter-spacing:normal;text-transform:uppercase;color:var(--color-text-tertiary);padding:8px;border-bottom:1px solid var(--color-border-default);white-space:nowrap}
+.vd-tx-table td{padding:8px;font-size:12px;line-height:20px;color:var(--color-text-primary);background:var(--color-surface-raised);border-bottom:1px solid var(--color-border-default);white-space:nowrap}
+.vd-tx-table tbody tr:last-child td{border-bottom:none}
 .vd-tx-table td.num{text-align:right;font-family:var(--font-mono)}
 .vd-tx-row{cursor:pointer}
-.vd-tx-row:hover{background:var(--color-surface-sunken)}
-/* Tone badges — shared by Journal + Payment status columns */
-.vd-badge{display:inline-block;padding:2px 9px;border-radius:100px;font-size:10px;font-weight:700;white-space:nowrap}
-.vd-badge.success{background:var(--color-success-surface,#E7F3EC);color:var(--color-success-text,#1B7A46)}
+.vd-tx-row:hover td{background:var(--color-surface-base)}
+/* Tone badges — shared by Journal + Payment status columns (badge xs) */
+.vd-badge{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;padding:4px 8px;border-radius:var(--radius-full);border:none;font-size:10px;line-height:16px;font-weight:500;text-transform:none;letter-spacing:normal;white-space:nowrap}
+.vd-badge.success{background:var(--color-success-surface);color:var(--color-success-text)}
 .vd-badge.review{background:var(--color-warning-surface);color:var(--color-warning-text)}
-.vd-badge.action{background:var(--color-action-wash,#E8EDFB);color:var(--color-action)}
-.vd-badge.muted{background:var(--color-surface-sunken);color:var(--color-text-tertiary)}
+.vd-badge.action{background:var(--color-action-wash);color:var(--color-action)}
+.vd-badge.muted{background:var(--color-surface-light);color:var(--color-text-tertiary)}
 
 /* Add-bank modal form */
 .vd-bank-form{margin-top:6px}
-.vd-bank-form label{display:block;font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--color-text-tertiary);margin:11px 0 4px}
-.vd-bank-form input{width:100%;padding:8px 10px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);font-family:inherit;font-size:12.5px;background:var(--color-surface-base)}
+.vd-bank-form label{display:block;font-size:14px;line-height:22px;font-weight:500;letter-spacing:normal;text-transform:none;color:var(--color-text-primary);margin:11px 0 2px}
+.vd-bank-form input{width:100%;height:37px;box-sizing:border-box;padding:7px 11px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);font-family:inherit;font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background:var(--color-surface-raised)}
+.vd-bank-form input::placeholder{color:var(--color-text-disabled)}
 .vd-bank-form input:focus{outline:none;border-color:var(--color-action)}
 .vd-bank-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
 /* Activity log */
 .vd-log{list-style:none;margin:0;padding:0}
-.vd-log-item{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--color-border-subtle)}
+.vd-log-item{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--color-border-default)}
 .vd-log-item:last-child{border-bottom:none}
 .vd-log-dot{width:8px;height:8px;border-radius:50%;background:var(--color-action);margin-top:5px;flex-shrink:0}
 .vd-log-body{flex:1;min-width:0}
-.vd-log-action{font-size:12.5px;font-weight:600;color:var(--color-text-primary)}
-.vd-log-detail{font-size:12px;color:var(--color-text-secondary)}
-.vd-log-meta{font-size:11px;color:var(--color-text-tertiary);margin-top:2px}
-.vd-empty{padding:36px;text-align:center;color:var(--color-text-tertiary);font-size:12.5px}
+.vd-log-action{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary)}
+.vd-log-detail{font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.vd-log-meta{font-size:10px;line-height:16px;color:var(--color-text-tertiary);margin-top:2px}
+.vd-empty{padding:36px;text-align:center;color:var(--color-text-tertiary);font-size:12px;line-height:20px}
 
 /* ── Credit exposure (Customer Detail) ──────────────────────────────────── */
 .vd-credit{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .vd-credit-val{font-variant-numeric:tabular-nums}
-.vd-credit-val.over{color:var(--danger-text,#A32D2D);font-weight:700}
-.vd-credit-pct{font-size:10.5px;color:var(--color-text-tertiary)}
-.vd-over-chip{font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:var(--radius-full);background:var(--danger-surface,#FBEDED);color:var(--danger-text,#A32D2D);border:1px solid var(--danger-border,#E6C9C9);white-space:nowrap}
+.vd-credit-val.over{color:var(--color-danger-text);font-weight:700}
+.vd-credit-pct{font-size:10px;line-height:16px;color:var(--color-text-tertiary)}
+.vd-over-chip{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);background:var(--color-danger-surface);color:var(--color-danger-text);border:none;white-space:nowrap}
 .vd-credit-bar{height:4px;border-radius:2px;background:var(--color-border-default);overflow:hidden;margin:2px 0 10px}
 .vd-credit-fill{height:100%;background:var(--color-action);transition:width var(--transition-base)}
-.vd-credit-fill.over{background:var(--danger-text,#A32D2D)}
+.vd-credit-fill.over{background:var(--color-danger-text)}
 
 /* ── AR accounts (Customer Detail) ──────────────────────────────────────── */
-.vd-acct-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--color-border-subtle,rgba(0,0,0,.06))}
+.vd-acct-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--color-border-default)}
 .vd-acct-row:last-of-type{border-bottom:none}
-.vd-acct-code{font-family:var(--font-mono);font-size:11.5px;color:var(--color-text-primary)}
-.vd-acct-default{font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:var(--radius-full);background:var(--ai-surface);color:var(--color-action);border:1px solid var(--ai-border);white-space:nowrap}
-.vd-acct-hint{font-size:10.5px;color:var(--color-text-tertiary);margin-top:8px;line-height:1.45}
+.vd-acct-code{font-family:var(--font-mono);font-size:12px;color:var(--color-text-primary)}
+.vd-acct-default{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);background:var(--color-action-wash);color:var(--color-action);border:none;white-space:nowrap}
+.vd-acct-hint{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-top:8px}
 /* Journal payable rows: the entry's reference (or memo) under its number. */
-.vd-tx-sub{font-family:var(--font-sans);font-size:11px;color:var(--color-text-tertiary);margin-top:2px}
+.vd-tx-sub{font-family:var(--font-sans);font-size:10px;line-height:16px;color:var(--color-text-tertiary);margin-top:2px}

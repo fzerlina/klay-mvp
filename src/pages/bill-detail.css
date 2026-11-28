@@ -7,13 +7,14 @@
    invoice-create.css, shared with Create Bill). These add the detail-only
    states: FM override CTA, resolved (kept-visible) rows, static status chips,
    and the all-clear panel. */
-.fx-btn.override { border-color: #c0392b; color: #c0392b; }
-.fx-btn.override:hover { background: rgba(192, 57, 43, .08); border-color: #c0392b; }
+/* xs destructive-outline button */
+.fx-btn.override { background: var(--color-surface-raised); border-color: var(--color-border-default); color: var(--color-danger-text); }
+.fx-btn.override:hover { background: var(--color-danger-surface); border-color: var(--color-border-default); }
 .fx-row.resolved { opacity: .55; }
-.fx-done { font-size: 11px; font-weight: 600; color: #166638; white-space: nowrap; }
-.fx-info { font-size: 11px; color: var(--color-text-tertiary); white-space: nowrap; }
-.fx-panel-ok { display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-size: 12px; font-weight: 600; color: #166638; }
-.fx-ok-ico { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: #166638; color: #fff; flex-shrink: 0; }
+.fx-done { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-success-text); white-space: nowrap; }
+.fx-info { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); white-space: nowrap; }
+.fx-panel-ok { display: flex; align-items: center; gap: 8px; padding: 12px 14px; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-success-text); background: var(--color-success-surface); }
+.fx-ok-ico { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--color-success-text); color: #fff; flex-shrink: 0; }
 .fx-ok-ico svg { width: 9px; height: 9px; }
 
 .bd-page {
@@ -43,9 +44,11 @@
   border: none;
   color: var(--color-text-tertiary);
   font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
   font-family: var(--font-sans);
   cursor: pointer;
-  padding: 4px 0;
+  padding: 0;
 }
 .bd-back:hover { color: var(--color-text-primary); }
 
@@ -55,19 +58,26 @@
   gap: 14px;
 }
 
+/* Page title — Instrument Sans 24/32 500 */
 .bd-title {
-  font-size: 18px;
-  font-weight: 700;
+  
+  font-size: 24px;
+  line-height: 32px;
+  
+  
   color: var(--color-text-primary);
-  line-height: 1.2;
+  font-family: var(--font-heading);
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .bd-sub {
-  margin-top: 3px;
+  margin-top: 4px;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
+  line-height: 20px;
   color: var(--color-text-tertiary);
   flex-wrap: wrap;
 }
@@ -81,8 +91,8 @@
 }
 .bd-head-total-lbl {
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: .07em;
+  line-height: 16px;
+  font-weight: 700;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
@@ -96,10 +106,10 @@
 }
 .bd-head-total-sub {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-text-tertiary);
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 /* ── Payment tab ─────────────────────────────────────────────────────────── */
@@ -116,7 +126,7 @@
   padding: 11px 13px; background: var(--color-surface-sunken);
 }
 .bd-pay-stat-lbl {
-  font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
 .bd-pay-stat-val {
@@ -126,9 +136,15 @@
 .bd-pay-stat-val.paid { color: var(--color-success-text, #1B7A46); }
 .bd-pay-stat-val.open { color: var(--color-danger-text, #C0392B); }
 
-.bd-pay-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.bd-pay-what { font-size: 12.5px; color: var(--color-text-primary); }
-.bd-pay-sub { font-size: 10.5px; line-height: 1.4; color: var(--color-text-tertiary); margin-top: 2px; }
+/* Table container — 1px #EDEDED, 14px radius, white */
+.bd-pay-table {
+  width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 20px;
+  background: var(--color-surface-raised); border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg); overflow: hidden;
+}
+.bd-pay-table tbody tr:last-child > td { border-bottom: none; }
+.bd-pay-what { font-size: 12px; line-height: 20px; color: var(--color-text-primary); }
+.bd-pay-sub { font-size: 10px; line-height: 16px; color: var(--color-text-tertiary); margin-top: 2px; }
 /* The unexplained opening balance is a fact about the data, not a payment —
    set apart so it is never mistaken for one. */
 .bd-pay-opening td { background: var(--color-surface-sunken); }
@@ -140,7 +156,7 @@
 .bd-pay-rowx.open td { background: var(--color-surface-sunken); border-bottom-color: transparent; }
 .bd-pay-caret {
   display: inline-block; width: 11px; margin-right: 5px;
-  color: var(--color-text-tertiary); font-size: 9px;
+  color: var(--color-text-tertiary); font-size: 10px;
   transition: transform var(--transition-fast); transform-origin: 40% 50%;
 }
 .bd-pay-caret.open { transform: rotate(90deg); }
@@ -148,53 +164,59 @@
 .bd-pay-je-row > td { padding: 0 !important; background: var(--color-surface-sunken); }
 .bd-je { padding: 4px 10px 14px 26px; }
 .bd-je-title {
-  font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase;
   color: var(--color-text-tertiary); margin-bottom: 6px;
 }
+/* Table container — 1px #EDEDED, 14px radius, white */
 .bd-je-table {
-  width: 100%; border-collapse: collapse; font-size: 11.5px;
-  background: var(--color-surface-raised, #fff);
-  border: 1px solid var(--color-border-default); border-radius: 8px; overflow: hidden;
+  width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; line-height: 20px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); overflow: hidden;
 }
 .bd-je-table th {
-  text-align: left; padding: 7px 10px; font-size: 9px; font-weight: 700;
-  letter-spacing: .1em; text-transform: uppercase; color: var(--color-text-tertiary);
+  text-align: left; height: 36px; padding: 8px; font-size: 10px; line-height: 16px; font-weight: 700;
+  letter-spacing: 0; text-transform: uppercase; color: var(--color-text-tertiary);
   background: var(--color-surface-sunken); border-bottom: 1px solid var(--color-border-default);
 }
 .bd-je-table th.r, .bd-je-table td.r { text-align: right; }
-.bd-je-table td { padding: 8px 10px; border-bottom: 1px solid var(--color-border-subtle); vertical-align: top; }
-.bd-je-table tr.flagged td { background: #FFFBF0; }
+.bd-je-table td { padding: 8px; font-size: 12px; line-height: 20px; color: var(--color-text-primary); border-bottom: 1px solid var(--color-border-default); vertical-align: top; }
+.bd-je-table tbody tr:last-child td { border-bottom: none; }
+.bd-je-table tr.flagged td { background: var(--color-warning-surface); }
 .bd-je-code {
-  display: block; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  display: block; font-family: var(--font-mono); font-size: 12px; font-weight: 700;
   color: var(--color-text-primary);
 }
-.bd-je-name { display: block; font-size: 10.5px; color: var(--color-text-secondary); margin-top: 1px; }
+.bd-je-name { display: block; font-size: 10px; line-height: 16px; color: var(--color-text-secondary); margin-top: 2px; }
 .bd-je-desc { color: var(--color-text-secondary); }
-.bd-je-flag { font-size: 10px; line-height: 1.4; color: #BA7517; margin-top: 3px; }
+.bd-je-flag { font-size: 10px; line-height: 16px; color: var(--color-warning-text); margin-top: 2px; }
 .bd-je-amt { font-family: var(--font-mono); font-weight: 600; color: var(--color-text-primary); white-space: nowrap; }
+/* Table footer — padding 8px, 12px text */
 .bd-je-table tfoot td {
-  border-bottom: none; border-top: 1px solid var(--color-border-default);
+  padding: 8px; border-bottom: none; border-top: 1px solid var(--color-border-default);
   background: var(--color-surface-sunken);
-  font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--color-text-tertiary);
+  font-size: 12px; line-height: 20px; font-weight: 700; letter-spacing: 0; text-transform: none;
+  color: var(--color-text-primary);
 }
-.bd-je-table tfoot td.r { font-size: 11.5px; letter-spacing: 0; text-transform: none; color: var(--color-text-primary); }
+.bd-je-table tfoot td.r { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--color-text-primary); }
 .bd-je-table tfoot tr.unbalanced td { color: var(--color-danger-text, #C0392B); }
 .bd-pay-table th.r, .bd-pay-table td.r { text-align: right; }
 .bd-pay-amt { font-family: var(--font-mono); font-weight: 700; color: var(--color-text-primary); white-space: nowrap; }
 .bd-pay-table thead th {
   text-align: left;
-  padding: 8px 10px;
-  font-size: 9.5px;
+  height: 36px;
+  padding: 8px;
+  font-size: 10px;
+  line-height: 16px;
   font-weight: 700;
-  letter-spacing: .06em;
+  letter-spacing: 0;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
+  background: var(--color-surface-sunken);
   border-bottom: 1px solid var(--color-border-default);
   white-space: nowrap;
 }
-.bd-pay-table td { padding: 10px 8px; border-bottom: 1px solid var(--color-border-subtle); color: var(--color-text-secondary); vertical-align: middle; }
-.bd-pay-date { font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; color: var(--color-text-tertiary); }
+.bd-pay-table td { padding: 8px; font-size: 12px; line-height: 20px; border-bottom: 1px solid var(--color-border-default); color: var(--color-text-primary); vertical-align: middle; }
+.bd-pay-date { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; color: var(--color-text-tertiary); }
 .bd-pay-by { color: var(--color-text-secondary); }
 .bd-pay-empty { text-align: center; padding: 32px 10px; color: var(--color-text-tertiary); }
 
@@ -321,7 +343,8 @@
 }
 
 .bd-step-lbl {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--color-text-tertiary);
   white-space: nowrap;
@@ -342,22 +365,23 @@
 
 .bd-stepper-cause {
   margin-top: 8px;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 20px;
   color: var(--color-text-tertiary);
   font-style: italic;
   padding-left: 28px;
 }
 
+/* Banner — danger tone */
 .bd-stepper-note {
   margin-top: 10px;
-  padding: 8px 12px;
+  padding: 12px;
   background: var(--color-danger-surface);
-  border: 1px solid var(--color-danger-border);
-  border-left-width: 3px;
-  border-radius: var(--radius-sm);
+  border: none;
+  border-radius: var(--radius-md);
   font-size: 12px;
   color: var(--color-danger-text);
-  line-height: 1.45;
+  line-height: 20px;
 }
 .bd-stepper-note-lbl {
   font-weight: 700;
@@ -366,31 +390,31 @@
 
 /* ── Banners (ON_HOLD, EXCEPTION) ────────────────────────────────────────── */
 
+/* Banner — radius 10, padding 12, gap 8, tone surface + tone text, no border */
 .bd-banner {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid;
-  border-left-width: 3px;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: none;
 }
 .bd-banner-icon {
   font-size: 16px;
-  line-height: 1;
+  line-height: 22px;
   flex-shrink: 0;
-  padding-top: 1px;
 }
 .bd-banner-lbl {
-  font-size: 11px;
+  font-size: 14px;
+  line-height: 22px;
   font-weight: 700;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .bd-banner-msg {
   font-size: 12px;
-  line-height: 1.45;
-  margin-top: 2px;
+  line-height: 20px;
+  margin-top: 0;
 }
 
 .bd-banner-body {
@@ -412,30 +436,28 @@
   padding-top: 8px;
 }
 .bd-banner-fields .bd-brief-item {
-  font-size: 11.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 20px;
 }
 .bd-banner-exception {
   background: var(--color-danger-surface);
-  border-color: var(--color-danger-border);
   color: var(--color-danger-text);
 }
 .bd-banner-hold {
-  background: #FFF4DA;
-  border-color: #E4D2A0;
-  color: #6B4F00;
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
 }
 
 /* ── Review brief ────────────────────────────────────────────────────────── */
 
+/* Banner — radius 10, padding 12, gap 8, no border */
 .bd-brief {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid;
-  border-left-width: 3px;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: none;
 }
 
 .bd-brief-icon {
@@ -445,16 +467,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   flex-shrink: 0;
 }
 .bd-brief-icon svg { width: 11px; height: 11px; color: currentColor; }
 
+.bd-brief-icon { margin-top: 2px; }
+
 .bd-brief-msg {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
 }
 
 .bd-brief-body { flex: 1; min-width: 0; }
@@ -472,11 +496,11 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 11.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 20px;
 }
 .bd-brief-item-lbl {
-  font-weight: 600;
+  font-weight: 500;
   position: relative;
   padding-left: 10px;
 }
@@ -484,7 +508,7 @@
   content: "";
   position: absolute;
   left: 0;
-  top: 6px;
+  top: 8px;
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -496,26 +520,25 @@
 .bd-brief-item-reason { opacity: .9; }
 
 .bd-brief-more {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 20px;
   opacity: .7;
   padding-left: 10px;
   margin-top: 2px;
 }
 
 .bd-brief-ok {
-  background: #E8F2EC;
-  border-color: #B8DCC5;
-  color: #166638;
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
 }
 .bd-brief-ok .bd-brief-icon {
-  background: #166638;
+  background: var(--color-success-text);
   color: #fff;
 }
 
 .bd-brief-warn {
-  background: #FFF6E0;
-  border-color: #E4D2A0;
-  color: #6B4F00;
+  background: var(--color-warning-surface);
+  color: var(--color-warning-text);
 }
 .bd-brief-warn .bd-brief-icon {
   background: #B57F00;
@@ -524,7 +547,6 @@
 
 .bd-brief-danger {
   background: var(--color-danger-surface);
-  border-color: var(--color-danger-border);
   color: var(--color-danger-text);
 }
 .bd-brief-danger .bd-brief-icon {
@@ -551,23 +573,26 @@
   flex-wrap: wrap;
 }
 
+/* xs secondary button */
 .bd-field-action {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
-  font-size: 10.5px;
-  font-weight: 600;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
   font-family: var(--font-sans);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border-default);
-  color: var(--color-text-secondary);
+  color: var(--color-action);
   transition: all var(--transition-fast);
 }
 .bd-field-action:hover {
-  border-color: var(--color-action);
+  border-color: var(--color-system-sky);
   color: var(--color-action);
 }
 .bd-field-action svg {
@@ -577,8 +602,8 @@
   fill: none;
 }
 .bd-field-action.confirm:hover {
-  border-color: #166638;
-  color: #166638;
+  border-color: var(--color-system-sky);
+  color: var(--color-success-text);
 }
 
 .bd-field-edit {
@@ -588,27 +613,38 @@
   flex: 1;
   min-width: 0;
 }
+/* Input — 37px, 7px 11px, 14/22, radius 6 (border shows the editing state) */
 .bd-field-input {
   flex: 1;
   min-width: 0;
+  height: 37px;
   font-family: var(--font-sans);
-  font-size: 12px;
-  padding: 5px 8px;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  padding: 7px 11px;
   border: 1px solid var(--color-action);
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--color-surface-raised);
   color: var(--color-text-primary);
 }
 .bd-field-input:focus {
-  outline: 2px solid rgba(184, 90, 14, .25);
-  outline-offset: 0;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(26, 70, 200, .08);
 }
+/* md buttons */
 .bd-field-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 37px;
   font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  padding: 7px 15px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   border: 1px solid;
   transition: all var(--transition-fast);
@@ -616,15 +652,15 @@
 .bd-field-edit-btn.save {
   background: var(--color-action);
   color: #fff;
-  border-color: var(--color-action);
+  border-color: transparent;
 }
 .bd-field-edit-btn.save:hover { background: var(--color-action-hover); }
 .bd-field-edit-btn.cancel {
   background: var(--color-surface-raised);
-  color: var(--color-text-secondary);
+  color: var(--color-action);
   border-color: var(--color-border-default);
 }
-.bd-field-edit-btn.cancel:hover { border-color: #c8c2ba; }
+.bd-field-edit-btn.cancel:hover { border-color: var(--color-system-sky); }
 
 /* Audit-dot colors for the new entry types written by the Phase J + posting
    flows (edited / confirmed / returned). Existing dots — created, approved,
@@ -637,13 +673,13 @@
    sources and any YELLOW/RED state where the FM needs to see the reasoning
    without hovering. Small italic, tertiary color. */
 .bd-rule-note {
-  margin-top: 3px;
-  font-size: 10.5px;
+  margin-top: 2px;
+  font-size: 12px;
   font-style: italic;
   color: var(--color-text-tertiary);
-  line-height: 1.4;
+  line-height: 20px;
 }
-.bd-field-yellow .bd-rule-note { color: #6B4F00; }
+.bd-field-yellow .bd-rule-note { color: var(--color-warning-text); }
 .bd-field-red    .bd-rule-note { color: var(--color-danger-text); }
 
 /* ── GL Journal Entry Preview (Posting tab) ──────────────────────────────── */
@@ -663,18 +699,19 @@
   border-bottom: 1px solid var(--color-border-default);
 }
 
+/* Section heading — 16/26 500 */
 .bd-je-tab-title {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 500;
   color: var(--color-text-primary);
-  line-height: 1.3;
+  line-height: 26px;
 }
 
 .bd-je-tab-sub {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--color-text-tertiary);
-  margin-top: 3px;
-  line-height: 1.4;
+  margin-top: 2px;
+  line-height: 20px;
 }
 
 .bd-je-tab-actions {
@@ -684,39 +721,45 @@
   flex-shrink: 0;
 }
 
+/* Tab counter pill shape (10/16 700, 18px, 999px) — success tone for "posted" */
 .bd-tab-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   margin-left: 6px;
-  width: 13px;
-  height: 13px;
-  font-size: 9px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 2px;
+  font-size: 10px;
+  line-height: 16px;
   font-weight: 700;
-  background: #166638;
-  color: #fff;
-  border-radius: 50%;
-  line-height: 1;
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+  border-radius: 999px;
 }
 
+/* Badge xs */
 .bd-je-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
   font-size: 10px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 9px;
-  border: 1px solid;
-  text-transform: uppercase;
-  letter-spacing: .04em;
+  line-height: 16px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: none;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .bd-je-status.ok {
-  background: #E8F2EC;
-  color: #166638;
-  border-color: #B8DCC5;
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
 }
 .bd-je-status.err {
   background: var(--color-danger-surface);
   color: var(--color-danger-text);
-  border-color: var(--color-danger-border);
 }
 
 .bd-je-flag {
@@ -727,31 +770,35 @@
 
 .bd-je-hint {
   margin: 2px 0 10px;
-  font-size: 11px;
+  font-size: 12px;
   font-style: italic;
   color: var(--color-text-tertiary);
-  line-height: 1.4;
+  line-height: 20px;
 }
 
 .bd-je-table {
   width: 100%;
-  border-collapse: collapse;
   font-size: 12px;
 }
 .bd-je-table thead th {
-  font-size: 9.5px;
+  height: 36px;
+  font-size: 10px;
+  line-height: 16px;
   font-weight: 700;
-  letter-spacing: .07em;
+  letter-spacing: 0;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
+  background: var(--color-surface-sunken);
   text-align: left;
-  padding: 6px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--color-border-default);
 }
 .bd-je-table thead th.r { text-align: right; }
 .bd-je-table tbody td {
   padding: 8px;
-  border-bottom: 1px solid var(--color-surface-sunken);
+  font-size: 12px;
+  line-height: 20px;
+  border-bottom: 1px solid var(--color-border-default);
   vertical-align: top;
   color: var(--color-text-primary);
 }
@@ -765,7 +812,7 @@
   margin-bottom: 2px;
 }
 .bd-je-acct-code {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-action);
 }
@@ -793,24 +840,26 @@
 
 /* ── Vendor context panel ────────────────────────────────────────────────── */
 
+/* Badge xs — info / neutral */
 .bd-vendor-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 9px;
-  border: 1px solid;
+  gap: 4px;
+  height: 24px;
+  padding: 4px 8px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
+  border-radius: 999px;
+  border: none;
 }
 .bd-vendor-pill-pkp {
-  background: #E2ECFB;
-  color: #1A46C8;
-  border-color: #C7D7F2;
+  background: var(--color-action-wash);
+  color: var(--color-action);
 }
 .bd-vendor-pill-nonpkp {
-  background: var(--color-surface-sunken);
-  color: var(--color-text-secondary);
-  border-color: var(--color-border-default);
+  background: var(--color-surface-light);
+  color: var(--color-text-tertiary);
 }
 
 /* ── Action bar ──────────────────────────────────────────────────────────── */
@@ -826,7 +875,8 @@
   gap: 16px;
 }
 .bd-actionbar-note {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 20px;
   color: var(--color-text-tertiary);
   font-style: italic;
 }
@@ -863,13 +913,18 @@
   max-width: 480px;
 }
 .bd-notfound-title {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 20px;
+  line-height: 28px;
+  
   color: var(--color-text-primary);
   margin-bottom: 8px;
+  font-family: var(--font-heading);
+  font-weight: 400;
+  letter-spacing: 0;
 }
 .bd-notfound-sub {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--color-text-tertiary);
   margin-bottom: 18px;
 }
@@ -879,17 +934,18 @@
 }
 
 /* ── Period-locked banner above the action bar ────────────────────────── */
+/* Banner — warning tone */
 .bd-period-locked-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 12px;
   background: var(--color-warning-surface);
-  border: 1px solid var(--color-warning-border);
-  border-radius: 10px;
+  border: none;
+  border-radius: var(--radius-md);
   color: var(--color-warning-text);
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 20px;
   margin: 0 16px 10px;
 }
 .bd-period-locked-banner svg {
@@ -900,22 +956,28 @@
 }
 .bd-period-locked-banner strong { font-weight: 700; }
 .bd-period-locked-banner > span { flex: 1; min-width: 0; }
+/* sm secondary button */
 .bd-period-locked-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 34px;
   font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  padding: 7px 11px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   background: var(--color-surface-raised);
-  border: 1px solid var(--color-warning-text);
-  color: var(--color-warning-text);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-action);
   flex-shrink: 0;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 .bd-period-locked-cta:hover {
-  background: var(--color-warning-text);
-  color: #fff;
+  border-color: var(--color-system-sky);
 }
 
 /* ── Source-document switcher (in the A4 preview bar) ────────────────────── */
@@ -924,30 +986,32 @@
   display: flex;
   gap: 4px;
   padding: 3px;
-  background: var(--color-surface-sunken, #efeae2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 .bd-doc-switch-tab {
   flex: 1 0 auto;
   white-space: nowrap;
-  padding: 6px 12px;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 4px 12px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--color-text-secondary);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: calc(var(--radius-sm) - 2px);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
-.bd-doc-switch-tab:hover { color: var(--color-text); }
+.bd-doc-switch-tab:hover { color: var(--color-text-primary); }
 .bd-doc-switch-tab.active {
-  background: var(--color-surface-raised, #fff);
-  border-color: var(--color-border);
-  color: var(--color-text);
-  box-shadow: 0 1px 2px rgba(0,0,0,.06);
+  background: var(--color-surface-raised);
+  border-color: var(--color-border-default);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-1);
 }
 
 /* ── Detail-tab row helpers ──────────────────────────────────────────────── */
@@ -961,9 +1025,9 @@
 /* "reassigned from <month>" note on the Accounting Period row — shown only when
    the accounting period differs from the invoice month. */
 .bd-period-reassigned {
-  color: #854F0B;
+  color: var(--color-warning-text);
   font-style: italic;
-  font-size: 11px;
+  font-size: 12px;
 }
 .bd-subrow .drawer-label::before {
   content: "";
@@ -997,30 +1061,33 @@
   justify-content: flex-end;
   gap: 10px;
 }
+/* Badge xs — info (editable) / neutral (static). Mono kept: it is a rate. */
 .bd-rate-chip {
-  padding: 1px 7px;
-  font-size: 11px;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 4px 8px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
   font-family: var(--font-mono);
   color: var(--color-action);
-  background: var(--color-action-subtle, rgba(0,90,200,.08));
-  border: 1px solid transparent;
+  background: var(--color-action-wash);
+  border: none;
   border-radius: 999px;
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition: background var(--transition-fast);
 }
 .bd-rate-chip:hover {
-  border-color: var(--color-action);
-  background: var(--color-surface-raised, #fff);
+  background: var(--color-action-subtle);
 }
 .bd-rate-chip-static {
-  color: var(--color-text-secondary);
-  background: var(--color-surface-sunken);
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-light);
   cursor: default;
 }
 .bd-rate-chip-static:hover {
-  border-color: transparent;
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-light);
 }
 .bd-rate-amt { color: var(--color-text); }
 .bd-rate-edit {
@@ -1060,28 +1127,30 @@
 }
 
 /* Tax reporting status pill */
+/* Badge xs */
 .bd-tax-status {
-  display: inline-block;
-  padding: 1px 9px;
-  font-size: 11px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 4px 8px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 500;
   border-radius: 999px;
-  border: 1px solid;
+  border: none;
 }
 .bd-tax-reported {
-  color: var(--color-success-text, #1a7a3c);
-  background: var(--color-success-subtle, rgba(26,122,60,.1));
-  border-color: var(--color-success-text, #1a7a3c);
+  color: var(--color-success-text);
+  background: var(--color-success-surface);
 }
 .bd-tax-pending {
-  color: var(--color-warning-text, #9a6b00);
-  background: var(--color-warning-subtle, rgba(154,107,0,.1));
-  border-color: var(--color-warning-text, #9a6b00);
+  color: var(--color-warning-text);
+  background: var(--color-warning-surface);
 }
 .bd-tax-not-applicable {
   color: var(--color-text-tertiary);
-  background: transparent;
-  border-color: var(--color-border);
+  background: var(--color-surface-light);
 }
 
 /* ── Payment release checks ───────────────────────────────────────────────
@@ -1096,31 +1165,35 @@
 }
 .bd-payment-checks-head {
   display: flex; align-items: center; gap: 8px; padding-bottom: 9px;
-  font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
+/* Badge xs — danger */
 .bd-payment-checks-warn {
-  padding: 2px 8px; border-radius: 9999px; letter-spacing: .03em;
-  background: #FBEAE7; color: #C0392B; border: 1px solid #F1CFC9;
+  display: inline-flex; align-items: center; height: 24px;
+  padding: 4px 8px; border-radius: 999px; letter-spacing: 0; text-transform: none;
+  font-size: 10px; line-height: 16px; font-weight: 500;
+  background: var(--color-danger-surface); color: var(--color-danger-text); border: none;
 }
 
 /* ── Bank-reconciliation axis on a payment row ────────────────────────────
    A third axis, so it gets its own quiet pill rather than reusing the payment
    or request status tones — nothing here should read as a stage of either. */
 .bd-pay-recon { white-space: nowrap; }
+/* Badge xs — success / neutral */
 .bd-recon-pill {
-  display: inline-block; padding: 2px 7px; border-radius: 999px;
-  font-size: 10px; font-weight: 600; letter-spacing: .01em;
-  border: 1px solid var(--color-border-default); cursor: help;
+  display: inline-flex; align-items: center; gap: 4px; height: 24px;
+  padding: 4px 8px; border-radius: 999px;
+  font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: 0;
+  border: none; cursor: help;
 }
 .bd-recon-pill.success {
-  color: var(--color-success-text, #1B7A46);
-  background: var(--color-success-bg, #ECF7F0);
-  border-color: var(--color-success-border, #BFE3CD);
+  color: var(--color-success-text);
+  background: var(--color-success-surface);
 }
 .bd-recon-pill.muted {
   color: var(--color-text-tertiary);
-  background: var(--color-surface-raised, #fff);
+  background: var(--color-surface-light);
 }
 
 /* ── Journal-entry header + per-line shortcuts ───────────────────────────── */
@@ -1128,7 +1201,7 @@
 .bd-je-head .bd-je-title { margin-bottom: 0; }
 .bd-je-link {
   border: none; background: none; padding: 0; cursor: pointer;
-  font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 700;
   color: var(--color-action); letter-spacing: .02em;
 }
 .bd-je-link:hover { text-decoration: underline; }
@@ -1160,20 +1233,25 @@
 .bd-item-tax { white-space: nowrap; }
 .bd-item-tax-list { display: inline-flex; flex-direction: column; gap: 3px; align-items: flex-end; }
 .bd-item-tax-row { display: inline-flex; align-items: center; gap: 6px; }
+/* Badge xs — warning (PPN) / info (PPh) */
 .bd-item-tax-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
   font-size: 10px;
-  font-weight: 600;
-  padding: 1px 7px;
+  line-height: 16px;
+  font-weight: 500;
+  padding: 4px 8px;
   border-radius: 999px;
-  border: 1px solid transparent;
+  border: none;
 }
 .bd-item-tax-chip.ppn {
-  color: var(--color-warning-text, #9a6b00);
-  background: var(--color-warning-subtle, rgba(154,107,0,.1));
+  color: var(--color-warning-text);
+  background: var(--color-warning-surface);
 }
 .bd-item-tax-chip.pph {
-  color: var(--color-action, #2f57d4);
-  background: rgba(47,87,212,.1);
+  color: var(--color-action);
+  background: var(--color-action-wash);
 }
 .bd-item-notax { color: var(--color-text-tertiary); }
 
@@ -1181,5 +1259,5 @@
 .bd-rate-amt.deduct { color: var(--color-success-text, #1a7a3c); }
 
 /* A payment recorded from the bank statement without an approval */
-.bd-pay-unapproved{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:11px;font-weight:600;color:var(--color-warning-text)}
+.bd-pay-unapproved{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:12px;line-height:20px;font-weight:500;color:var(--color-warning-text)}
 .bd-pay-review{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--color-action);cursor:pointer}

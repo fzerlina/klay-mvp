@@ -346,7 +346,7 @@ export default function VendorDetailPage() {
               {/* Notes */}
               <div className="vd-card span2">
                 <div className="vd-card-title">Internal Notes</div>
-                <div style={{ fontSize: 12.5, color: "var(--color-text-secondary)", lineHeight: 1.6 }}>
+                <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: "20px" }}>
                   {vendor.notes || <span className="vd-row-val dim">No notes.</span>}
                 </div>
               </div>

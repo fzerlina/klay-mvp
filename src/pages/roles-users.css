@@ -1,174 +1,188 @@
 /* ── Roles & Users (Access settings) ─────────────────────────────────── */
 
 .roles-page .lg-empty,
-.users-page .lg-empty{padding:30px 24px;text-align:center;font-size:12.5px;color:var(--color-text-tertiary);font-style:italic}
+.users-page .lg-empty{padding:30px 24px;text-align:center;font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-style:italic}
 
 .ru-inline-link{color:var(--color-action);text-decoration:none;font-weight:500}
 .ru-inline-link:hover{text-decoration:underline}
 
 /* Section headers */
 .ru-section-hdr{display:flex;align-items:baseline;gap:8px;padding:0 32px;margin-top:22px;margin-bottom:12px}
-.ru-section-title{font-size:11px;font-weight:700;color:var(--color-text-secondary);text-transform:uppercase;letter-spacing:.1em}
-.ru-section-cnt{font-size:11px;color:var(--color-text-tertiary);font-family:var(--font-mono)}
+.ru-section-title{font-size:16px;line-height:26px;font-weight:500;color:var(--color-text-primary);text-transform:none;letter-spacing:normal}
+.ru-section-cnt{font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-family:var(--font-mono)}
 
 
 /* ── Role cards ──────────────────────────────────────────────────────── */
 .ru-role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:0 32px}
-.ru-role-card{text-align:left;display:flex;flex-direction:column;gap:6px;padding:14px 16px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-md);cursor:pointer;transition:border-color var(--transition-fast),box-shadow var(--transition-fast);font-family:var(--font-sans)}
-.ru-role-card:hover{border-color:var(--color-text-tertiary)}
+.ru-role-card{text-align:left;display:flex;flex-direction:column;gap:6px;padding:14px 16px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);cursor:pointer;transition:border-color var(--transition-fast),box-shadow var(--transition-fast);font-family:var(--font-sans)}
+.ru-role-card:hover{border-color:var(--color-text-disabled)}
 .ru-role-card.active{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
 .ru-role-card-top{display:flex;align-items:center;gap:8px}
-.ru-role-name{font-size:14px;font-weight:700;color:var(--color-text-primary)}
-.ru-badge-system{margin-left:auto;font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--color-text-tertiary);background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-full);padding:2px 7px}
-.ru-role-en{font-size:11px;color:var(--color-text-tertiary);font-style:italic;margin-top:-3px}
-.ru-role-desc{font-size:12px;line-height:1.5;color:var(--color-text-secondary);font-weight:300;margin:0;flex:1}
-.ru-role-card-foot{display:flex;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--color-border-subtle);font-size:11px;color:var(--color-text-tertiary)}
-.ru-role-card-foot strong{color:var(--color-text-primary);font-weight:600}
+.ru-role-name{font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
+/* badge xs, neutral */
+.ru-badge-system{margin-left:auto;display:inline-flex;align-items:center;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;color:var(--color-text-tertiary);background:var(--color-surface-light);border:none;border-radius:var(--radius-full);padding:4px 8px;white-space:nowrap}
+.ru-role-en{font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-style:italic;margin-top:-3px}
+.ru-role-desc{font-size:12px;line-height:20px;color:var(--color-text-secondary);font-weight:400;margin:0;flex:1}
+.ru-role-card-foot{display:flex;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--color-border-default);font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.ru-role-card-foot strong{color:var(--color-text-primary);font-weight:500}
 
 /* ── Permission matrix ───────────────────────────────────────────────── */
 .ru-matrix-wrap{padding:0 32px;overflow-x:auto}
-.ru-matrix{border-collapse:separate;border-spacing:3px;width:100%;font-size:11px}
-.ru-matrix th{font-weight:700;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:.04em;font-size:9.5px;padding:6px 8px;text-align:center;white-space:nowrap}
+.ru-matrix{border-collapse:separate;border-spacing:3px;width:100%;font-size:12px;line-height:20px}
+.ru-matrix th{font-weight:700;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:normal;font-size:10px;line-height:16px;padding:8px;text-align:center;white-space:nowrap}
 .ru-matrix-corner{text-align:left!important;color:var(--color-text-tertiary)}
-.ru-matrix-rowhead{text-align:left!important;font-size:11.5px!important;font-weight:600!important;color:var(--color-text-primary)!important;text-transform:none!important;letter-spacing:0!important;white-space:nowrap;display:flex;align-items:center;gap:7px;padding-right:14px!important}
+.ru-matrix-rowhead{text-align:left!important;font-size:12px!important;line-height:20px!important;font-weight:500!important;color:var(--color-text-primary)!important;text-transform:none!important;letter-spacing:0!important;white-space:nowrap;display:flex;align-items:center;gap:7px;padding-right:14px!important}
 .ru-matrix tbody tr{transition:opacity var(--transition-fast)}
 .ru-matrix-dim{opacity:.32}
 .ru-matrix td{text-align:center}
 
-/* Level pills — intensity scale */
-.ru-lvl{display:inline-block;min-width:60px;padding:4px 8px;border-radius:var(--radius-sm);font-size:10px;font-weight:600;letter-spacing:.02em;border:1px solid transparent}
-.ru-lvl-none{background:transparent;color:var(--color-text-tertiary);border-color:var(--color-border-subtle)}
-.ru-lvl-view{background:var(--color-surface-sunken);color:var(--color-text-secondary);border-color:var(--color-border-default)}
-.ru-lvl-transact{background:#E9EEFB;color:#1A46C8;border-color:#BFD0F4}
-.ru-lvl-approve{background:var(--warning-surface);color:var(--warning-text);border-color:var(--warning-border)}
-.ru-lvl-post{background:#F0ECFB;color:#5B3FB5;border-color:#D6C9F0}
-.ru-lvl-approvepost{background:#EBE5FA;color:#4A2DA8;border-color:#C8B6EE;font-weight:700}
-.ru-lvl-full{background:var(--success-surface);color:var(--success-text);border-color:var(--success-border);font-weight:700}
+/* Level pills — intensity scale (badge xs shape; tones encode the level) */
+.ru-lvl{display:inline-flex;align-items:center;justify-content:center;min-width:60px;height:24px;box-sizing:border-box;padding:4px 8px;border-radius:var(--radius-full);font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;border:none}
+.ru-lvl-none{background:transparent;color:var(--color-text-disabled);box-shadow:inset 0 0 0 1px var(--color-border-default)}
+.ru-lvl-view{background:var(--color-surface-light);color:var(--color-text-tertiary)}
+.ru-lvl-transact{background:var(--color-action-wash);color:var(--color-action)}
+.ru-lvl-approve{background:var(--color-warning-surface);color:var(--color-warning-text)}
+.ru-lvl-post{background:#F0ECFB;color:#5B3FB5}
+.ru-lvl-approvepost{background:#EBE5FA;color:#4A2DA8;font-weight:700}
+.ru-lvl-full{background:var(--color-success-surface);color:var(--color-success-text);font-weight:700}
 
-.ru-matrix-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border-subtle)}
-.ru-legend-item{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--color-text-secondary)}
+.ru-matrix-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;padding-top:12px;border-top:1px solid var(--color-border-default)}
+.ru-legend-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
 .ru-legend-swatch{min-width:0;width:16px;height:16px;padding:0}
 
 /* ── Segregation of Duties (Roles page display) ──────────────────────── */
-.ru-sod-intro{padding:0 32px;font-size:12.5px;line-height:1.55;color:var(--color-text-secondary);font-weight:300;max-width:760px;margin:0 0 14px}
-.ru-hard-txt{color:var(--danger-text)}
-.ru-soft-txt{color:var(--warning-text)}
+.ru-sod-intro{padding:0 32px;font-size:12px;line-height:20px;color:var(--color-text-secondary);font-weight:400;max-width:760px;margin:0 0 14px}
+.ru-hard-txt{color:var(--color-danger-text)}
+.ru-soft-txt{color:var(--color-warning-text)}
 .ru-sod-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 32px 8px}
 .ru-sod-col{display:flex;flex-direction:column;gap:10px}
-.ru-sod-col-hdr{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
-.ru-sod-chip{font-size:9px;font-weight:800;letter-spacing:.08em;padding:2px 7px;border-radius:var(--radius-full);color:#fff}
-.ru-sod-chip.hard{background:var(--danger-text)}
-.ru-sod-chip.soft{background:var(--warning-text)}
-.ru-sod-card{padding:12px 14px;border-radius:var(--radius-md);border:1px solid}
-.ru-sod-card.hard{background:var(--danger-surface);border-color:var(--danger-border)}
-.ru-sod-card.soft{background:var(--warning-surface);border-color:var(--warning-border)}
+.ru-sod-col-hdr{display:flex;align-items:center;gap:8px;font-size:12px;line-height:20px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+/* SoD badge (xs; danger / warning) */
+.ru-sod-chip{display:inline-flex;align-items:center;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;text-transform:none;padding:4px 8px;border-radius:var(--radius-full);border:none}
+.ru-sod-chip.hard{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.ru-sod-chip.soft{background:var(--color-warning-surface);color:var(--color-warning-text)}
+/* SoD rule card (banner) */
+.ru-sod-card{padding:12px;border-radius:var(--radius-md);border:none}
+.ru-sod-card.hard{background:var(--color-danger-surface)}
+.ru-sod-card.soft{background:var(--color-warning-surface)}
 .ru-sod-pair{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:7px}
-.ru-sod-role{font-size:11.5px;font-weight:700;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:2px 8px}
-.ru-sod-mod{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);margin-left:auto}
-.ru-sod-reason{font-size:11.5px;line-height:1.5;color:var(--color-text-secondary);margin:0}
+.ru-sod-role{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:2px 8px}
+.ru-sod-mod{font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--color-text-tertiary);margin-left:auto}
+.ru-sod-reason{font-size:12px;line-height:20px;color:var(--color-text-secondary);margin:0}
 
 /* ── Users table ─────────────────────────────────────────────────────── */
 .users-page .lg-card.lg-table-users .lg-col-header.ru-users-cols,
 .users-page .lg-row.ru-users-cols{grid-template-columns:minmax(200px,1.3fr) minmax(220px,1fr) 100px}
 
 .ru-user-cell{display:flex;align-items:center;gap:10px;min-width:0}
-.ru-user-av{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;background:var(--color-action)}
+.ru-user-av{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;background:var(--color-action)}
 .ru-user-id{display:flex;flex-direction:column;min-width:0}
-.ru-user-name{font-size:13px;font-weight:600;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ru-user-email{font-size:11px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ru-user-name{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ru-user-email{font-size:12px;line-height:20px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .ru-user-roles{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.ru-role-chip{font-size:10.5px;font-weight:500;color:var(--color-text-secondary);background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-full);padding:2px 8px;white-space:nowrap}
+/* Role tag (badge xs, neutral) */
+.ru-role-chip{display:inline-flex;align-items:center;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;color:var(--color-text-tertiary);background:var(--color-surface-light);border:1px solid transparent;border-radius:var(--radius-full);padding:4px 8px;white-space:nowrap}
 .ru-role-chip-btn{font-family:var(--font-sans);cursor:pointer;transition:border-color var(--transition-fast),color var(--transition-fast),background var(--transition-fast)}
-.ru-role-chip-btn:hover{border-color:var(--color-action);color:var(--color-action);background:#E9EEFB}
+.ru-role-chip-btn:hover{color:var(--color-action);background:var(--color-action-wash)}
 
 /* Role-detail drawer: module permission list */
-.rd-perm-list{display:flex;flex-direction:column;border:1px solid var(--color-border-subtle);border-radius:var(--radius-sm);overflow:hidden}
-.rd-perm-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--color-border-subtle)}
+.rd-perm-list{display:flex;flex-direction:column;border:1px solid var(--color-border-default);border-radius:var(--radius-md);overflow:hidden}
+.rd-perm-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--color-border-default)}
 .rd-perm-row:last-child{border-bottom:none}
-.rd-perm-row:nth-child(even){background:var(--color-surface-sunken)}
-.rd-perm-mod{font-size:12.5px;color:var(--color-text-primary);padding-top:2px;flex-shrink:0}
+.rd-perm-row:nth-child(even){background:var(--color-surface-base)}
+.rd-perm-mod{font-size:12px;line-height:20px;color:var(--color-text-primary);padding-top:2px;flex-shrink:0}
 .rd-perm-caps{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
-.rd-perm-none{font-size:12px;color:var(--color-text-tertiary)}
-/* Users table filter selects (sit beside the search box) */
-.ru-filter-select{font-family:var(--font-sans);font-size:12px;color:var(--color-text-primary);background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:6px 9px;outline:none;cursor:pointer;transition:border-color var(--transition-fast)}
+.rd-perm-none{font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+/* Users table filter selects (sit beside the search box) — toolbar filter style */
+.ru-filter-select{height:32px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-secondary);background-color:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:0 11px;outline:none;cursor:pointer;transition:border-color var(--transition-fast)}
 .ru-filter-select:focus{border-color:var(--color-action)}
-.ru-filter-clear{font-family:var(--font-sans);font-size:12px;color:var(--color-action);background:transparent;border:none;cursor:pointer;padding:6px 4px;font-weight:600}
-.ru-filter-clear:hover{text-decoration:underline}
+/* text-link button */
+.ru-filter-clear{font-family:var(--font-sans);font-size:12px;line-height:20px;color:var(--color-action);background:transparent;border:none;cursor:pointer;padding:0;height:22px;font-weight:500}
+.ru-filter-clear:hover{color:var(--color-action-hover);text-decoration:underline}
 
-/* Account lifecycle actions inside the user drawer */
+/* Account lifecycle actions inside the user drawer — sm secondary / destructive-outline */
 .ru-acct-actions{display:flex;flex-wrap:wrap;gap:8px}
-.ru-acct-btn{display:inline-flex;align-items:center;gap:7px;font-family:var(--font-sans);font-size:12px;font-weight:600;padding:8px 12px;border-radius:var(--radius-sm);background:var(--color-surface-raised);border:1px solid var(--color-border-default);color:var(--color-text-secondary);cursor:pointer;transition:all var(--transition-fast)}
-.ru-acct-btn:hover{border-color:var(--color-text-tertiary)}
+.ru-acct-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;padding:7px 11px;border-radius:var(--radius-md);background:var(--color-surface-raised);border:1px solid var(--color-border-default);color:var(--color-action);cursor:pointer;transition:all var(--transition-fast)}
+.ru-acct-btn:hover{background:var(--color-surface-base);color:var(--color-action-hover)}
 .ru-acct-btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6}
-.ru-acct-btn.danger{color:var(--danger-text);border-color:var(--danger-border)}
-.ru-acct-btn.danger:hover{background:var(--danger-surface);border-color:var(--danger-text)}
+.ru-acct-btn.danger{color:var(--color-danger-text);border-color:var(--color-border-default)}
+.ru-acct-btn.danger:hover{background:var(--color-danger-surface);color:var(--color-danger-text)}
 
 .ru-sod-ico{display:inline-flex;align-items:center;justify-content:center;cursor:help}
 .ru-sod-ico svg{width:15px;height:15px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.ru-sod-ico.soft svg{stroke:var(--warning-text)}
-.ru-sod-ico.hard svg{stroke:var(--danger-text)}
+.ru-sod-ico.soft svg{stroke:var(--color-warning-text)}
+.ru-sod-ico.hard svg{stroke:var(--color-danger-text)}
 
-.ru-status{display:inline-flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.04em;padding:2px 9px;border-radius:var(--radius-full);border:1px solid;text-transform:uppercase}
-.ru-status.active{background:var(--success-surface);color:var(--success-text);border-color:var(--success-border)}
-.ru-status.invited{background:#E9EEFB;color:#1A46C8;border-color:#BFD0F4}
-.ru-status.inactive{background:var(--color-surface-sunken);color:var(--color-text-tertiary);border-color:var(--color-border-default)}
+/* User status — badge xs */
+.ru-status{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;letter-spacing:normal;padding:4px 8px;border-radius:var(--radius-full);border:none;text-transform:none;white-space:nowrap}
+.ru-status.active{background:var(--color-success-surface);color:var(--color-success-text)}
+.ru-status.invited{background:var(--color-action-wash);color:var(--color-action)}
+.ru-status.inactive{background:var(--color-surface-light);color:var(--color-text-tertiary)}
 
 /* ── Drawer: role checkboxes + SoD banners ───────────────────────────── */
 .ru-role-checks{display:flex;flex-direction:column;gap:6px}
 .ru-role-check{display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);cursor:pointer;transition:border-color var(--transition-fast),background var(--transition-fast)}
-.ru-role-check:hover{border-color:var(--color-text-tertiary)}
-.ru-role-check.on{border-color:var(--color-action);background:#F5F8FE}
+.ru-role-check:hover{border-color:var(--color-text-disabled)}
+.ru-role-check.on{border-color:var(--color-action);background:var(--color-action-wash)}
 .ru-role-check input{position:absolute;opacity:0;width:0;height:0}
-.ru-role-check-box{width:16px;height:16px;flex-shrink:0;margin-top:1px;border:1.5px solid var(--color-border-default);border-radius:4px;background:var(--color-surface-raised);display:flex;align-items:center;justify-content:center;transition:all var(--transition-fast)}
-.ru-role-check-box svg{width:11px;height:11px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+/* Checkbox (20px, radius 6px) */
+.ru-role-check-box{width:20px;height:20px;box-sizing:border-box;flex-shrink:0;margin-top:1px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);background:var(--color-surface-raised);display:flex;align-items:center;justify-content:center;transition:all var(--transition-fast)}
+.ru-role-check-box svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:0}
 .ru-role-check.on .ru-role-check-box{background:var(--color-action);border-color:var(--color-action)}
 .ru-role-check.on .ru-role-check-box svg{opacity:1}
 .ru-role-check-body{display:flex;flex-direction:column;gap:1px;min-width:0}
-.ru-role-check-name{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--color-text-primary)}
-.ru-role-check-desc{font-size:10.5px;color:var(--color-text-tertiary);font-style:italic}
+.ru-role-check-name{display:flex;align-items:center;gap:7px;font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
+.ru-role-check-desc{font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-style:italic}
 
-.ru-sod-banner{margin:14px 0 0;padding:12px 14px;border-radius:var(--radius-md);border:1px solid}
-.ru-sod-banner.hard{background:var(--danger-surface);border-color:var(--danger-border)}
-.ru-sod-banner.soft{background:var(--warning-surface);border-color:var(--warning-border)}
-.ru-sod-banner-hdr{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;margin-bottom:6px}
-.ru-sod-banner.hard .ru-sod-banner-hdr{color:var(--danger-text)}
-.ru-sod-banner.soft .ru-sod-banner-hdr{color:var(--warning-text)}
+/* SoD banner (danger / warning) */
+.ru-sod-banner{margin:14px 0 0;padding:12px;border-radius:var(--radius-md);border:none}
+.ru-sod-banner.hard{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.ru-sod-banner.soft{background:var(--color-warning-surface);color:var(--color-warning-text)}
+.ru-sod-banner-hdr{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;font-weight:700;margin-bottom:4px}
+.ru-sod-banner.hard .ru-sod-banner-hdr{color:var(--color-danger-text)}
+.ru-sod-banner.soft .ru-sod-banner-hdr{color:var(--color-warning-text)}
 .ru-sod-banner-hdr svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;flex-shrink:0}
-.ru-sod-banner p{font-size:12px;line-height:1.5;color:var(--color-text-secondary);margin:0}
-.ru-sod-banner-note{margin-top:6px!important;font-weight:600;color:var(--danger-text)!important}
-.ru-sod-banner textarea{font-family:var(--font-sans);font-size:13px;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:8px 10px;outline:none;width:100%;resize:vertical;transition:border-color var(--transition-fast)}
+.ru-sod-banner p{font-size:12px;line-height:20px;color:inherit;margin:0}
+.ru-sod-banner-note{margin-top:6px!important;font-weight:700;color:var(--color-danger-text)!important}
+.ru-sod-banner textarea{min-height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;width:100%;resize:vertical;transition:border-color var(--transition-fast)}
+.ru-sod-banner textarea::placeholder{color:var(--color-text-disabled)}
 .ru-sod-banner textarea:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
 
 .users-page .drawer-btn[disabled]{opacity:.5;cursor:not-allowed}
 .users-page .drawer-btn.primary[disabled]:hover{background:var(--color-action)}
 
-/* ── SoD risk acceptance (role editor save + user drawer) ────────────── */
-.sod-risk{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:var(--radius-md);background:var(--warning-surface);border:1px solid var(--warning-border)}
-.sod-risk-hdr{font-size:12.5px;font-weight:700;color:var(--warning-text)}
-.sod-risk-rules{margin:0;padding-left:16px;font-size:11.5px;line-height:1.5;color:var(--color-text-secondary)}
-.sod-risk-rules b{color:var(--color-text-primary);font-weight:600}
-.sod-risk-field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--color-text-secondary)}
-.sod-risk-field em{font-style:normal;font-weight:400;color:var(--color-text-tertiary);margin-left:4px}
-.sod-risk-field textarea,.sod-risk-field select{font-family:var(--font-sans);font-size:13px;font-weight:400;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);padding:8px 10px;outline:none;resize:vertical}
+/* ── SoD risk acceptance (role editor save + user drawer) — warning banner ── */
+.sod-risk{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--radius-md);background:var(--color-warning-surface);border:none;color:var(--color-warning-text)}
+.sod-risk-hdr{font-size:14px;line-height:22px;font-weight:700;color:var(--color-warning-text)}
+.sod-risk-rules{margin:0;padding-left:16px;font-size:12px;line-height:20px;color:var(--color-warning-text)}
+.sod-risk-rules b{color:inherit;font-weight:700}
+/* Label */
+.sod-risk-field{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
+.sod-risk-field em{font-style:normal;font-size:12px;line-height:20px;font-weight:400;color:var(--color-text-tertiary);margin-left:4px}
+/* Input / select */
+.sod-risk-field textarea,.sod-risk-field select{min-height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background-color:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;resize:vertical}
+.sod-risk-field select{height:37px}
+.sod-risk-field textarea::placeholder{color:var(--color-text-disabled)}
 .sod-risk-field textarea:focus,.sod-risk-field select:focus{border-color:var(--color-action)}
-.sod-risk-field .sod-risk-none{margin:0;color:var(--danger-text);font-weight:500}
-.sod-risk-note{margin:0;font-size:11px;color:var(--color-text-tertiary)}
+.sod-risk-field .sod-risk-none{margin:0;font-size:12px;line-height:20px;color:var(--color-danger-text);font-weight:400}
+.sod-risk-note{margin:0;font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
 
 /* Users: department column + drawer select */
 .users-page .lg-head{padding-bottom:24px}
-.ru-limit-src{display:block;font-size:11px;font-weight:400;color:var(--color-text-tertiary);margin-top:2px;text-align:right}
+.ru-limit-src{display:block;font-size:10px;line-height:16px;font-weight:400;color:var(--color-text-tertiary);margin-top:2px;text-align:right}
 
 /* Temporary access (Users drawer + list) */
 .ru-temp-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:8px}
-.ru-temp-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);background:var(--color-surface-sunken)}
-.ru-temp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--color-text-secondary);line-height:1.45}
-.ru-temp-main b{font-size:12.5px;color:var(--color-text-primary);font-weight:600}
-.ru-temp-by{font-size:11px;color:var(--color-text-tertiary)}
-.ru-temp-end{flex-shrink:0;font-family:var(--font-sans);font-size:11.5px;font-weight:600;color:var(--danger-text);background:none;border:none;cursor:pointer;padding:2px 0}
+.ru-temp-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-surface-base)}
+.ru-temp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--color-text-secondary);line-height:20px}
+.ru-temp-main b{font-size:12px;color:var(--color-text-primary);font-weight:500}
+.ru-temp-by{font-size:10px;line-height:16px;color:var(--color-text-tertiary)}
+/* destructive-link button */
+.ru-temp-end{flex-shrink:0;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;color:var(--color-danger-text);background:none;border:none;cursor:pointer;padding:0;height:22px}
 .ru-temp-end:hover{text-decoration:underline}
-.ru-temp-form{border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:12px 12px 4px;background:var(--color-surface-raised)}
+.ru-temp-form{border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:12px 12px 4px;background:var(--color-surface-raised)}
 .ru-temp-form select,.ru-temp-form input{width:100%}
 .ru-temp-form-btns{display:flex;justify-content:flex-end;gap:8px;margin:4px 0 8px}
-.ru-temp-chip{font-size:10.5px;font-weight:600;color:var(--warning-text,#8A5A00);background:var(--warning-surface,#FFF6E0);border:1px dashed var(--warning-border,#E8C77A);border-radius:var(--radius-full);padding:2px 8px;white-space:nowrap}
-
+/* Temporary-access badge (xs, warning) */
+.ru-temp-chip{display:inline-flex;align-items:center;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;color:var(--color-warning-text);background:var(--color-warning-surface);border:none;border-radius:var(--radius-full);padding:4px 8px;white-space:nowrap}

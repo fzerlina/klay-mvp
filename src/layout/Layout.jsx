@@ -1,5 +1,7 @@
 import { Outlet, useLocation, Link } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
+import GlobalHeader from "../components/GlobalHeader";
+import "./shell.css";
 import KlayLauncher from "../components/KlayLauncher";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { MODULES } from "../data/seed/roles";
@@ -36,10 +38,13 @@ export default function Layout() {
 
   return (
     <div className="shell">
-      <Sidebar />
-      <main className="main">
-        {blocked ? <NoAccess moduleKey={moduleKey} /> : <Outlet />}
-      </main>
+      <GlobalHeader />
+      <div className="app-body">
+        <Sidebar />
+        <main className="main">
+          {blocked ? <NoAccess moduleKey={moduleKey} /> : <Outlet />}
+        </main>
+      </div>
       <KlayLauncher />
     </div>
   );

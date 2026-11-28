@@ -326,8 +326,8 @@ export default function InvoiceCreatePage() {
       {(step === "upload" || step === "scanning") && (
         <div className="ap-s1">
           <div style={{ textAlign: "center", marginBottom: 20 }}>
-            <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 5 }}>Upload Customer PO</div>
-            <div style={{ fontSize: 13, color: "var(--color-text-tertiary)" }}>
+            <div style={{ fontSize: 20, lineHeight: "28px", fontWeight: 500, marginBottom: 4 }}>Upload Customer PO</div>
+            <div style={{ fontSize: 14, lineHeight: "22px", color: "var(--color-text-tertiary)" }}>
               Upload foto screenshot, foto invoice fisik, atau file PDF.
             </div>
           </div>
@@ -335,15 +335,15 @@ export default function InvoiceCreatePage() {
             <div className="upload-zone-icon">
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
-            <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Drag & drop a file here</div>
-            <div style={{ fontSize: 12, color: "var(--color-text-tertiary)", marginBottom: 14 }}>
+            <div style={{ fontSize: 14, lineHeight: "22px", fontWeight: 500, marginBottom: 4 }}>Drag & drop a file here</div>
+            <div style={{ fontSize: 12, lineHeight: "20px", color: "var(--color-text-tertiary)", marginBottom: 14 }}>
               or click to choose one from your device
             </div>
             <button className="upload-zone-cta" onClick={(e) => { e.stopPropagation(); simulateScan(); }}>Choose File</button>
           </div>
           <div className="ftgrid">
             <div className="ftcard">
-              <div className="ftcard-icon" style={{ background: "var(--ai-surface)" }}>
+              <div className="ftcard-icon" style={{ background: "var(--color-action-wash)" }}>
                 <svg viewBox="0 0 24 24" style={{ stroke: "var(--color-action)" }}><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
               </div>
               <div className="ftcard-title">Screenshot</div>
@@ -463,7 +463,7 @@ export default function InvoiceCreatePage() {
                   </thead>
                   <tbody>
                     {items.length === 0 && (
-                      <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--color-text-tertiary)", padding: 12, fontSize: 11 }}>No items yet</td></tr>
+                      <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--color-text-tertiary)", padding: 12, fontSize: 12 }}>No items yet</td></tr>
                     )}
                     {items.map((it, i) => {
                       const sub = (Number(it.qty) || 0) * (Number(it.price) || 0);
@@ -481,7 +481,7 @@ export default function InvoiceCreatePage() {
                           </td>
                           <td><input type="text" value={it.qty} style={{ textAlign: "right" }} onChange={(e) => updateRow(i, { qty: parseInt(e.target.value) || 0 })} /></td>
                           <td>
-                            <select value={it.unit} onChange={(e) => updateRow(i, { unit: e.target.value })} style={{ fontSize: 11 }}>
+                            <select value={it.unit} onChange={(e) => updateRow(i, { unit: e.target.value })} style={{ fontSize: 12 }}>
                               {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                             </select>
                           </td>
@@ -746,14 +746,14 @@ export default function InvoiceCreatePage() {
               </button>
             </div>
             <div style={{ padding: "10px 16px", borderBottom: "1px solid var(--color-border-default)" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 7, background: "var(--color-surface-sunken)", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-sm)", padding: "6px 10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, height: 32, background: "var(--color-surface-base-light)", border: "1px solid var(--color-border-default)", borderRadius: "var(--radius-md)", padding: "7px 11px" }}>
                 <svg width="12" height="12" viewBox="0 0 24 24" style={{ stroke: "var(--color-text-tertiary)", fill: "none", strokeWidth: 1.5 }}><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input
                   type="text"
                   value={prodSearch}
                   onChange={(e) => setProdSearch(e.target.value)}
                   placeholder="Search product name…"
-                  style={{ border: "none", outline: "none", fontFamily: "var(--font-sans)", fontSize: 12, background: "transparent", width: "100%" }}
+                  style={{ border: "none", outline: "none", fontFamily: "var(--font-sans)", fontSize: 12, lineHeight: "20px", color: "var(--color-text-primary)", background: "transparent", width: "100%" }}
                   autoFocus
                 />
               </div>
@@ -771,10 +771,10 @@ export default function InvoiceCreatePage() {
                     <svg width="13" height="13" viewBox="0 0 24 24" style={{ stroke: "var(--color-text-tertiary)", fill: "none", strokeWidth: 1.5 }}><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600 }}>{p.name}</div>
-                    <div style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>{p.sku} · {p.unit}</div>
+                    <div style={{ fontSize: 12, lineHeight: "20px", fontWeight: 500 }}>{p.name}</div>
+                    <div style={{ fontSize: 10, lineHeight: "16px", color: "var(--color-text-tertiary)" }}>{p.sku} · {p.unit}</div>
                   </div>
-                  <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 600 }}>{fmtNum(p.price)}</div>
+                  <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 600 }}>{fmtNum(p.price)}</div>
                 </div>
               ))}
             </div>
@@ -810,7 +810,7 @@ export default function InvoiceCreatePage() {
                   <label>Message</label>
                   <textarea value={sendMsg} onChange={(e) => setSendMsg(e.target.value)} />
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "7px 10px", background: "var(--color-surface-sunken)", borderRadius: "var(--radius-sm)", marginTop: 2, fontSize: 11, color: "var(--color-text-tertiary)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", background: "var(--color-surface-sunken)", borderRadius: "var(--radius-md)", marginTop: 2, fontSize: 12, lineHeight: "20px", color: "var(--color-text-tertiary)" }}>
                   <svg width="12" height="12" viewBox="0 0 24 24" style={{ stroke: "var(--color-action)", fill: "none", strokeWidth: 1.5 }}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/></svg>
                   The invoice PDF is attached automatically
                 </div>

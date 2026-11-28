@@ -15,32 +15,35 @@
     minmax(200px,1.4fr)  /* GL link */
     140px           /* opening balance */
     70px;           /* edit chevron */
-  padding:10px 24px;
+  padding:4px 8px;
 }
-.lg-card.lg-table-bank-accounts .lg-col-header{padding:9px 24px}
+/* Table header row */
+.lg-card.lg-table-bank-accounts .lg-col-header{padding:10px 8px}
 
 /* Bank cell: logo + code */
 .ba-bank-cell{display:flex;align-items:center;gap:8px;min-width:0}
 .ba-bank-logo{width:26px;height:26px;border-radius:6px;color:#fff;font-family:var(--font-display);font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;letter-spacing:-.02em}
-.ba-bank-code{font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:var(--color-text-secondary)}
-.ba-bank-country{display:block;font-family:var(--font-sans);font-size:10.5px;font-weight:500;color:var(--color-text-tertiary)}
-.ba-swift{display:block;font-size:10.5px;color:var(--color-text-tertiary);margin-top:1px}
+.ba-bank-code{font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--color-text-secondary)}
+.ba-bank-country{display:block;font-family:var(--font-sans);font-size:10px;line-height:16px;font-weight:500;color:var(--color-text-tertiary)}
+.ba-swift{display:block;font-size:10px;line-height:16px;color:var(--color-text-tertiary);margin-top:1px}
 
-.ba-name{font-weight:600;color:var(--color-text-primary);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ba-mono{font-family:var(--font-mono);font-size:11.5px;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ba-name{font-weight:500;color:var(--color-text-primary);font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ba-mono{font-family:var(--font-mono);font-size:12px;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .ba-gl-cell{display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden}
-.ba-gl-code{color:var(--color-action);font-weight:700;font-size:11.5px}
-.ba-gl-name{font-size:10.5px;color:var(--color-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ba-gl-warn{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--color-warning-text);background:var(--color-warning-surface);border:1px solid var(--color-warning-border);border-radius:9999px;padding:3px 10px;white-space:nowrap}
+.ba-gl-code{color:var(--color-action);font-weight:700;font-size:12px;line-height:20px}
+.ba-gl-name{font-size:10px;line-height:16px;color:var(--color-text-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Unlinked badge (xs, warning) */
+.ba-gl-warn{display:inline-flex;align-items:center;gap:4px;height:24px;box-sizing:border-box;font-size:10px;line-height:16px;font-weight:500;color:var(--color-warning-text);background:var(--color-warning-surface);border:none;border-radius:var(--radius-full);padding:4px 8px;white-space:nowrap}
 .ba-gl-warn svg{width:9px;height:9px;color:var(--color-warning-text);flex-shrink:0}
 
 .ba-row-edit{display:flex;justify-content:flex-end}
-.ba-edit-link{font-size:11.5px;font-weight:700;color:var(--color-action);opacity:0;transition:opacity var(--transition-fast)}
+/* text-link */
+.ba-edit-link{font-size:12px;line-height:20px;font-weight:500;color:var(--color-action);opacity:0;transition:opacity var(--transition-fast)}
 .lg-row:hover .ba-edit-link{opacity:1}
 
 /* Empty-state styled like Invoices' "None invoice matching" */
-.bank-accounts-page .lg-empty{padding:30px 24px;text-align:center;font-size:12.5px;color:var(--color-text-tertiary);font-style:italic}
+.bank-accounts-page .lg-empty{padding:30px 24px;text-align:center;font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-style:italic}
 
 /* KPI val tone — used for "Unlinked to GL" when count > 0 */
 .lg-kpi-val.warn{color:var(--color-warning-text)}
@@ -48,31 +51,41 @@
 /* ── DRAWER FORM ─────────────────────────────────────────────────────── */
 .ba-drawer .drawer-av.bank{font-family:var(--font-display);font-weight:900;font-size:14px;letter-spacing:-.02em}
 
-.ba-section{padding:16px 0;border-bottom:1px solid var(--color-border-subtle)}
+.ba-section{padding:16px 0;border-bottom:1px solid var(--color-border-default)}
 .ba-section:last-of-type{border-bottom:none}
-.ba-section-title{font-size:10px;font-weight:700;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+/* Section heading */
+.ba-section-title{font-size:16px;line-height:26px;font-weight:500;color:var(--color-text-primary);text-transform:none;letter-spacing:normal;margin-bottom:10px}
 
-.ba-field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.ba-field{display:flex;flex-direction:column;gap:2px;margin-bottom:14px}
 .ba-field:last-child{margin-bottom:0}
-.ba-field label{font-size:11.5px;font-weight:600;color:var(--color-text-secondary)}
+/* Label */
+.ba-field label{font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
+/* Input / select */
 .ba-field input,
-.ba-field select{font-family:var(--font-sans);font-size:13px;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:8px 10px;outline:none;transition:border-color var(--transition-fast);width:100%}
+.ba-field select{height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background-color:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;transition:border-color var(--transition-fast);width:100%}
+.ba-field input::placeholder{color:var(--color-text-disabled)}
 .ba-field input:focus,
 .ba-field select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
-.ba-help{font-size:11px;color:var(--color-text-tertiary);line-height:1.45}
-.ba-err{font-size:11px;color:var(--color-danger-text,#A02020);line-height:1.45}
+/* Hint / error hint */
+.ba-help{font-size:12px;color:var(--color-text-disabled);line-height:20px}
+.ba-err{font-size:12px;color:var(--color-danger-text);line-height:20px}
 .ba-mono-input{font-family:var(--font-mono)!important;letter-spacing:.04em}
-.ba-help strong{color:var(--color-text-secondary);font-weight:600;font-family:var(--font-mono);font-size:10.5px}
+.ba-help strong{color:var(--color-text-secondary);font-weight:500;font-family:var(--font-mono);font-size:12px}
 .ba-req{color:var(--color-danger-text)}
 
 .ba-field-row{display:grid;grid-template-columns:1fr 110px;gap:10px;margin-bottom:14px}
 .ba-field-row .ba-field{margin-bottom:0}
 
-.ba-warn{display:flex;align-items:flex-start;gap:6px;font-size:11.5px;color:var(--color-warning-text);background:var(--color-warning-surface);border:1px solid var(--color-warning-border);border-radius:6px;padding:8px 10px;line-height:1.45;margin-top:2px}
-.ba-warn svg{width:11px;height:11px;color:var(--color-warning-text);fill:currentColor;flex-shrink:0;margin-top:2px}
+/* Warning banner */
+.ba-warn{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--color-warning-text);background:var(--color-warning-surface);border:none;border-radius:var(--radius-md);padding:12px;line-height:20px;margin-top:2px}
+.ba-warn svg{width:11px;height:11px;color:var(--color-warning-text);fill:currentColor;flex-shrink:0;margin-top:4px}
 
-.ba-toggle{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--color-text-primary);cursor:pointer;user-select:none}
-.ba-toggle input{width:14px;height:14px;cursor:pointer;accent-color:var(--color-action)}
+.ba-toggle{display:flex;align-items:center;gap:8px;font-size:14px;line-height:22px;color:var(--color-text-primary);cursor:pointer;user-select:none}
+/* Checkbox (20px, radius 6px, action blue when checked) */
+.ba-toggle input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:20px;height:20px;margin:0;padding:0;box-sizing:border-box;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);background:var(--color-surface-raised) center/14px 14px no-repeat;cursor:pointer;transition:background-color var(--transition-fast),border-color var(--transition-fast)}
+.ba-toggle input[type=checkbox]:checked{background-color:var(--color-action);border-color:var(--color-action);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E")}
+.ba-toggle input[type=checkbox]:focus-visible{outline:2px solid var(--color-action-subtle);outline-offset:1px}
 
-.ba-archive-btn{background:transparent;color:var(--color-danger-text);border:1px solid var(--color-danger-border);border-radius:var(--radius-sm);padding:7px 14px;font-family:var(--font-sans);font-size:12px;font-weight:600;cursor:pointer;transition:background var(--transition-fast);margin-bottom:6px}
+/* destructive-outline button (sm) */
+.ba-archive-btn{display:inline-flex;align-items:center;gap:4px;height:35px;box-sizing:border-box;background:var(--color-surface-raised);color:var(--color-danger-text);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:7px 11px;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;cursor:pointer;transition:background var(--transition-fast);margin-bottom:6px}
 .ba-archive-btn:hover{background:var(--color-danger-surface)}

@@ -62,7 +62,7 @@ function KpiTile({ label, value, hint }) {
   return (
     <div>
       <div className="vd-metric-lbl">{label}</div>
-      <div className="vd-metric-val" style={{ fontSize: 15, fontWeight: 700 }}>
+      <div className="vd-metric-val" style={{ fontSize: 16, lineHeight: "26px", fontWeight: 700 }}>
         {value == null ? <span className="fa-none">{hint || "Not computable"}</span> : value}
       </div>
     </div>
@@ -81,8 +81,8 @@ function ReviseModal({ asset, onClose, onConfirm, previewValueRevision }) {
 
   const preview = newValue ? previewValueRevision(asset, newValue) : null;
 
-  const lbl = { display: "block", fontSize: 10.5, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".03em", color: "var(--color-text-tertiary)", margin: "12px 0 4px" };
-  const inp = { width: "100%", padding: "8px 10px", border: "1px solid var(--color-border-default)", borderRadius: 6 };
+  const lbl = { display: "block", fontSize: 14, lineHeight: "22px", fontWeight: 500, textTransform: "none", letterSpacing: "normal", color: "var(--color-text-primary)", margin: "12px 0 2px" };
+  const inp = { width: "100%", height: 37, boxSizing: "border-box", padding: "7px 11px", border: "1px solid var(--color-border-default)", borderRadius: 6, background: "var(--color-surface-raised)", color: "var(--color-text-primary)", fontSize: 14, lineHeight: "22px" };
 
   function submit() {
     setError("");
@@ -114,7 +114,7 @@ function ReviseModal({ asset, onClose, onConfirm, previewValueRevision }) {
         <label style={lbl}>Reason</label>
         <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Freight billed separately after the original invoice" style={inp} />
         <textarea className="vd-modal-reason" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-        {error && <div style={{ marginTop: 10, color: "var(--color-danger-text)", fontSize: 12 }}>{error}</div>}
+        {error && <div style={{ marginTop: 10, color: "var(--color-danger-text)", fontSize: 12, lineHeight: "20px" }}>{error}</div>}
 
         <div className="vd-modal-actions">
           <button className="vd-btn" onClick={onClose}>Cancel</button>
@@ -645,7 +645,7 @@ export default function AssetDetailPage() {
 
       {editOpen && form && (
         <div className="vd-modal-overlay" onClick={() => setEditOpen(false)}>
-          <div className="vd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+          <div className="vd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
             <div className="vd-modal-title">Edit Asset</div>
             <div className="vd-bank-form">
             {/* Status — all three axes live here; the header only states them.
@@ -770,7 +770,7 @@ export default function AssetDetailPage() {
                   <select
                     value={form.category} disabled={catLock.blocked} title={catLock.blocked ? catLock.reason : undefined}
                     onChange={(e) => setF("category", e.target.value)}
-                    style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--color-border-default)", borderRadius: 6 }}
+                    style={{ width: "100%", height: 37, boxSizing: "border-box", padding: "7px 11px", border: "1px solid var(--color-border-default)", borderRadius: 6, background: "var(--color-surface-raised)", color: "var(--color-text-primary)", fontSize: 14, lineHeight: "22px" }}
                   >
                     <option value="">Select a category…</option>
                     {categoriesForType(form.type || asset.type).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}

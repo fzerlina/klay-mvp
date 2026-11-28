@@ -169,7 +169,7 @@ export default function ItemCreatePage() {
             <div className="fg2" style={{ marginBottom: 0 }}>
               <div className="form-fld">
                 <label>Item ID (SKU)</label>
-                <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} placeholder={skuPreview} style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }} />
+                <input type="text" value={sku} onChange={(e) => setSku(e.target.value)} placeholder={skuPreview} style={{ fontFamily: "var(--font-mono)", fontWeight: 500 }} />
                 <span className="vc-hint">Leave blank to auto-generate ({skuPreview}). A code is never reused, and never changes once the item is live.</span>
               </div>
               {/* No status picker, and no approval step either: creating an item

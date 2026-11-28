@@ -63,7 +63,7 @@ export function PeriodPopover({ presets, period, onPick, onClose }) {
           <div className="lg-filter-fld-lbl">Custom range</div>
           <div className="lg-filter-row2">
             <input type="date" className="lg-filter-input" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>—</span>
+            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
             <input type="date" className="lg-filter-input" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
           </div>
           {from && to && from > to && <div className="tb-period-err">The start date is after the end date.</div>}

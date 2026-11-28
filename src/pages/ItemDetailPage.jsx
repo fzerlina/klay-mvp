@@ -314,7 +314,7 @@ export default function ItemDetailPage() {
                   )}
                 </div>
                 {!stocked ? (
-                  <div className="dim" style={{ fontSize: 12.5 }}>
+                  <div className="dim" style={{ fontSize: 12, lineHeight: "20px" }}>
                     {item.item_type === "service"
                       ? "A service has no unit model — it is not counted, stocked or converted."
                       : "A non-stocked item is bought and expensed rather than held, so no quantity is tracked against it."}
@@ -436,7 +436,7 @@ export default function ItemDetailPage() {
                         return (
                           <div className="stl-loc-card" key={name}>
                             <div className="stl-loc-name">{name}</div>
-                            <div className="stl-loc-qty">{l.qty.toLocaleString("id-ID")} <span style={{ fontSize: 11, fontWeight: 500 }}>{units.primaryLabel}</span></div>
+                            <div className="stl-loc-qty">{l.qty.toLocaleString("id-ID")} <span style={{ fontSize: 10, fontWeight: 500 }}>{units.primaryLabel}</span></div>
                             <div className="stl-loc-val">{formatRupiahExact(l.value)}</div>
                           </div>
                         );
@@ -444,7 +444,7 @@ export default function ItemDetailPage() {
                       {st.state === "known" && (
                         <div className="stl-loc-card total">
                           <div className="stl-loc-name">Total · {st.current_unit_cost == null ? "nothing on hand" : `${formatRupiah(Math.round(st.current_unit_cost))} / ${units.primaryLabel}`}</div>
-                          <div className="stl-loc-qty">{st.on_hand_qty.toLocaleString("id-ID")} <span style={{ fontSize: 11, fontWeight: 500 }}>{units.primaryLabel}</span></div>
+                          <div className="stl-loc-qty">{st.on_hand_qty.toLocaleString("id-ID")} <span style={{ fontSize: 10, fontWeight: 500 }}>{units.primaryLabel}</span></div>
                           <div className="stl-loc-val">{formatRupiahExact(st.stock_value)}</div>
                         </div>
                       )}

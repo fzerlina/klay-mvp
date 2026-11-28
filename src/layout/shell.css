@@ -1,0 +1,87 @@
+/* ── APP SHELL — Storybook "Shell / App Shell" ─────────────────────────────
+   Brand-gradient global header (56px) on top; below it a body card with
+   14px top corners holding the light sidebar (204px) and the page. */
+
+/* Top bar + rounded corners sit on the brand gradient artwork (KLAY—Brand Assets / BACKGROUNDS).
+   Image is scaled to full width and shifted so the 56px bar shows the band where Slate Blue meets Terra. */
+.shell{display:flex;flex-direction:column;height:100vh;overflow:hidden;background:var(--color-slate-blue) url("../assets/brand/klay-gradient-bg-1920x1080.jpg") 0 -24vw / 100% auto no-repeat}
+.app-body{flex:1;min-height:0;display:flex;background:var(--color-surface-base);border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden}
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--color-surface-base);position:relative}
+
+/* ── GLOBAL HEADER ── */
+.gh{height:56px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 20px;color:#fff;position:relative;z-index:20}
+.gh-left,.gh-right{display:flex;align-items:center;gap:8px;min-width:0}
+.gh-logo{display:inline-flex;align-items:center;margin-right:12px;text-decoration:none;flex-shrink:0}
+.gh-logo-svg{height:24px;width:auto;fill:var(--color-kaolin);display:block}
+
+/* Pills on the gradient — translucent white, radius 10 */
+.gh-pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:var(--radius-md);background:rgba(248,243,232,.12);border:1px solid transparent;color:var(--color-kaolin);font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;white-space:nowrap;text-decoration:none;flex-shrink:0}
+.gh-pill svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+a.gh-pill:hover,button.gh-pill:hover{background:rgba(255,255,255,.2)}
+.gh-close.active{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.3)}
+.gh-close .gh-close-ring{width:18px;height:18px;stroke:none}
+.gh-close-sub{color:rgba(248,243,232,.75);font-weight:400}
+.gh-ai-icon{color:var(--klay-ai);fill:var(--klay-ai)!important;stroke:var(--klay-ai)!important}
+.gh-btn{cursor:pointer}
+.gh-kbd{font-family:var(--font-mono);font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.2);color:rgba(255,255,255,.8)}
+
+.gh-icon-btn{position:relative;width:32px;height:32px;border-radius:var(--radius-md);border:none;background:rgba(248,243,232,.12);color:var(--color-kaolin);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
+.gh-icon-btn:hover{background:rgba(255,255,255,.2)}
+.gh-icon-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.gh-notif-dot{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--color-celadon)}
+
+/* User menu — Storybook "User Menu / pill" */
+.gh-user-wrap{position:relative}
+.gh-user{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 4px;border-radius:var(--radius-full);border:none;background:rgba(248,243,232,.12);color:var(--color-kaolin);cursor:pointer;font-family:var(--font-sans);text-align:left}
+.gh-user:hover,.gh-user.open{background:rgba(255,255,255,.2)}
+.gh-av{width:32px;height:32px;border-radius:50%;background:var(--color-kaolin);color:var(--color-terra);font-size:12px;line-height:20px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.gh-av-sm{width:28px;height:28px;font-size:10px;background:var(--color-terra-wash)}
+.gh-user-id{display:flex;flex-direction:column;min-width:0}
+.gh-user-name{font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.gh-user-role{font-size:10px;line-height:14px;color:rgba(248,243,232,.75);white-space:nowrap}
+.gh-caret{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:.8}
+
+.gh-menu{position:absolute;right:0;top:calc(100% + 8px);width:260px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-2);padding:6px;color:var(--color-text-primary);z-index:60}
+.gh-menu-hdr{font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-disabled);padding:6px 8px 4px}
+.gh-menu-opt{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:none;background:transparent;border-radius:var(--radius-sm);cursor:pointer;text-align:left;font-family:var(--font-sans)}
+.gh-menu-opt:hover,.gh-menu-opt.active{background:var(--color-surface-light)}
+.gh-menu-opt-body{display:flex;flex-direction:column;min-width:0;flex:1}
+.gh-menu-opt-name{font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
+.gh-menu-opt-role{font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.gh-check{width:12px;height:12px;flex-shrink:0;fill:none;stroke:var(--color-action);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ── SIDEBAR — Storybook "Shell / Sidebar" ── */
+.sb{width:204px;flex-shrink:0;display:flex;flex-direction:column;gap:16px;background:var(--color-surface-sunken);padding:20px 12px 20px 20px;min-height:0;transition:width 200ms cubic-bezier(.2,.7,.3,1)}
+.sb.collapsed{width:64px;padding:20px 12px}
+
+.sb-entity{display:flex;align-items:center;gap:8px;padding:0 0 12px 0;border-bottom:1px solid var(--color-border-default);min-width:0}
+.sb-entity-logo{width:24px;height:24px;border-radius:var(--radius-sm);background:var(--color-surface-raised);border:1px solid var(--color-border-default);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--color-text-secondary)}
+.sb-entity-logo svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sb-entity-name{flex:1;min-width:0;font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-toggle{width:20px;height:20px;border:none;background:none;padding:0;color:var(--color-text-disabled);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:4px}
+.sb-toggle:hover{color:var(--color-text-secondary);background:var(--color-surface-sunken-dark)}
+.sb-toggle svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.sb.collapsed .sb-entity{flex-direction:column;gap:10px;padding-bottom:12px}
+
+.sb-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;margin-right:-8px;padding-right:8px;scrollbar-width:thin;scrollbar-color:var(--color-border-strong) transparent}
+.sb-group{display:flex;flex-direction:column;gap:2px}
+.sb-group-label{margin:0 0 4px;padding:0 8px;font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-disabled)}
+.sb-group-rule{height:1px;background:var(--color-border-default);margin:0 8px 6px}
+
+.sb-item{display:flex;align-items:center;gap:8px;min-height:28px;padding:4px 8px;border-radius:var(--radius-md);border:none;background:transparent;width:100%;text-align:left;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:400;color:var(--color-text-secondary);text-decoration:none;cursor:pointer;transition:background var(--transition-fast),color var(--transition-fast)}
+.sb-item svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.sb-item-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-item:hover{background:var(--color-surface-sunken-dark);color:var(--color-text-primary)}
+.sb-item.active{background:var(--color-terra-wash);color:var(--color-terra);font-weight:500}
+.sb.collapsed .sb-item{justify-content:center;padding:6px 0}
+.sb-chev{width:16px !important;height:16px !important;margin-left:auto;transition:transform var(--transition-base)}
+.sb-children{display:flex;flex-direction:column;gap:2px;margin:2px 0 0 15px;padding-left:9px;border-left:1px solid var(--color-border-strong)}
+.sb-child{display:block;padding:4px 8px;border-radius:var(--radius-md);font-size:12px;line-height:20px;color:var(--color-text-secondary);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-child:hover{background:var(--color-surface-sunken-dark);color:var(--color-text-primary)}
+.sb-child.active{background:var(--color-terra-wash);color:var(--color-terra);font-weight:500}
+
+@media print{
+  .gh{display:none!important}
+  .app-body{display:block!important;border-radius:0!important;overflow:visible!important}
+  .shell{background:#fff!important}
+}

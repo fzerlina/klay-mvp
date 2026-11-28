@@ -3,7 +3,7 @@
    (card, table) and cashflow-report.css (back link). Only what
    differs lives here. */
 
-.tr-masa { font-size: 12.5px; padding: 7px 10px; }
+.tr-masa { box-sizing: border-box; height: 37px; font-size: 14px; line-height: 22px; font-weight: 400; padding: 7px 11px; border: 1px solid var(--color-border-default); border-radius: 6px; background: var(--color-surface-raised); color: var(--color-text-primary); }
 
 /* Summary strip — one cell per tax type in the masa. */
 .tr-page .tr-kpis .tr-kpi { padding: 16px 20px 18px; min-width: 0; }
@@ -14,17 +14,17 @@
 .tr-page .lg-filter-row { padding: 10px 18px; }
 .tr-table { min-width: 1180px; }
 .tr-table td { vertical-align: top; }
-.tr-group td { background: var(--color-surface-sunken); font-size: 12px; }
-.tr-mono { font-family: var(--font-mono); font-size: 11.5px; }
+.tr-group td { background: var(--color-surface-sunken); font-size: 12px; line-height: 20px; }
+.tr-mono { font-family: var(--font-mono); font-size: 12px; }
 .tr-muted { color: var(--color-text-tertiary); }
 .tr-doc { display: flex; flex-direction: column; gap: 1px; }
-.tr-doc-no { font-weight: 600; text-align: left; }
-.tr-sub { font-size: 10.5px; color: var(--color-text-tertiary); white-space: nowrap; }
+.tr-doc-no { font-weight: 500; text-align: left; }
+.tr-sub { font-size: 10px; line-height: 16px; color: var(--color-text-tertiary); white-space: nowrap; }
 .tr-party { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .tr-party:hover { color: var(--color-action); text-decoration: underline; text-underline-offset: 2px; }
 .tr-c-party { min-width: 180px; max-width: 260px; }
 .tr-c-docDate, .tr-c-postingDate { white-space: nowrap; }
-.tr-type { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+.tr-type { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 24px; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 500; padding: 4px 8px; border: none; border-radius: 999px; }
 .tr-type-purchases { background: var(--color-action-wash); color: var(--color-action); }
 .tr-type-sales { background: var(--color-success-surface); color: var(--color-success-text); }
 
@@ -46,54 +46,56 @@
 
 /* ── Phase 2: range, views, status, summary, construction ──────────────── */
 .tr-masa-range { display: inline-flex; align-items: center; gap: 6px; }
-.tr-masa-to { font-size: 12px; color: var(--color-text-tertiary); }
+.tr-masa-to { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 .tr-export-pop { min-width: 260px; right: 0; left: auto; }
 .tr-views { padding: 12px 0 0; border: none; }
 
 /* Status: set by the faktur / bukti potong number, never a toggle. */
-.tr-status { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.tr-status { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 24px; font-size: 10px; line-height: 16px; font-weight: 500; padding: 4px 8px; border: none; border-radius: 999px; white-space: nowrap; }
 .tr-status.closed { background: var(--color-success-surface); color: var(--color-success-text); }
-.tr-status.outstanding { background: var(--color-warning-surface, #FFF4DB); color: var(--color-warning-text, #8A5A00); }
-.tr-status.na { background: var(--color-surface-sunken); color: var(--color-text-tertiary); }
+.tr-status.outstanding { background: var(--color-warning-surface); color: var(--color-warning-text); }
+.tr-status.na { background: var(--color-surface-light); color: var(--color-text-tertiary); }
 .tr-status-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.tr-docno { all: unset; cursor: pointer; font-size: 11px; color: var(--color-text-secondary); }
+.tr-docno { all: unset; cursor: pointer; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
 .tr-docno:hover { color: var(--color-action); text-decoration: underline; text-underline-offset: 2px; }
-.tr-docno-add { all: unset; cursor: pointer; font-size: 11px; font-weight: 600; color: var(--color-action); white-space: nowrap; }
+.tr-docno-add { all: unset; cursor: pointer; font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action); white-space: nowrap; }
 .tr-docno-add:hover { text-decoration: underline; text-underline-offset: 2px; }
 .tr-docno-form { display: flex; gap: 4px; align-items: center; }
-.tr-docno-input { width: 130px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-primary); }
-.tr-docno-save { font: inherit; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; border: none; background: var(--color-action); color: #fff; cursor: pointer; }
+.tr-docno-input { box-sizing: border-box; width: 130px; height: 37px; padding: 7px 11px; font-size: 14px; line-height: 22px; font-weight: 400; border-radius: 6px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-primary); }
+.tr-docno-input:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(26, 70, 200, .08); }
+.tr-docno-save { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 35px; font: inherit; font-size: 12px; line-height: 20px; font-weight: 500; padding: 7px 11px; border-radius: 10px; border: 1px solid transparent; background: var(--color-action); color: #fff; cursor: pointer; }
+.tr-docno-save:hover { background: var(--color-action-hover); }
 .tr-c-status { min-width: 150px; }
-.tr-row.is-open td:first-child { box-shadow: inset 3px 0 0 var(--color-warning-text, #C98A00); }
-.tr-type-pill { font-size: 11.5px; }
+.tr-row.is-open td:first-child { box-shadow: inset 3px 0 0 var(--color-warning-text); }
+.tr-type-pill { font-size: 12px; line-height: 20px; }
 .tr-group-npwp { font-weight: 400; color: var(--color-text-tertiary); }
 
 /* Summary: PPN and PPh, each Total · Closed · Outstanding. */
 .tr-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
-.tr-sum-card { border: 1px solid var(--color-border-default); border-radius: 12px; background: var(--color-surface-raised); overflow: hidden; }
+.tr-sum-card { border: 1px solid var(--color-border-default); border-radius: 14px; background: var(--color-surface-raised); overflow: hidden; }
 .tr-sum-card.on { border-color: var(--color-action); }
 .tr-sum-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 12px 16px 8px; }
-.tr-sum-lbl { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
-.tr-sum-total { font-size: 18px; font-weight: 700; color: var(--color-text-primary); }
-.tr-sum-count { font-size: 11px; color: var(--color-text-tertiary); margin-left: auto; white-space: nowrap; }
-.tr-sum-split { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--color-border-subtle); }
+.tr-sum-lbl { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
+.tr-sum-total { font-size: 20px; line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
+.tr-sum-count { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); margin-left: auto; white-space: nowrap; }
+.tr-sum-split { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--color-border-default); }
 .tr-sum-part { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 3px; padding: 10px 16px 12px; }
-.tr-sum-part + .tr-sum-part { border-left: 1px solid var(--color-border-subtle); }
+.tr-sum-part + .tr-sum-part { border-left: 1px solid var(--color-border-default); }
 .tr-sum-part:hover, .tr-sum-part.on { background: var(--color-surface-sunken); }
 .tr-sum-part .tr-sum-count { margin-left: 0; }
-.tr-sum-amt { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
-.tr-sum-na { font-size: 11px; color: var(--color-text-tertiary); padding: 0 16px 10px; }
+.tr-sum-amt { font-size: 14px; line-height: 22px; font-weight: 500; color: var(--color-text-primary); }
+.tr-sum-na { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); padding: 0 16px 10px; }
 @media (max-width: 860px) { .tr-summary { grid-template-columns: 1fr; } }
 
 /* Construction */
 .tr-cons { min-width: 1100px; }
-.tr-cons-head td { font-size: 12px; }
+.tr-cons-head td { font-size: 12px; line-height: 20px; }
 .tr-cons-masa { padding-left: 24px !important; white-space: nowrap; }
-.tr-pos { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; margin-left: 4px; }
+.tr-pos { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; font-size: 10px; line-height: 16px; font-weight: 500; padding: 4px 8px; border: none; border-radius: 999px; margin-left: 4px; }
 .tr-pos.pre { background: var(--color-action-wash); color: var(--color-action); }
 .tr-pos.acc { background: var(--color-danger-surface); color: var(--color-danger-text); }
 .tr-acc-amt { color: var(--color-danger-text); }
-.tr-tie { display: flex; gap: 8px; align-items: baseline; padding: 12px 18px; font-size: 12.5px; border-top: 1px solid var(--color-border-subtle); }
+.tr-tie { display: flex; gap: 8px; align-items: baseline; padding: 8px; font-size: 12px; line-height: 20px; border-top: 1px solid var(--color-border-default); }
 .tr-tie.ok .tr-tie-mark { color: var(--color-success-text); font-weight: 700; }
 .tr-tie.off { background: var(--color-danger-surface); color: var(--color-danger-text); }
 @media print { .tr-status { background: none !important; padding: 0; } .tr-row.is-open td:first-child { box-shadow: none; } }

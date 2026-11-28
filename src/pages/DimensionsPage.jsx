@@ -189,7 +189,7 @@ export default function DimensionsPage() {
                           <>
                             <input
                               className="s2-dim-edit-input"
-                              style={{ width: 140, padding: "3px 6px", fontSize: 11, flex: "0 0 auto" }}
+                              style={{ width: 140, height: 32, padding: "5px 11px", fontSize: 12, lineHeight: "20px", flex: "0 0 auto" }}
                               value={newValueText}
                               onChange={(e) => setNewValueText(e.target.value)}
                               onKeyDown={(e) => {
@@ -241,7 +241,7 @@ export default function DimensionsPage() {
                       autoFocus
                     />
                   </td>
-                  <td style={{ color: "var(--color-text-tertiary)", fontSize: 11 }}>
+                  <td style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>
                     Values can be added after the dimension is created.
                   </td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
