@@ -197,6 +197,18 @@ export function periodEnds(from, to, mode = "month", fyStart = 1) {
   return splitPeriod(from, to, mode, fyStart).map((p) => p.to);
 }
 
+// The `count` calendar months ending with the month of `to`, oldest first —
+// for trend charts. `short` is the month alone ("Mar"), `label` adds the year.
+export function trailingMonths(to, count = 12) {
+  const [ty, tm] = to.split("-").map(Number);
+  const out = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const [y, m] = addMonths(ty, tm, -i);
+    out.push({ key: `${y}-${pad(m)}`, from: ymd(y, m, 1), to: ymd(y, m, lastDay(y, m)), short: MONTHS[m - 1], label: `${MONTHS[m - 1]} ${y}` });
+  }
+  return out;
+}
+
 // Recent month-ends up to today, newest first — for as-of pickers.
 export function recentMonthEnds(count = 6, today = TODAY) {
   const out = [];

@@ -55,21 +55,7 @@
 .ds-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .ds-tiles, .ds-tiles.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .ds-tiles, .ds-tiles.three { grid-template-columns: minmax(0, 1fr); } }
-.ds-tile {
-  all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 150px;
-  padding: 20px 22px; border-radius: 14px; background: var(--color-surface-raised);
-  border: 1px solid var(--color-border-default); transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-.ds-tile:hover { border-color: var(--color-border-strong, var(--color-text-tertiary)); box-shadow: var(--shadow-1); }
-.ds-tile:focus-visible { outline: 2px solid var(--color-action); outline-offset: 2px; }
-.ds-tile.hero { background: var(--color-surface-sunken); }
-.ds-tile-lbl { font-size: 14px; line-height: 22px; font-weight: 500; color: var(--color-text-secondary); display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-.ds-tile-lbl em { font-style: normal; font-weight: 500; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
-.ds-tile-val { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: 0; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.ds-tile-val.loss { color: var(--color-danger-text); }
-.ds-tile-sub { margin-top: auto; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
-.ds-tile-sub b { font-weight: 500; color: var(--color-text-secondary); }
-.ds-tile-sub .warn { color: var(--color-danger-text); font-weight: 500; }
+/* The boxes are MetricCards (components/metric-card.css). */
 .ds-delta { font-weight: 500; white-space: nowrap; }
 .ds-delta.up { color: var(--color-success-text); }
 .ds-delta.down { color: var(--color-danger-text); }
@@ -117,8 +103,6 @@
   .ds-wrap { padding: 0; }
   .ds-tiles { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
   .ds-tiles.three { grid-template-columns: repeat(3, 1fr); }
-  .ds-tile { padding: 10px 12px; min-height: 0; border-radius: 6px; break-inside: avoid; gap: 4px; }
-  .ds-tile-val { font-size: 18px; }
   .ds-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .ds-card { break-inside: avoid; border-radius: 6px; }
   .ds-note { display: none; }
@@ -141,8 +125,7 @@
 
 /* Director's Summary drill-down (25 Nov): boxes, the aging total, its age
    buckets and the largest overdue open the side panel. */
-.ds-tile { text-align: left; font: inherit; }
-.ds-tile.on, .ds-card.on { border-color: var(--color-action); box-shadow: 0 0 0 1px var(--color-action); }
+.ds-card.on { border-color: var(--color-action); box-shadow: 0 0 0 1px var(--color-action); }
 .ds-click { border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .ds-click:hover:not(:disabled), .ds-click:focus-visible { background: var(--color-surface-sunken); outline: none; }
 .ds-click:disabled { cursor: default; opacity: .55; }
@@ -152,7 +135,7 @@
 @media (min-width: 1100px) {
   .ds-page.txp-is-open .ds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ds-page.txp-is-open .ds-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ds-page.txp-is-open .ds-tiles.three .ds-tile-val { font-size: 24px; }
+  .ds-page.txp-is-open .ds-tiles.three .mc-val { font-size: 24px; }
   .ds-page.txp-is-open .ds-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

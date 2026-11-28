@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { COA, COA_BY_CODE } from "../data/seed/coa";
 import SummaryDrill from "../components/SummaryDrill";
+import MetricCard, { TrendBars, TrendLine, SegmentBar, Bridge } from "../components/MetricCard";
 import { resolveDrill, AGE_LABEL } from "../lib/directorsDrill";
 import { detectAnomalies, BOX_LABEL } from "../lib/anomalies";
 import { useVarianceReviews, reviewKey } from "../state/VarianceReviewsContext";
@@ -45,7 +46,7 @@ import { computeChangesInEquity } from "../lib/changesInEquity";
 import { buildAgingLines, buildSnapshot, buildVendorPivot, isAgingTableRow, AGE_BUCKETS } from "../lib/apAging";
 import { buildArAgingLines, buildArSnapshot, buildCustomerPivot } from "../lib/arAging";
 import { periodCloseState } from "../lib/trialBalance";
-import { periodPresets, rangeLabel, dayLabel, dayBefore, previousPeriod, sameDayLastYear, monthLabel, todayIso } from "../lib/reportPeriods";
+import { periodPresets, rangeLabel, dayLabel, dayBefore, previousPeriod, sameDayLastYear, monthLabel, todayIso, trailingMonths } from "../lib/reportPeriods";
 import { ChoicePopover, PeriodPopover, loadLocal, saveLocal } from "../components/ReportControls";
 import { rp, rpShort, pct, plural, forPeriod, CAL, ARROW, PrintHead, SignOff } from "../components/StatementKit";
 import "./modules.css";
@@ -168,6 +169,29 @@ export default function DirectorsSummaryPage() {
   const cashNow = cf.cashEnd;
   const cash30 = cashNow + ar.due30 - ap.due30;
 
+  // ── Trends for the box charts (Michael, 27 Nov) ──────────────────────────
+  // Up to 12 months ending with the period, from the same libs as the boxes:
+  // revenue and profit per month, cash and equity at each month-end. Months
+  // before the books start and after today are left out; the months inside
+  // the period are the highlighted ones.
+  const trend = useMemo(() => {
+    const first = entries.reduce((m, e) => (e.status === "posted" && e.je_date < m ? e.je_date : m), "9999-12-31");
+    return trailingMonths(to, 12)
+      .filter((mo) => mo.to >= first && mo.from <= asOf)
+      .map((mo) => {
+        const end = mo.to > asOf ? asOf : mo.to;
+        const p = computeProfitLoss(entries, { from: mo.from, to: end });
+        const b = computeBalanceSheet(entries, end, { fiscalYearStart });
+        return {
+          key: mo.key, short: mo.short, label: mo.label, current: mo.to >= from && mo.from <= to,
+          revenue: p.totals.netRevenue, profit: p.totals.netProfit, equity: b.totals.totalEquity,
+          cash: cf.cashCodes.reduce((s, c) => s + (b.byCode[c] || 0), 0),
+        };
+      });
+  }, [entries, from, to, asOf, fiscalYearStart, cf.cashCodes]);
+  const series = (field) => trend.map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field] }));
+  const ageParts = (d) => AGE_BUCKETS.map((b) => ({ key: b.key, label: AGE_LABEL[b.key], value: d.buckets[b.key] || 0, color: AGE_COLOR[b.key] }));
+
   // ── Worth a look ──────────────────────────────────────────────────────────
   const anomalies = useMemo(() => detectAnomalies({
     from, to, invoices, bills, entries, cf, cash30, plCodes: PL_CODES, cashCodes: new Set(cf.cashCodes),
@@ -260,21 +284,22 @@ export default function DirectorsSummaryPage() {
 
   // A box opens its drill-down; the report it comes from is one click further,
   // at the foot of the panel.
-  const Tile = ({ label, sub, value, children, view, loss, hero }) => {
+  // Each box is a MetricCard: the number, its chart, a line of context, and
+  // the biggest Worth a look item underneath.
+  const Tile = ({ label, sub, value, children, view, loss, hero, chart }) => {
     const list = anomsFor(boxOfView(view));
     return (
-      <button type="button" className={`ds-tile${hero ? " hero" : ""}${isOn(view.t) && !drill[0].bucket && drill[0].src === view.src ? " on" : ""}`}
-        onClick={() => openDrill(view)} aria-haspopup="dialog">
-        <span className="ds-tile-lbl">{label}{sub && <em>{sub}</em>}</span>
-        <span className={`ds-tile-val${loss ? " loss" : ""}`}>{value}</span>
-        <span className="ds-tile-sub">{children}</span>
-        {list.length > 0 && (
+      <MetricCard label={label} sub={sub} value={value} loss={loss} hero={hero} chart={chart}
+        on={isOn(view.t) && !drill[0].bucket && drill[0].src === view.src}
+        onClick={() => openDrill(view)} aria-haspopup="dialog"
+        footer={list.length > 0 && (
           <span className="ds-tile-anom" title={`${list[0].label}: ${list[0].detail}`}>
             <span className="ds-tile-anom-txt">{list[0].title}</span>
             {list.length > 1 && <em>+{list.length - 1} more</em>}
           </span>
-        )}
-      </button>
+        )}>
+        {children}
+      </MetricCard>
     );
   };
   const signedShort = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${rpShort(Math.abs(v))}`;
@@ -383,31 +408,38 @@ export default function DirectorsSummaryPage() {
         <div className="ds-wrap">
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
-            <Tile hero label="Cash now" sub="cash and cash equivalents" value={rpShort(cashNow)} view={{ t: "cash" }}>
+            <Tile hero label="Cash now" sub="cash and cash equivalents" value={rpShort(cashNow)} view={{ t: "cash" }}
+              chart={<TrendLine points={series("cash")} format={rpShort} />}>
               <Vs cur={cashNow} prev={cfPrev.cashEnd} />
             </Tile>
-            <Tile label="Customers owe us" sub="receivables" value={rpShort(ar.total)} view={{ t: "ar" }}>
+            <Tile label="Customers owe us" sub="receivables" value={rpShort(ar.total)} view={{ t: "ar" }}
+              chart={<SegmentBar parts={ageParts(ar)} format={rpShort} />}>
               {ar.overdue > 0.5 ? <span className="warn">{rpShort(ar.overdue)} overdue</span> : <span>nothing overdue</span>}
               <span>· <b>{rpShort(ar.due30)}</b> due in 30 days</span>
             </Tile>
-            <Tile label="We owe vendors" sub="payables" value={rpShort(ap.total)}  view={{ t: "ap" }}>
+            <Tile label="We owe vendors" sub="payables" value={rpShort(ap.total)} view={{ t: "ap" }}
+              chart={<SegmentBar parts={ageParts(ap)} format={rpShort} />}>
               {ap.overdue > 0.5 ? <span className="warn">{rpShort(ap.overdue)} overdue</span> : <span>nothing overdue</span>}
               <span>· <b>{rpShort(ap.due30)}</b> due in 30 days</span>
             </Tile>
-            <Tile hero label="Cash in 30 days" sub="expected" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0}  view={{ t: "outlook" }}>
+            <Tile hero label="Cash in 30 days" sub="expected" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0} view={{ t: "outlook" }}
+              chart={<Bridge start={cashNow} plus={ar.due30} minus={ap.due30} labels={["Now", "In", "Out", "30 days"]} format={rpShort} />}>
               <span>Cash now + {rpShort(ar.due30)} in − {rpShort(ap.due30)} out, if invoices and bills are paid when due (overdue counted as due now).</span>
             </Tile>
           </div>
 
           <div className="ds-sec-lbl">Performance · {curLbl}</div>
           <div className="ds-tiles three">
-            <Tile label="Net revenue" value={rpShort(pl.totals.netRevenue)}  view={{ t: "pl", src: "revenue" }}>
+            <Tile label="Net revenue" value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }}
+              chart={<TrendBars points={series("revenue")} format={rpShort} />}>
               <Vs cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
             </Tile>
-            <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0}  view={{ t: "pl", src: "profit" }}>
+            <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }}
+              chart={<TrendBars points={series("profit")} format={rpShort} />}>
               <Vs cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
             </Tile>
-            <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }}>
+            <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }}
+              chart={<TrendLine points={series("equity")} format={rpShort} />}>
               <Vs cur={bs.totals.totalEquity} prev={bsPrev.totals.totalEquity} />
             </Tile>
           </div>
