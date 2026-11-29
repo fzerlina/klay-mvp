@@ -3,8 +3,8 @@
 :root{
   --color-brand:#B83D08;--color-brand-hover:#A03206;--color-brand-mid:#D4622A;
   --color-brand-subtle:#F4E6DB;--color-brand-wash:#F7EDE5;--color-brand-deep:#3D1200;
-  --color-action:#1A46C8;--color-action-hover:#1338A8;--color-action-mid:#4D72E0;
-  --color-action-subtle:#C8D8FA;--color-action-wash:#EBF0FD;
+  --color-action:#182D52;--color-action-hover:#0F1F3C;--color-action-mid:#4A5B7A;
+  --color-action-subtle:#C5CCD9;--color-action-wash:#E8EBF1;
   --color-text-primary:#080706;--color-text-secondary:#535151;--color-text-tertiary:#717171;--color-text-disabled:#B2B2B2;
   --color-surface-base:#FBF8F5;--color-surface-raised:#FFFFFF;--color-surface-sunken:#F4F0EB;--color-surface-overlay:#1A1814;--color-surface-deep:#080706;
   --color-border-default:#EDEDED;--color-border-subtle:#F8F7F5;--color-border-strong:#E1E1E0;
@@ -18,7 +18,7 @@
   --color-success-text:var(--success-text);--color-success-surface:var(--success-surface);--color-success-border:var(--success-border);
   --color-warning-text:var(--warning-text);--color-warning-surface:var(--warning-surface);--color-warning-border:var(--warning-border);
   --color-danger-text:var(--danger-text);--color-danger-surface:var(--danger-surface);--color-danger-border:var(--danger-border);
-  --ai-surface:#EBF0FD;--ai-border:#C8D8FA;
+  --ai-surface:#E8EBF1;--ai-border:#C5CCD9;
   /* Brand palette (KLAY—Brand Assets, Nov 2026). Used on brand surfaces only: logo, top bar, shell accents. */
   --color-terra:#A35139;--color-slate-blue:#182D52;--color-kaolin:#F8F3E8;--color-celadon:#B5DECB;
   --color-terra-wash:#F3E5DF;
@@ -30,7 +30,7 @@
   --shadow-3:0 4px 10px -1px #1c253614,0 12px 36px -4px #1c25361f;
   --shadow-4:0 8px 16px -2px #1c253617,0 24px 56px -6px #1c253621;
   --color-overlay-scrim:rgba(26,24,20,.6);
-  --color-ghost-bg:rgba(26,70,200,.10);
+  --color-ghost-bg:rgba(24,45,82,.10);
   --brand-gradient:linear-gradient(90deg,#5B1C01 0%,#A03206 100%);
   --brand-grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 -.18'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --linear-background-ai:linear-gradient(var(--klay-ai-wash),var(--klay-ai-wash));
@@ -57,7 +57,7 @@ body{font-family:var(--font-sans);background:var(--color-surface-base);color:var
 /* TOPBAR */
 .topbar{height:52px;flex-shrink:0;background:var(--color-surface-raised);border-bottom:1px solid var(--color-border-default);display:flex;align-items:center;padding:0 20px;gap:10px;z-index:auto}
 .tb-search{display:flex;align-items:center;gap:7px;background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:6px 10px;flex:1;max-width:360px;cursor:text;transition:border-color var(--transition-fast)}
-.tb-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.tb-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .tb-search input{border:none;outline:none;font-family:var(--font-sans);font-size:12px;color:var(--color-text-primary);background:transparent;width:100%}
 .tb-search input::placeholder{color:var(--color-text-tertiary)}
 .tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}
@@ -105,7 +105,7 @@ body{font-family:var(--font-sans);background:var(--color-surface-base);color:var
 .klay-launcher-sparkle{width:26px;height:26px;border-radius:8px;background:var(--klay-ai);color:var(--klay-ai-ink);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .klay-launcher-sparkle svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 .klay-launcher-input-wrap{display:flex;align-items:center;gap:10px;border:1px solid var(--color-border-strong);border-radius:10px;padding:8px 10px;background:var(--color-surface-raised);transition:border-color var(--transition-fast),box-shadow var(--transition-fast)}
-.klay-launcher-input-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.10)}
+.klay-launcher-input-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.10)}
 .klay-launcher-input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary);padding:4px 0}
 .klay-launcher-input::placeholder{color:var(--color-text-tertiary);font-weight:300}
 .klay-launcher-send{width:28px;height:28px;border-radius:8px;border:none;background:var(--color-action);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background var(--transition-fast)}
@@ -151,7 +151,7 @@ td{padding:8px;vertical-align:middle;color:var(--color-text-primary)}
 .search-wrap{flex:1;position:relative;max-width:400px}
 .search-input{width:100%;height:32px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-surface-base-light);padding:0 11px 0 32px;font-size:12px;line-height:20px;font-family:var(--font-sans);color:var(--color-text-primary);outline:none;transition:border-color var(--transition-fast)}
 .search-input::placeholder{color:var(--color-text-disabled)}
-.search-input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.search-input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .filter-select{height:32px;padding:0 11px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-surface-raised);font-size:12px;line-height:20px;font-weight:500;font-family:var(--font-sans);color:var(--color-text-secondary);cursor:pointer;outline:none}
 
 /* UTILS */
@@ -332,3 +332,13 @@ tbody tr:hover .row-action-btn{opacity:1}
   body{background:#fff!important}
   @page{size:A4 portrait;margin:14mm}
 }
+
+/* ── TEXT LINKS (brand CTA = Slate Blue) ─────────────────────
+   Slate Blue sits close to body ink, so text links carry an underline to
+   stay recognisable. Table document numbers and figures are exempt. */
+.btn-link,.row-action-btn,.hm-group-open,.hm-task-cta,.lg-filter-export,.bank-card-more-cta,
+.apc-balance-grouplink,.apc-insight-action,.apc-viewall,.cfr-tie-link,.ru-inline-link,.ds-card-link,
+.ki-box-more,.bd-ref-link,.coa-edit,.oz-card-cta,.ctcta-b{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.btn-link:hover,.hm-group-open:hover,.hm-task-cta:hover,.lg-filter-export:hover,.bank-card-more-cta:hover,
+.apc-balance-grouplink:hover,.apc-insight-action:hover,.apc-viewall:hover,.cfr-tie-link:hover,.ru-inline-link:hover,
+.ds-card-link:hover,.ki-box-more:hover,.bd-ref-link:hover,.coa-edit:hover{color:var(--color-action-hover);text-decoration-thickness:2px}

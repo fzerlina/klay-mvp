@@ -18,7 +18,7 @@
 
 /* ── Aging Table search — table search input ─────────────────────────── */
 .apa-search{display:flex;align-items:center;gap:8px;flex:1;min-width:200px;max-width:400px;height:32px;background:var(--color-surface-base-light);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:7px 11px;color:var(--color-text-tertiary)}
-.apa-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.apa-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .apa-search svg{width:14px;height:14px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .apa-search-input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-family:var(--font-sans);font-size:12px;line-height:20px;color:var(--color-text-primary)}
 .apa-search-input::placeholder{color:var(--color-text-disabled)}
@@ -96,8 +96,8 @@
 .apa-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;justify-self:end}
 .apa-row-action{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:34px;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;cursor:pointer;padding:7px 11px;border-radius:var(--radius-md);border:1px solid var(--color-border-default);color:var(--color-action);background:var(--color-surface-raised);white-space:nowrap;justify-self:end;transition:background var(--transition-fast),border-color var(--transition-fast)}
 .apa-row-action:hover{border-color:var(--color-system-sky)}
-.apa-row-action.ghost{border-color:transparent;color:var(--color-action);background:rgba(26,70,200,.10)}
-.apa-row-action.ghost:hover{background:rgba(26,70,200,.16);border-color:transparent}
+.apa-row-action.ghost{border-color:transparent;color:var(--color-action);background:rgba(24,45,82,.10)}
+.apa-row-action.ghost:hover{background:rgba(24,45,82,.16);border-color:transparent}
 
 /* Checkbox — 20×20, radius 6, #EDEDED; checked action blue */
 .apa-checkbox{width:20px;height:20px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);background:var(--color-surface-raised);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background var(--transition-fast),border-color var(--transition-fast)}
@@ -185,7 +185,7 @@
 .apa-modal-field>span{font-size:14px;line-height:22px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--color-text-primary)}
 /* Input — 37px, radius 6, white */
 .apa-modal-input-wrap{display:flex;align-items:center;gap:6px;height:37px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;background:var(--color-surface-raised)}
-.apa-modal-input-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.apa-modal-input-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .apa-modal-prefix{font-size:14px;color:var(--color-text-tertiary);font-family:var(--font-mono)}
 .apa-modal-input-wrap input{flex:1;min-width:0;border:none;outline:none;background:transparent;font-family:var(--font-mono);font-size:14px;line-height:22px;font-weight:600;color:var(--color-text-primary)}
 .apa-modal-helpers{display:flex;gap:6px}

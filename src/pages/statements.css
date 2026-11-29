@@ -160,7 +160,7 @@
 .ds-anom-btn:hover { color: var(--color-action-hover); text-decoration: underline; text-underline-offset: 2px; }
 .ds-anom-note { grid-column: 1 / -1; display: flex; gap: 8px; padding: 0 10px 10px; }
 .ds-anom-note input { flex: 1; min-width: 0; box-sizing: border-box; height: 37px; font: inherit; font-size: 14px; line-height: 22px; font-weight: 400; padding: 7px 11px; border: 1px solid var(--color-border-default); border-radius: 6px; background: var(--color-surface-raised); color: var(--color-text-primary); }
-.ds-anom-note input:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(26, 70, 200, .08); }
+.ds-anom-note input:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(24,45,82, .08); }
 .ds-anom-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; padding: 10px 20px 14px; }
 .ds-anom-rules { flex: 1 1 320px; font-size: 12px; color: var(--color-text-tertiary); line-height: 20px; text-align: right; }
 .ds-anom-rules a { color: var(--color-action); font-weight: 500; text-decoration: none; }

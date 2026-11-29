@@ -40,7 +40,7 @@ span.rt-pill{margin-left:6px}
 /* Textarea */
 .rt-note{width:100%;box-sizing:border-box;min-height:52px;resize:vertical;font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none}
 .rt-note::placeholder{color:var(--color-text-disabled)}
-.rt-note:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.rt-note:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .rt-note-count{font-family:var(--font-mono);font-size:10px;line-height:16px;color:var(--color-text-disabled);text-align:right;margin-top:2px}
 .rt-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 /* sm secondary button */

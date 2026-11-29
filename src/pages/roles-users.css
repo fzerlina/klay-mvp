@@ -16,7 +16,7 @@
 .ru-role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;padding:0 32px}
 .ru-role-card{text-align:left;display:flex;flex-direction:column;gap:6px;padding:14px 16px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);cursor:pointer;transition:border-color var(--transition-fast),box-shadow var(--transition-fast);font-family:var(--font-sans)}
 .ru-role-card:hover{border-color:var(--color-text-disabled)}
-.ru-role-card.active{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.ru-role-card.active{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .ru-role-card-top{display:flex;align-items:center;gap:8px}
 .ru-role-name{font-size:14px;line-height:22px;font-weight:500;color:var(--color-text-primary)}
 /* badge xs, neutral */
@@ -147,7 +147,7 @@
 .ru-sod-banner-note{margin-top:6px!important;font-weight:700;color:var(--color-danger-text)!important}
 .ru-sod-banner textarea{min-height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;width:100%;resize:vertical;transition:border-color var(--transition-fast)}
 .ru-sod-banner textarea::placeholder{color:var(--color-text-disabled)}
-.ru-sod-banner textarea:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.ru-sod-banner textarea:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 
 .users-page .drawer-btn[disabled]{opacity:.5;cursor:not-allowed}
 .users-page .drawer-btn.primary[disabled]:hover{background:var(--color-action)}

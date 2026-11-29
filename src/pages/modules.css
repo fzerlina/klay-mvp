@@ -193,10 +193,10 @@
 
 /* ── KLAY AI SEARCH BAR ───────────────────────────────────────────────────── */
 .ai-search-wrap{background:var(--color-surface-base-light);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:5px 11px;margin-bottom:8px;display:flex;align-items:center;gap:10px;transition:border-color var(--transition-fast),box-shadow var(--transition-fast)}
-.ai-search-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.ai-search-wrap:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .ai-search-wrap.has-parsed{border-color:var(--color-action)}
 .ai-search-icon{width:22px;height:22px;border-radius:50%;background:var(--klay-ai);display:flex;align-items:center;justify-content:center;flex-shrink:0;animation:none}
-@keyframes aiPulseSubtle{0%,100%{box-shadow:0 0 0 0 rgba(26,70,200,.3)}50%{box-shadow:0 0 0 5px rgba(26,70,200,0)}}
+@keyframes aiPulseSubtle{0%,100%{box-shadow:0 0 0 0 rgba(24,45,82,.3)}50%{box-shadow:0 0 0 5px rgba(24,45,82,0)}}
 .ai-search-icon svg{width:11px;height:11px;stroke:var(--klay-ai-ink);fill:none;stroke-width:2.5}
 .ai-search-input{border:none;outline:none;font-family:var(--font-sans);font-size:12px;line-height:20px;color:var(--color-text-primary);background:transparent;width:100%;min-width:0}
 .ai-search-input::placeholder{color:var(--color-text-disabled)}
@@ -205,7 +205,7 @@
 /* Parsed filter chips */
 .parsed-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
 .parsed-chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;line-height:16px;font-weight:500;padding:3px 4px 3px 7px;border-radius:var(--radius-full);background:var(--klay-ai-wash);color:var(--klay-ai-ink);border:1px solid var(--klay-ai)}
-.parsed-chip-x{width:14px;height:14px;border-radius:50%;background:rgba(26,70,200,.18);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--color-action);padding:0}
+.parsed-chip-x{width:14px;height:14px;border-radius:50%;background:rgba(24,45,82,.18);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--color-action);padding:0}
 .parsed-chip-x:hover{background:var(--color-action);color:#fff}
 .parsed-chip-x svg{width:8px;height:8px;stroke:currentColor;fill:none;stroke-width:2.5}
 
@@ -222,7 +222,7 @@
 /* ── FILTER BAR ───────────────────────────────────────────────────────────── */
 .filter-bar{background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:8px 12px;margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .f-search{display:flex;align-items:center;gap:8px;height:32px;background:var(--color-surface-base-light);border:1px solid var(--color-border-default);border-radius:var(--radius-md);padding:0 11px;width:200px;flex-shrink:0;transition:border-color var(--transition-fast)}
-.f-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.f-search:focus-within{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .f-search svg{width:12px;height:12px;stroke:var(--color-text-tertiary);fill:none;stroke-width:1.5;flex-shrink:0}
 .f-search input{border:none;outline:none;font-family:var(--font-sans);font-size:12px;color:var(--color-text-primary);background:transparent;width:100%}
 .f-search input::placeholder{color:var(--color-text-disabled)}
@@ -266,7 +266,7 @@
 /* ── VENDOR SPECIFIC ──────────────────────────────────────────────────────── */
 .vn-av{width:30px;height:30px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;color:#fff}
 .vn-av.inventory{background:#B83D08}
-.vn-av.service{background:#1A46C8}
+.vn-av.service{background:#182D52}
 .vn-av.expense{background:#166638}
 .vn-av.cooperative{background:#7A4D00}
 .vn-av.individual{background:#8C857C}
@@ -341,7 +341,7 @@
 .drawer-head{padding:12px 20px;min-height:64px;background:var(--brand-gradient);border-bottom:none;display:flex;align-items:center;gap:12px;flex-shrink:0;color:#fff}
 .drawer-av{width:36px;height:36px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0;color:#fff}
 .drawer-av.inventory{background:#B83D08}
-.drawer-av.service{background:#1A46C8}
+.drawer-av.service{background:#182D52}
 .drawer-av.expense{background:#166638}
 .drawer-av.cooperative{background:#7A4D00}
 .drawer-av.individual,.drawer-av.individu{background:#8C857C}
@@ -663,7 +663,7 @@
 .bp-pay-badge{display:inline-flex;align-items:center;gap:4px;height:24px;font-size:10px;line-height:16px;font-weight:500;padding:4px 8px;border-radius:var(--radius-full);white-space:nowrap;border:none;letter-spacing:0}
 .bp-pay-badge.success{background:var(--color-success-surface,#E7F3EC);color:var(--color-success-text,#1B7A46)}
 .bp-pay-badge.review{background:var(--color-warning-surface);color:var(--color-warning-text)}
-.bp-pay-badge.action{background:var(--color-action-wash,#E8EDFB);color:var(--color-action)}
+.bp-pay-badge.action{background:var(--color-action-wash,#E8EBF1);color:var(--color-action)}
 .bp-pay-badge.muted{background:var(--color-surface-light);color:var(--color-system-gray)}
 .bp-pay-badge.partial{background:var(--color-warning-surface);color:var(--color-warning-text)}
 .bp-pay-badge.danger{background:var(--color-danger-surface);color:var(--color-danger-text)}

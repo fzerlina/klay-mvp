@@ -8,5 +8,5 @@
 .rcf-pair .rcf-num{width:64px;flex-shrink:0}
 .rcf-lbl{font-size:14px;line-height:22px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--color-text-primary)}
 .rcf-input{font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;height:37px;padding:7px 11px;border:1px solid var(--color-border-default);border-radius:6px;background:var(--color-surface-raised);color:var(--color-text-primary);outline:none;box-sizing:border-box;width:100%;min-width:0}
-.rcf-input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.rcf-input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .rcf-summary{font-size:12px;line-height:20px;color:var(--color-text-secondary)}
