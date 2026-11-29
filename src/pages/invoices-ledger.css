@@ -9,6 +9,9 @@
 .lg-head.lg-head-plain{background:transparent;border-bottom:none;padding-bottom:24px}
 .lg-head-top{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
 .lg-title{font-size:24px;line-height:32px;color:var(--color-text-primary);font-family:var(--font-heading);font-weight:400;letter-spacing:0}
+/* "← Reports" above a report's title (29 Nov 2026) — same as the Cash Position page's .cfr-back, here so every report page has it */
+.cfr-back{background:none;border:none;cursor:pointer;padding:0 0 6px;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;color:var(--color-action)}
+.cfr-back:hover{color:var(--color-action-hover)}
 
 /* AI Ringkasan subtitle — rotating insight + two CTAs.
    Soft container grounds the row visually without competing with the H1. */

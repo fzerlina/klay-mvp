@@ -61,53 +61,14 @@
 .ds-delta.down { color: var(--color-danger-text); }
 .ds-delta.flat { color: var(--color-text-tertiary); }
 
-.ds-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-@media (max-width: 1100px) { .ds-grid { grid-template-columns: minmax(0, 1fr); } }
-.ds-card { background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; overflow: hidden; min-width: 0; }
-.ds-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 16px 20px 6px; }
-.ds-card-title { font-size: 16px; line-height: 26px; font-weight: 500; color: var(--color-text-primary); }
-.ds-card-link { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.ds-card-link svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; }
-.ds-card-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 
-/* AR / AP aging cards */
-.ds-aging-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 2px 20px 12px; }
-.ds-aging-total b { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--color-text-primary); }
-.ds-aging-total span { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
-.ds-aging-total .warn { color: var(--color-danger-text); font-weight: 500; }
-.ds-bar { display: flex; height: 12px; margin: 0 20px 14px; border-radius: 6px; overflow: hidden; background: var(--color-surface-sunken); gap: 2px; }
-.ds-bar span { display: block; height: 100%; }
-.ds-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding: 0 20px 14px; }
-.ds-legend div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ds-legend span { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); display: inline-flex; align-items: center; gap: 6px; }
-.ds-legend i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
-.ds-legend b { font-size: 14px; line-height: 22px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ds-top { border-top: 1px solid var(--color-border-default); padding: 10px 20px 14px; }
-.ds-top-lbl { font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: 0; text-transform: uppercase; color: var(--color-text-tertiary); margin-bottom: 6px; }
-.ds-top-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 20px; padding: 3px 0; color: var(--color-text-primary); }
-.ds-top-row span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-top-row span:last-child { font-variant-numeric: tabular-nums; color: var(--color-danger-text); font-weight: 500; white-space: nowrap; }
-.ds-top-none { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
-.ds-commentary { margin-top: 14px; }
-.ds-commentary .ds-card-head { padding-bottom: 2px; }
-.ds-note-hint { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
-.ds-note { display: block; box-sizing: border-box; width: calc(100% - 40px); margin: 8px 20px 14px; min-height: 120px; resize: vertical; font: inherit; font-size: 14px; line-height: 22px; font-weight: 400; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-primary); }
-.ds-note:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(26, 70, 200, .08); }
-.ds-note-actions { display: flex; gap: 8px; align-items: center; padding: 0 20px 14px; flex-wrap: wrap; }
-.ds-note-meta { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); margin-left: auto; }
-.ds-note-print { display: none; white-space: pre-wrap; font-size: 11pt; line-height: 1.55; padding: 0 20px 12px; }
 
 @media print {
   .ds-page .lg-scroll-container { padding: 0; }
   .ds-wrap { padding: 0; }
   .ds-tiles { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
   .ds-tiles.three { grid-template-columns: repeat(3, 1fr); }
-  .ds-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .ds-card { break-inside: avoid; border-radius: 6px; }
-  .ds-note { display: none; }
-  .ds-note-print { display: block; }
-  .ds-note-actions, .ds-note-hint { display: none; }
 }
 
 /* By account (the SME's Jurnal layout): code + name, then Permulaan ·
@@ -123,20 +84,14 @@
 .ce-page .lg-row.ce-move-row { cursor: default; }
 .ce-page .lg-row.ce-move-row .tb-total-lbl { font-weight: 600; }
 
-/* Director's Summary drill-down (25 Nov): boxes, the aging total, its age
-   buckets and the largest overdue open the side panel. */
-.ds-card.on { border-color: var(--color-action); box-shadow: 0 0 0 1px var(--color-action); }
-.ds-click { border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
-.ds-click:hover:not(:disabled), .ds-click:focus-visible { background: var(--color-surface-sunken); outline: none; }
-.ds-click:disabled { cursor: default; opacity: .55; }
-.ds-aging-total.ds-click { width: calc(100% - 20px); margin: 0 10px 2px; padding: 4px 10px 10px; box-sizing: border-box; }
-.ds-legend .ds-click { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 6px; margin: -4px -6px; }
-.ds-top-row.ds-click { width: calc(100% + 12px); box-sizing: border-box; margin: 0 -6px; padding: 4px 6px; }
+/* Director's Summary boxes: a second context line (largest overdue, accrued,
+   PPN credit, loans due within a year) on its own row of the box's .mc-sub. */
+.ds-tile-line { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-tile-name { font-weight: 500; color: var(--color-text-secondary); }
 @media (min-width: 1100px) {
   .ds-page.txp-is-open .ds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ds-page.txp-is-open .ds-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ds-page.txp-is-open .ds-tiles.three .mc-val { font-size: 24px; }
-  .ds-page.txp-is-open .ds-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Director's Summary → Worth a look (26 Nov): what might explain the numbers. */

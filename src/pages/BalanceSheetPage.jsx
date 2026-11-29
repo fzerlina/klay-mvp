@@ -959,6 +959,7 @@ export default function BalanceSheetPage() {
         <div className="lg-head">
           <div className="lg-head-top">
             <div style={{ flex: 1, minWidth: 0 }}>
+              <button type="button" className="cfr-back no-print" onClick={() => navigate("/reports")}>← Reports</button>
               <h1 className="lg-title">Balance Sheet</h1>
             </div>
             <div className="lg-head-actions no-print">

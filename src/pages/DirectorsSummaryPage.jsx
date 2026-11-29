@@ -7,8 +7,14 @@
 //   · how much cash do I have now        → Cash now
 //   · how much is still owed             → Customers owe us · We owe vendors
 //   · how much cash will I have          → Cash in 30 days
-// then how the period went (revenue, profit, equity), then who owes what by
-// age. The Finance commentary stays, as the one place for the story.
+// then how the period went (revenue, profit, equity). The Finance commentary
+// was removed on 29 Nov 2026 (user).
+//
+// 29 Nov 2026 (user): the "Who owes what" aging cards are gone — they
+// repeated the Cash row's receivables / payables boxes, which now name the
+// largest overdue. Added a Runway & obligations row: runway at the recent
+// burn, tax to pay (PPN + PPh, with the masa deadlines) and bank loans; and
+// gross margin on Net revenue.
 //
 // Nothing is computed on its own: cash and performance come from the
 // statements' libs (cashFlow, profitLoss, balanceSheet), aging from the same
@@ -48,7 +54,7 @@ import { buildArAgingLines, buildArSnapshot, buildCustomerPivot } from "../lib/a
 import { periodCloseState } from "../lib/trialBalance";
 import { periodPresets, rangeLabel, dayLabel, dayBefore, previousPeriod, sameDayLastYear, monthLabel, todayIso, trailingMonths } from "../lib/reportPeriods";
 import { ChoicePopover, PeriodPopover, loadLocal, saveLocal } from "../components/ReportControls";
-import { rp, rpShort, pct, plural, forPeriod, CAL, ARROW, PrintHead, SignOff } from "../components/StatementKit";
+import { rp, rpShort, pct, plural, forPeriod, CAL, PrintHead, SignOff } from "../components/StatementKit";
 import "./modules.css";
 import "./invoices-ledger.css";
 import "./trial-balance.css";
@@ -99,6 +105,93 @@ function agingAsOf(asOf, { bills, invoices, paymentHistory }) {
       top: top(buildCustomerPivot(arLines).map((r) => ({ id: r.customerId, name: r.customerName, overdue: r.total - r.buckets.current }))),
     },
   };
+}
+
+// ── Runway & obligations (29 Nov 2026) ──────────────────────────────────────
+// Tax to pay: PPN Keluaran less PPN Masukan (only when it nets to payable —
+// a credit is carried forward, not refunded), plus PPh payable and PPh
+// withheld. Balances from the Balance Sheet, so they match its lines.
+export const TAX_CODES = { ppnOut: "2-2100", ppnIn: "1-5100", pph: "2-2200", pphWithheld: "2-2300" };
+export const LOAN_CODES = { short: "2-3100", long: "2-5100" };
+function taxOwed(byCode) {
+  const b = (c) => byCode[c] || 0;
+  const ppnNet = b(TAX_CODES.ppnOut) - b(TAX_CODES.ppnIn);
+  const ppn = Math.max(0, ppnNet);
+  return { ppnOut: b(TAX_CODES.ppnOut), ppnIn: b(TAX_CODES.ppnIn), ppn, ppnCredit: Math.max(0, -ppnNet), pph: b(TAX_CODES.pph), pphWithheld: b(TAX_CODES.pphWithheld), due: ppn + b(TAX_CODES.pph) + b(TAX_CODES.pphWithheld) };
+}
+function loansOwed(byCode) {
+  const short = byCode[LOAN_CODES.short] || 0, long = byCode[LOAN_CODES.long] || 0;
+  return { short, long, total: short + long };
+}
+// Monthly tax (masa pajak) for the month of the date: PPh and PPN paid by the
+// 15th and the SPT Masa filed by the 20th of the next month (PMK 81/2024).
+function taxDeadlines(asOf) {
+  const [y, m] = asOf.split("-").map(Number);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const iso = (d) => `${ny}-${String(nm).padStart(2, "0")}-${d}`;
+  return { masa: monthLabel(`${asOf.slice(0, 7)}-01`), payBy: iso("15"), fileBy: iso("20") };
+}
+
+// ── Performance breakdowns (29 Nov 2026, user) ─────────────────────────────
+// How each Performance number is made, stated on the box and in each month's
+// hover tip. Same formulas as the P&L and Balance Sheet, so the rows add up
+// to the box. A minus is shown as the operator, the amount as a positive.
+const signed = (v) => ({ op: v < 0 ? "−" : "+", value: rpShort(Math.abs(v)) });
+function revenueParts(t) {
+  return [
+    { label: "Revenue", value: rpShort(t.revenue) },
+    { op: "−", label: "Returns & discounts", value: rpShort(t.contra) },
+  ];
+}
+function profitParts(t) {
+  const other = t.otherIncome - t.otherExpense;
+  return [
+    { label: "Gross profit", value: rpShort(t.grossProfit) },
+    { op: "−", label: "Operating expenses", value: rpShort(t.opex) },
+    Math.abs(other) >= 0.5 && { ...signed(other), label: "Other income/expenses" },
+    Math.abs(t.tax) >= 0.5 && { op: "−", label: "Income tax", value: rpShort(t.tax) },
+  ].filter(Boolean);
+}
+// Capital (share capital + paid-in), profit this year (computed), and the
+// rest as retained earnings — so the three always sum to total equity.
+function equityParts(b) {
+  const capital = (b.byCode["3-1100"] || 0) + (b.byCode["3-1200"] || 0);
+  const cyp = b.currentYearProfit || 0;
+  const retained = b.totals.totalEquity - capital - cyp;
+  return [
+    { label: "Capital", value: rpShort(capital) },
+    { ...signed(retained), label: "Retained earnings" },
+    { ...signed(cyp), label: "Profit this year" },
+  ];
+}
+
+// Runway & obligations breakdowns — same idea as Performance.
+// Runway = cash now ÷ average monthly burn (only when burning).
+function runwayParts(cashNow, r) {
+  if (!r) return [{ label: "Cash now", value: rpShort(cashNow) }];
+  return [
+    { label: "Cash now", value: rpShort(cashNow) },
+    r.burn > 0.5
+      ? { op: "÷", label: "Burn a month", value: rpShort(r.burn) }
+      : { op: "+", label: "Growth a month", value: rpShort(-r.burn) },
+  ];
+}
+// PPN as it's paid (Keluaran − Masukan); a net credit isn't paid, so the
+// PPN line shows 0 and the credit is noted on the box.
+function taxParts(t) {
+  return [
+    t.ppnCredit > 0.5
+      ? { label: "PPN to pay", value: rpShort(0) }
+      : { label: "PPN (Keluaran − Masukan)", value: rpShort(t.ppn) },
+    { op: "+", label: "PPh payable", value: rpShort(t.pph) },
+    { op: "+", label: "PPh withheld", value: rpShort(t.pphWithheld) },
+  ];
+}
+function loanParts(l) {
+  return [
+    { label: "Due within 12 months", value: rpShort(l.short) },
+    { op: "+", label: "Due after 12 months", value: rpShort(l.long) },
+  ];
 }
 
 export default function DirectorsSummaryPage() {
@@ -185,11 +278,38 @@ export default function DirectorsSummaryPage() {
         return {
           key: mo.key, short: mo.short, label: mo.label, current: mo.to >= from && mo.from <= to,
           revenue: p.totals.netRevenue, profit: p.totals.netProfit, equity: b.totals.totalEquity,
+          parts: { revenue: revenueParts(p.totals), profit: profitParts(p.totals), equity: equityParts(b), tax: taxParts(taxOwed(b.byCode)), loans: loanParts(loansOwed(b.byCode)) },
           cash: cf.cashCodes.reduce((s, c) => s + (b.byCode[c] || 0), 0),
+          tax: taxOwed(b.byCode).due, loans: loansOwed(b.byCode).total, end,
         };
       });
   }, [entries, from, to, asOf, fiscalYearStart, cf.cashCodes]);
-  const series = (field) => trend.map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field] }));
+  // Runway (29 Nov 2026): average monthly change in cash over about the last
+  // three months (every cash movement, loans included), and how long cash
+  // now lasts at that rate. Not burning → no runway figure.
+  const runway = useMemo(() => {
+    if (trend.length < 2) return null;
+    const back = trend[Math.max(0, trend.length - 4)];
+    const days = (Date.parse(asOf) - Date.parse(back.end)) / 86400000;
+    if (days < 28) return null;
+    const span = days / 30.44;
+    const burn = (back.cash - cashNow) / span; // + = cash going down
+    const steps = trend.slice(1).map((m, i) => ({ key: m.key, label: m.label, cash: m.cash, change: m.cash - trend[i].cash, current: m.current }));
+    return { burn, months: burn > 0.5 ? cashNow / burn : null, since: back.end, cashThen: back.cash, span, steps };
+  }, [trend, asOf, cashNow]);
+  const tax = useMemo(() => ({ ...taxOwed(bs.byCode), ...taxDeadlines(asOf) }), [bs, asOf]);
+  const loans = useMemo(() => loansOwed(bs.byCode), [bs]);
+  const loansPrev = loansOwed(bsPrev.byCode);
+  const series = (field) => trend.map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field], parts: m.parts?.[field] }));
+  // Month-on-month change in cash, for the Runway box.
+  const changeSeries = trend.slice(1).map((m, i) => ({
+    key: m.key, short: m.short, label: m.label, current: m.current, value: m.cash - trend[i].cash,
+    parts: [
+      { label: `Cash at ${dayLabel(trend[i].end)}`, value: rpShort(trend[i].cash) },
+      { ...signed(m.cash - trend[i].cash), label: m.cash >= trend[i].cash ? "Cash in, net" : "Cash out, net" },
+      { op: "=", label: `Cash at ${dayLabel(m.end)}`, value: rpShort(m.cash) },
+    ],
+  }));
   const ageParts = (d) => AGE_BUCKETS.map((b) => ({ key: b.key, label: AGE_LABEL[b.key], value: d.buckets[b.key] || 0, color: AGE_COLOR[b.key] }));
 
   // ── Worth a look ──────────────────────────────────────────────────────────
@@ -207,13 +327,13 @@ export default function DirectorsSummaryPage() {
   const openAnoms = anomalies.list.filter((a) => !knownOf(a));
   const knownAnoms = anomalies.list.filter((a) => knownOf(a));
   // Directors see anomalies on the box they might explain (user, 26 Nov):
-  // its biggest one on the box, all of them at the top of its panel. What
+  // a count on the box (29 Nov; was its biggest one), all of them at the top of its panel. What
   // Finance marked as known isn't shown.
   const anomsFor = (box) => openAnoms.filter((a) => a.box === box);
   const BOX_OF = { cash: "cash", ar: "ar", ap: "ap", outlook: "outlook", equity: "equity" };
   const boxOfView = (v) => (v.t === "pl" ? (v.src === "revenue" ? "revenue" : "profit") : BOX_OF[v.t] && !v.bucket ? BOX_OF[v.t] : null);
   // Finance reviews the full list before sending: anyone who can post journals.
-  const canReview = hasCapability("gl.post");
+  const canReview = hasCapability("gl.post"); // eslint-disable-line no-unused-vars -- review panel has no entry point since 29 Nov 2026
   const [reviewing, setReviewing] = useState(false);
   const [showKnown, setShowKnown] = useState(false);
   const [noting, setNoting] = useState(null); // anomaly id being marked as known
@@ -238,7 +358,7 @@ export default function DirectorsSummaryPage() {
   useEffect(() => { setDrill(null); }, [from, to, compare]);
   const bsOpen = useMemo(() => computeBalanceSheet(entries, dayBefore(from), { fiscalYearStart }), [entries, from, fiscalYearStart]);
   const drillCtx = {
-    entries, from, to, asOf, dayBeforeFrom: dayBefore(from), aging, pl, bs, bsOpen, cf, eq, cashNow, cash30, invoices, bills,
+    entries, from, to, asOf, dayBeforeFrom: dayBefore(from), aging, pl, bs, bsOpen, cf, eq, cashNow, cash30, invoices, bills, runway, tax, loans,
     accountName: (code) => COA_BY_CODE[code]?.name || code,
   };
   const openDrill = (view) => { setReviewing(false); setDrill([view]); };
@@ -270,13 +390,10 @@ export default function DirectorsSummaryPage() {
   // ── Status ────────────────────────────────────────────────────────────────
   const isFinal = periodCloseState(from, to, closedThrough) === "closed";
   const unposted = unpostedInPeriod(entries, { from, to });
-  const proofs = bs.balanced && cf.ties && eq.ties;
+  // (The "Statements agree" proof was shown here until 29 Nov 2026.)
 
-  // ── Commentary (per period) ──────────────────────────────────────────────
-  const noteKey = `klay.directorsSummary.note.${from}_${to}`;
-  const [note, setNote] = useState(() => loadLocal(noteKey, { text: "", by: null, at: null }));
-  useEffect(() => { setNote(loadLocal(noteKey, { text: "", by: null, at: null })); }, [noteKey]);
-  const saveNote = (text) => { const n = { text, by: user?.name || "You", at: new Date().toISOString() }; setNote(n); saveLocal(noteKey, n); };
+  // Finance commentary removed (user, 29 Nov 2026). Notes saved earlier stay
+  // in the browser under klay.directorsSummary.note.* but are no longer shown.
 
   // No Export (user, 26 Nov): directors read it on screen. The browser's own
   // print still gets the print header and sign-off.
@@ -285,17 +402,16 @@ export default function DirectorsSummaryPage() {
   // A box opens its drill-down; the report it comes from is one click further,
   // at the foot of the panel.
   // Each box is a MetricCard: the number, its chart, a line of context, and
-  // the biggest Worth a look item underneath.
-  const Tile = ({ label, sub, value, children, view, loss, hero, chart }) => {
+  // how many Worth a look items it has (just the count, user 29 Nov 2026 — the items are in its panel).
+  const Tile = ({ label, sub, value, children, view, loss, hero, chart, breakdown }) => {
     const list = anomsFor(boxOfView(view));
     return (
-      <MetricCard label={label} sub={sub} value={value} loss={loss} hero={hero} chart={chart}
+      <MetricCard label={label} sub={sub} value={value} loss={loss} hero={hero} chart={chart} breakdown={breakdown}
         on={isOn(view.t) && !drill[0].bucket && drill[0].src === view.src}
         onClick={() => openDrill(view)} aria-haspopup="dialog"
         footer={list.length > 0 && (
-          <span className="ds-tile-anom" title={`${list[0].label}: ${list[0].detail}`}>
-            <span className="ds-tile-anom-txt">{list[0].title}</span>
-            {list.length > 1 && <em>+{list.length - 1} more</em>}
+          <span className="ds-tile-anom">
+            <span className="ds-tile-anom-txt">{list.length} worth a look</span>
           </span>
         )}>
         {children}
@@ -332,39 +448,14 @@ export default function DirectorsSummaryPage() {
     { k: "prev_year", lbl: "Same period last year", hint: rangeLabel(sameDayLastYear(from), sameDayLastYear(to)) },
   ];
 
-  // The total, each age bucket and each of the largest overdue open the
-  // drill-down at that level.
-  const AgingCard = ({ title, side, d, href, note: foot }) => (
-    <section className={`ds-card${drill && (drill[0].t === side || drill[0].side === side) ? " on" : ""}`}>
-      <div className="ds-card-head">
-        <span className="ds-card-title">{title}</span>
-        <Link className="ds-card-link no-print" to={href}>{side.toUpperCase()} Aging {ARROW}</Link>
-      </div>
-      <button type="button" className="ds-aging-total ds-click" onClick={() => openDrill({ t: side })} title="Show who owes what">
-        <b>{rp(d.total)}</b>
-        <span>{d.overdue > 0.5 ? <><span className="warn">{rpShort(d.overdue)} overdue</span> · {pct(d.total ? d.overdue / d.total : 0)} of the total</> : "nothing overdue"}</span>
-      </button>
-      <div className="ds-bar" aria-hidden="true">
-        {AGE_BUCKETS.map((b) => <span key={b.key} style={{ flexGrow: d.buckets[b.key] || 0, background: AGE_COLOR[b.key] }} title={`${AGE_LABEL[b.key]}: ${rp(d.buckets[b.key])}`} />)}
-      </div>
-      <div className="ds-legend">
-        {AGE_BUCKETS.map((b) => (
-          <button type="button" key={b.key} className="ds-click" disabled={!(d.buckets[b.key] > 0.5)} onClick={() => openDrill({ t: side, bucket: b.key })} title={`Show what is ${AGE_LABEL[b.key].toLowerCase()}`}>
-            <span><i style={{ background: AGE_COLOR[b.key] }} />{AGE_LABEL[b.key]}</span>
-            <b>{rpShort(d.buckets[b.key])}</b>
-          </button>
-        ))}
-      </div>
-      <div className="ds-top">
-        <div className="ds-top-lbl">Largest overdue</div>
-        {d.top.length === 0 ? <div className="ds-top-none">None overdue.</div> : d.top.map((r) => (
-          <button type="button" key={r.id} className="ds-top-row ds-click" onClick={() => setDrill([{ t: side }, { t: "party", side, id: r.id }])}>
-            <span>{r.name}</span><span>{rp(r.overdue)}</span>
-          </button>
-        ))}
-        {foot && <div className="ds-top-none" style={{ marginTop: 6 }}>{foot}</div>}
-      </div>
-    </section>
+  // The customer / vendor owing (or owed) the most overdue — the one name a
+  // director asks about. The rest is a click away in the box's drill-down.
+  // (Replaces the "Who owes what" aging cards, removed 29 Nov 2026: they
+  // repeated the Cash row's tiles.)
+  const LargestOverdue = ({ d }) => d.top.length > 0 && (
+    <span className="ds-tile-line" title={d.top.map((r) => `${r.name}: ${rp(r.overdue)}`).join("\n")}>
+      Largest overdue: <b className="ds-tile-name">{d.top[0].name}</b> {rpShort(d.top[0].overdue)}
+    </span>
   );
 
   return (
@@ -374,22 +465,16 @@ export default function DirectorsSummaryPage() {
         <div className="lg-head">
           <div className="lg-head-top">
             <div style={{ flex: 1, minWidth: 0 }}>
+              <button type="button" className="cfr-back no-print" onClick={() => navigate("/reports")}>← Reports</button>
               <h1 className="lg-title">Director&apos;s Summary</h1>
             </div>
           </div>
           <div className="tb-status no-print">
             <span>{isFinal ? `Books are closed through ${monthLabel(`${closedThrough}-01`)}.` : "This period is open — close it before sending this to the directors."}</span>
             {unposted.length > 0 && (<><span className="tb-status-sep">·</span><button className="tb-status-link" onClick={() => navigate("/journal-entry")}>{plural(unposted.length, "draft or pending journal")} not included</button></>)}
-            <span className="tb-status-sep">·</span>
-            <span className={`tb-foot ${proofs ? "ok" : "off"}`} title="Balance Sheet balances, Cash Flow ties to cash, Changes in Equity ties to the Balance Sheet.">
-              <span aria-hidden="true">{proofs ? "✓" : "✕"}</span> {proofs ? "Statements agree" : "A statement doesn't tie — open it before sharing"}
-            </span>
-            {canReview && (
-              <><span className="tb-status-sep">·</span>
-                <button className="tb-status-link" onClick={() => { setDrill(null); setReviewing(true); }}>
-                  {openAnoms.length ? `${plural(openAnoms.length, "thing")} worth a look — review before sending` : "Nothing worth a look"}
-                </button></>
-            )}
+            {/* "Statements agree" and "N things worth a look — review before
+                sending" removed from the status line (user, 29 Nov 2026). The
+                review panel below is kept but has no entry point for now. */}
           </div>
           <div className="lg-filter-row no-print tb-filter-row pl-toolbar" style={{ border: "none", padding: "10px 0 14px" }}>
             <div className="tb-toolbar-left">
@@ -408,21 +493,24 @@ export default function DirectorsSummaryPage() {
         <div className="ds-wrap">
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
-            <Tile hero label="Cash now" sub="cash and cash equivalents" value={rpShort(cashNow)} view={{ t: "cash" }}
+            <Tile hero label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
               chart={<TrendLine points={series("cash")} format={rpShort} />}>
               <Vs cur={cashNow} prev={cfPrev.cashEnd} />
             </Tile>
-            <Tile label="Customers owe us" sub="receivables" value={rpShort(ar.total)} view={{ t: "ar" }}
+            <Tile label="Customers owe us" value={rpShort(ar.total)} view={{ t: "ar" }}
               chart={<SegmentBar parts={ageParts(ar)} format={rpShort} />}>
               {ar.overdue > 0.5 ? <span className="warn">{rpShort(ar.overdue)} overdue</span> : <span>nothing overdue</span>}
               <span>· <b>{rpShort(ar.due30)}</b> due in 30 days</span>
+              <LargestOverdue d={ar} />
             </Tile>
-            <Tile label="We owe vendors" sub="payables" value={rpShort(ap.total)} view={{ t: "ap" }}
+            <Tile label="We owe vendors" value={rpShort(ap.total)} view={{ t: "ap" }}
               chart={<SegmentBar parts={ageParts(ap)} format={rpShort} />}>
               {ap.overdue > 0.5 ? <span className="warn">{rpShort(ap.overdue)} overdue</span> : <span>nothing overdue</span>}
               <span>· <b>{rpShort(ap.due30)}</b> due in 30 days</span>
+              <LargestOverdue d={ap} />
+              {ap.accrued > 0.5 && <span className="ds-tile-line">+ {rpShort(ap.accrued)} accrued, not yet billed (not in total)</span>}
             </Tile>
-            <Tile hero label="Cash in 30 days" sub="expected" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0} view={{ t: "outlook" }}
+            <Tile hero label="Cash in 30 days" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0} view={{ t: "outlook" }}
               chart={<Bridge start={cashNow} plus={ar.due30} minus={ap.due30} labels={["Now", "In", "Out", "30 days"]} format={rpShort} />}>
               <span>Cash now + {rpShort(ar.due30)} in − {rpShort(ap.due30)} out, if invoices and bills are paid when due (overdue counted as due now).</span>
             </Tile>
@@ -430,33 +518,40 @@ export default function DirectorsSummaryPage() {
 
           <div className="ds-sec-lbl">Performance · {curLbl}</div>
           <div className="ds-tiles three">
-            <Tile label="Net revenue" value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }}
+            <Tile label="Net revenue" sub={pl.margins.grossMargin != null ? `${pct(pl.margins.grossMargin)} gross margin` : null} value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }} breakdown={revenueParts(pl.totals)}
               chart={<TrendBars points={series("revenue")} format={rpShort} />}>
               <Vs cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
             </Tile>
-            <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }}
+            <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }} breakdown={profitParts(pl.totals)}
               chart={<TrendBars points={series("profit")} format={rpShort} />}>
               <Vs cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
             </Tile>
-            <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }}
+            <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }} breakdown={equityParts(bs)}
               chart={<TrendLine points={series("equity")} format={rpShort} />}>
               <Vs cur={bs.totals.totalEquity} prev={bsPrev.totals.totalEquity} />
             </Tile>
           </div>
 
-          <div className="ds-sec-lbl">Who owes what · at {dayLabel(asOf)}</div>
-          <div className="ds-grid">
-            <AgingCard title="Customers owe us" side="ar" d={ar} href="/reports/cashflow?tab=ar" />
-            <AgingCard title="We owe vendors" side="ap" d={ap} href="/reports/cashflow?tab=ap"
-              note={ap.accrued > 0.5 ? `Plus ${rpShort(ap.accrued)} accrued but not yet billed — not in the total.` : null} />
+          <div className="ds-sec-lbl">Runway &amp; obligations · at {dayLabel(asOf)}</div>
+          <div className="ds-tiles three">
+            <Tile label="Runway" view={{ t: "runway" }}
+              value={cashNow <= 0 ? "Out of cash" : !runway ? "—" : runway.months == null ? "Not burning" : runway.months >= 24 ? "24+ months" : `${runway.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`}
+              loss={cashNow <= 0 || (runway?.months != null && runway.months < 3)}
+              breakdown={runwayParts(cashNow, runway)}
+              chart={<TrendBars points={changeSeries} format={rpShort} />}>
+              {!runway ? <span>Needs a month of history</span>
+                : <span>{runway.burn > 0.5 ? "Burn" : "Growth"} is the monthly average since {dayLabel(runway.since)}</span>}
+            </Tile>
+            <Tile label="Tax to pay" value={rpShort(tax.due)} view={{ t: "tax" }} breakdown={taxParts(tax)}
+              chart={<TrendBars points={series("tax")} format={rpShort} />}>
+              <span>Masa {tax.masa}: pay by <b>{dayLabel(tax.payBy)}</b>, file by {dayLabel(tax.fileBy)}</span>
+              {tax.ppnCredit > 0.5 && <span className="ds-tile-line">+ {rpShort(tax.ppnCredit)} PPN credit carried forward</span>}
+            </Tile>
+            <Tile label="Bank loans" value={rpShort(loans.total)} view={{ t: "loans" }} breakdown={loanParts(loans)}
+              chart={<TrendLine points={series("loans")} format={rpShort} />}>
+              <Vs cur={loans.total} prev={loansPrev.total} goodUp={false} />
+            </Tile>
           </div>
-
-          <section className="ds-card ds-commentary">
-            <div className="ds-card-head"><span className="ds-card-title">Commentary</span><span className="ds-note-hint">Written by Finance for the directors</span></div>
-            <textarea className="ds-note no-print" value={note.text} placeholder="Why things moved, what the team is doing about it, what the board should decide…" onChange={(e) => saveNote(e.target.value)} aria-label="Commentary for the directors" />
-            <div className="ds-note-print">{note.text || ""}</div>
-            {note.at && <div className="ds-note-actions no-print"><span className="ds-note-meta">Last edited by {note.by} · {new Date(note.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>}
-          </section>
 
           <SignOff lang="id" preparedBy={user?.name} roles={["Disiapkan oleh (Finance)", "Disetujui oleh (Direktur Keuangan)", "Diketahui oleh (Direktur Utama)"]} />
           <p className="pl-foot no-print" style={{ marginTop: 10 }}>Every figure is the number its report shows for these dates. Click a box, an age bucket or a name to see what makes it up — down to the invoice or bill — without leaving this page. Cash is cash and cash equivalents in the books; receivables and payables are open invoices and posted bills.</p>

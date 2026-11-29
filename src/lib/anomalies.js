@@ -11,7 +11,8 @@
 //   vendor_change / customer_change
 //                               billed / invoiced ±pct and ±floor against the
 //                               usual: the average of the 3 months before the
-//                               period, scaled to the period's length
+//                               period, scaled to the period's length; only
+//                               when that usual is at least the floor
 //   customer_quiet              invoiced in each of those 3 months, nothing now
 //   large_doc                   an invoice or bill ≥ the large-transaction
 //                               amount, or ≥ 3× that party's usual document
@@ -126,7 +127,11 @@ export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30
         }
         continue;
       }
-      if (usual <= 0) continue;
+      // A usual below the floor is too small to compare against: any real
+      // bill reads as "2643× usual" (user, 29 Nov 2026). Such a party isn't
+      // listed here, so its documents still go through the Large transaction
+      // rule below.
+      if (usual < floor) continue;
       const diff = p.cur - usual;
       if (Math.abs(diff) >= floor && Math.abs(diff) / usual >= pct) {
         const up = diff > 0;

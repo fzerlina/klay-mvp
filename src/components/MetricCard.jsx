@@ -13,17 +13,24 @@
 //   SegmentBar  — one whole split into parts (e.g. receivables by age)
 //   Bridge      — start, money in, money out, end (e.g. cash in 30 days)
 //
+// Breakdown (29 Nov 2026, user): a box can state how its number is made —
+// `breakdown` rows under the value (e.g. Revenue − Returns & discounts), and
+// a point can carry `parts` in the same shape, shown in its hover tip, so a
+// month reads the same way as the box.
+//   row: { op?: "+" | "−", label, value }   (value already formatted)
+//
 // One hue for magnitude: the months in the period are the action blue, the
 // months before it the light step of the same blue.
 
 import { useState } from "react";
 import "./metric-card.css";
 
-export default function MetricCard({ label, sub, value, loss, hero, on, onClick, chart, children, footer, className = "", ...rest }) {
+export default function MetricCard({ label, sub, value, loss, hero, on, onClick, chart, children, footer, breakdown, className = "", ...rest }) {
   return (
     <button type="button" className={`mc-card${hero ? " hero" : ""}${on ? " on" : ""} ${className}`} onClick={onClick} {...rest}>
       <span className="mc-lbl">{label}{sub && <em>{sub}</em>}</span>
       <span className={`mc-val${loss ? " loss" : ""}`}>{value}</span>
+      {breakdown?.length > 0 && <Parts rows={breakdown} className="mc-break" />}
       {chart && <span className="mc-chart">{chart}</span>}
       {children && <span className="mc-sub">{children}</span>}
       {footer}
@@ -36,6 +43,19 @@ function scale(values) {
   const max = Math.max(0, ...values), min = Math.min(0, ...values);
   const range = max - min || 1;
   return { zero: (-min / range) * 100, h: (v) => (Math.abs(v) / range) * 100, y: (v) => ((v - min) / range) * 100 };
+}
+
+function Parts({ rows, className }) {
+  return (
+    <span className={className}>
+      {rows.map((r) => (
+        <span key={r.label} className="mc-part">
+          <span className="mc-part-lbl"><i>{r.op || ""}</i>{r.label}</span>
+          <span className="mc-part-val">{r.value}</span>
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function Tip({ at, children }) {
@@ -64,7 +84,7 @@ export function TrendBars({ points, format, ariaLabel }) {
             </span>
           );
         })}
-        {hp && <Tip at={((hover + 0.5) / points.length) * 100}><b>{hp.label}</b> {format(hp.value)}</Tip>}
+        {hp && <Tip at={((hover + 0.5) / points.length) * 100}><b>{hp.label}</b> {format(hp.value)}{hp.parts && <Parts rows={hp.parts} className="mc-tip-parts" />}</Tip>}
       </span>
       <Axis points={points} />
     </span>
@@ -93,7 +113,7 @@ export function TrendLine({ points, format, ariaLabel }) {
         <span className="mc-hits">
           {points.map((p, i) => <span key={p.key} onMouseEnter={() => setHover(i)} />)}
         </span>
-        {hover != null && <Tip at={dx}><b>{points[hover].label}</b> {format(points[hover].value)}</Tip>}
+        {hover != null && <Tip at={dx}><b>{points[hover].label}</b> {format(points[hover].value)}{points[hover].parts && <Parts rows={points[hover].parts} className="mc-tip-parts" />}</Tip>}
       </span>
       <Axis points={points} />
     </span>
