@@ -13,8 +13,11 @@ import { Link } from "react-router-dom";
 import "./transactions-panel.css";
 import "./summary-drill.css";
 
+// Amounts are rupiah; a value already formatted (a string, e.g. "6 h 40 m"
+// on Klay Impact) shows as it is.
 const money = (v) => {
   if (v == null) return "—";
+  if (typeof v === "string") return v;
   const n = Math.round(v);
   if (n === 0) return "—";
   const s = `Rp ${Math.abs(n).toLocaleString("id-ID")}`;
@@ -121,7 +124,7 @@ export default function SummaryDrill({ spec, crumbs, onOpen, onBack, onJump, onC
           {spec.foot && (
             <div className="sd-total">
               <span>{spec.foot.label}</span>
-              <b className={spec.foot.amount < -0.5 ? "neg" : undefined}>{money(spec.foot.amount)}</b>
+              <b className={typeof spec.foot.amount === "number" && spec.foot.amount < -0.5 ? "neg" : undefined}>{money(spec.foot.amount)}</b>
             </div>
           )}
           {spec.report && (

@@ -65,21 +65,24 @@ function Tip({ at, children }) {
 }
 
 // points: [{ key, short, label, value, current }]
-export function TrendBars({ points, format, ariaLabel }) {
+// onPick (optional): clicking a month calls onPick(point) instead of the
+// card's own click — e.g. Klay Impact opens the drawer for that month.
+// `picked` is the key of the month shown in the drawer, outlined.
+export function TrendBars({ points, format, ariaLabel, onPick, picked }) {
   const [hover, setHover] = useState(null);
   if (points.length < 2) return null;
   const s = scale(points.map((p) => p.value));
   const hp = hover != null ? points[hover] : null;
   return (
-    <span className="mc-fig" role="img" aria-label={ariaLabel || points.map((p) => `${p.label}: ${format(p.value)}`).join(", ")} onMouseLeave={() => setHover(null)}>
+    <span className={`mc-fig${onPick ? " pick" : ""}`} role="img" aria-label={ariaLabel || points.map((p) => `${p.label}: ${format(p.value)}`).join(", ")} onMouseLeave={() => setHover(null)}>
       <span className="mc-plot">
         <span className="mc-base" style={{ bottom: `${s.zero}%` }} />
         {points.map((p, i) => {
           const h = Math.max(s.h(p.value), Math.abs(p.value) > 0.5 ? 1.5 : 0);
           const neg = p.value < 0;
           return (
-            <span key={p.key} className="mc-col" onMouseEnter={() => setHover(i)}>
-              <span className={`mc-bar${p.current ? " cur" : ""}${neg ? " neg" : ""}${hover === i ? " hov" : ""}`}
+            <span key={p.key} className="mc-col" onMouseEnter={() => setHover(i)} onClick={onPick ? (e) => { e.stopPropagation(); onPick(p); } : undefined}>
+              <span className={`mc-bar${p.current ? " cur" : ""}${neg ? " neg" : ""}${hover === i ? " hov" : ""}${picked === p.key ? " sel" : ""}`}
                 style={{ bottom: `${neg ? s.zero - h : s.zero}%`, height: `${h}%` }} />
             </span>
           );
@@ -131,7 +134,8 @@ function Axis({ points }) {
 }
 
 // parts: [{ key, label, value, color }] — zero parts draw nothing.
-export function SegmentBar({ parts, format, ariaLabel }) {
+// onPick / picked: as on TrendBars, per part.
+export function SegmentBar({ parts, format, ariaLabel, onPick, picked }) {
   const [hover, setHover] = useState(null);
   const shown = parts.filter((p) => p.value > 0.5);
   const total = shown.reduce((t, p) => t + p.value, 0);
@@ -140,10 +144,10 @@ export function SegmentBar({ parts, format, ariaLabel }) {
   const mids = shown.map((p) => { const m = ((acc + p.value / 2) / total) * 100; acc += p.value; return m; });
   const hp = hover != null ? shown[hover] : null;
   return (
-    <span className="mc-fig seg" role="img" aria-label={ariaLabel || shown.map((p) => `${p.label}: ${format(p.value)}`).join(", ")} onMouseLeave={() => setHover(null)}>
+    <span className={`mc-fig seg${onPick ? " pick" : ""}`} role="img" aria-label={ariaLabel || shown.map((p) => `${p.label}: ${format(p.value)}`).join(", ")} onMouseLeave={() => setHover(null)}>
       <span className="mc-seg">
         {shown.map((p, i) => (
-          <span key={p.key} className={hover === i ? "hov" : ""} style={{ flexGrow: p.value, background: p.color }} onMouseEnter={() => setHover(i)} />
+          <span key={p.key} className={`${hover === i ? "hov" : ""}${picked === p.key ? " sel" : ""}`} style={{ flexGrow: p.value, background: p.color }} onMouseEnter={() => setHover(i)} onClick={onPick ? (e) => { e.stopPropagation(); onPick(p); } : undefined} />
         ))}
       </span>
       {hp && <Tip at={mids[hover]}><b>{hp.label}</b> {format(hp.value)} · {Math.round((hp.value / total) * 100)}%</Tip>}

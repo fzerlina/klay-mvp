@@ -53,8 +53,9 @@
 .ds-sec-lbl { font-size: 16px; line-height: 26px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-text-primary); margin: 6px 0 10px; }
 .ds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 22px; }
 .ds-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ds-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* Klay Impact's two headline boxes */
 @media (max-width: 1100px) { .ds-tiles, .ds-tiles.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .ds-tiles, .ds-tiles.three { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .ds-tiles, .ds-tiles.three, .ds-tiles.two { grid-template-columns: minmax(0, 1fr); } }
 /* The boxes are MetricCards (components/metric-card.css). */
 .ds-delta { font-weight: 500; white-space: nowrap; }
 .ds-delta.up { color: var(--color-success-text); }
@@ -69,6 +70,7 @@
   .ds-wrap { padding: 0; }
   .ds-tiles { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
   .ds-tiles.three { grid-template-columns: repeat(3, 1fr); }
+  .ds-tiles.two { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* By account (the SME's Jurnal layout): code + name, then Permulaan ·

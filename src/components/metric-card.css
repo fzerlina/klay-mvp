@@ -85,3 +85,10 @@
   .mc-plot { height: 32px; }
   .mc-tip { display: none; }
 }
+
+/* Clickable months / parts (onPick): a pointer, and the one shown in the
+   drawer stays at full strength with an outline while the rest dim. */
+.mc-fig.pick .mc-col, .mc-fig.pick .mc-seg span { cursor: pointer; }
+.mc-bar.sel { box-shadow: 0 0 0 2px var(--mc-surface), 0 0 0 3px var(--color-action); }
+.mc-fig.pick:has(.sel):not(:hover) .mc-bar:not(.sel),
+.mc-fig.pick:has(.sel):not(:hover) .mc-seg span:not(.sel) { opacity: .45; }
