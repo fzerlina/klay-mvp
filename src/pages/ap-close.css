@@ -259,7 +259,7 @@
 @keyframes apcFade{from{opacity:0}to{opacity:1}}
 .apc-drawer{position:fixed;top:8px;right:8px;bottom:8px;width:460px;max-width:calc(100% - 16px);background:var(--color-surface-raised);box-shadow:var(--shadow-3);z-index:1001;display:flex;flex-direction:column;gap:16px;padding:20px 22px;overflow-y:auto;animation:apcSlide .2s cubic-bezier(.2,.7,.3,1);border-radius:14px;border:none}
 @keyframes apcSlide{from{transform:translateX(24px);opacity:.4}to{transform:translateX(0);opacity:1}}
-.apc-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-20px -22px 0;padding:8px 20px;min-height:64px;background:linear-gradient(90deg,#5B1C01 0%,#A03206 100%);flex-shrink:0}
+.apc-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-20px -22px 0;padding:8px 20px;min-height:64px;background:var(--brand-gradient);flex-shrink:0}
 .apc-drawer-eyebrow{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.8)}
 .apc-drawer-eyebrow svg{stroke:currentColor;fill:none}
 .apc-drawer-title{font-size:16px;color:#fff;margin-top:0;line-height:26px;font-family:var(--font-heading);font-weight:400;letter-spacing:0}

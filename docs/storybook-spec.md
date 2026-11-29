@@ -118,7 +118,7 @@ Note: primary actions are **action blue, not brand orange**. Brand orange is not
 ## Sheet (right drawer)
 
 - Panel: white, radius 14px, inset 8px from viewport edges (max-width calc(100% - 16px)), `--shadow-3`, width 360+ .
-- Header: brand gradient `linear-gradient(90deg,#5B1C01 0%,#A03206 100%)` with grain, padding 8px 20px, min-height 64px; title 16px/26px 500 **white**, subtitle white 12px at ~80%.
+- Header: brand gradient artwork (`--brand-gradient` = `src/assets/brand/klay-gradient-bg-1920x1080.jpg`, Slate Blue → Terra with grain, `center 55% / cover`, same image as the top bar; updated 2026-11-29 from the old `linear-gradient(90deg,#5B1C01 0%,#A03206 100%)`), padding 8px 20px, min-height 64px; title 16px/26px 500 **white**, subtitle white 12px at ~80%.
 - Footer: bg #FBF8F5, border-top 1px #EDEDED, padding 12px 20px, gap 12px.
 - Overlay: rgba(26,24,20,.60).
 
