@@ -31,7 +31,7 @@ import { PeriodPopover } from "../components/ReportControls";
 import { CAL, PrintHead, forPeriod } from "../components/StatementKit";
 import { periodPresets, rangeLabel, dayLabel, todayIso, trailingMonths } from "../lib/reportPeriods";
 import {
-  OUTCOMES, NOT_COUNTED, KLAY_START, CHECK_BY_KEY,
+  OUTCOMES, KLAY_START, CHECK_BY_KEY,
   summarizeImpact, isGuarded, outcomeLabel, fmtDuration, fmtHours, fmtRpShort,
 } from "../lib/klayImpact";
 import "./modules.css";
@@ -339,10 +339,9 @@ export default function KlayImpactPage() {
           </div>
 
           <p className="pl-foot" style={{ marginTop: 4 }}>
-            Click a box to see what makes it up, down to the bill, invoice or bank line, without leaving this page; click a month on a chart to see just that month.
-            Minutes each are set by Klay from the time the same task takes by hand, and apply to every period; ask your Klay contact to adjust them for your team.
-            A duplicate is valued at the full document, a suspicious-vendor catch at the bill, a tax mistake at the tax difference only.
-            Not counted: {NOT_COUNTED}.
+            Click a box or a month to see what&apos;s behind it. Minutes each are Klay&apos;s estimate of doing the task by hand.
+            Duplicates count at the full document, vendor catches at the bill, tax mistakes at the tax difference.
+            Data-quality, approval and information flags aren&apos;t counted.
           </p>
         </div>
       </div>
