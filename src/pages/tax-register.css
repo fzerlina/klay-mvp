@@ -62,7 +62,7 @@
 .tr-docno-add:hover { text-decoration: underline; text-underline-offset: 2px; }
 .tr-docno-form { display: flex; gap: 4px; align-items: center; }
 .tr-docno-input { box-sizing: border-box; width: 130px; height: 37px; padding: 7px 11px; font-size: 14px; line-height: 22px; font-weight: 400; border-radius: 6px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised); color: var(--color-text-primary); }
-.tr-docno-input:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(26, 70, 200, .08); }
+.tr-docno-input:focus { outline: none; border-color: var(--color-action); box-shadow: 0 0 0 3px rgba(24,45,82, .08); }
 .tr-docno-save { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 35px; font: inherit; font-size: 12px; line-height: 20px; font-weight: 500; padding: 7px 11px; border-radius: 10px; border: 1px solid transparent; background: var(--color-action); color: #fff; cursor: pointer; }
 .tr-docno-save:hover { background: var(--color-action-hover); }
 .tr-c-status { min-width: 150px; }

@@ -15,6 +15,10 @@
 //   outlook   Cash in 30 days: cash now + invoices due − bills due, by due date
 //   pl        a short Profit & Loss → a section's accounts → journal lines
 //   equity    opening, movements, closing (profit opens the P&L)
+//   runway    cash at each month-end, burn rate, months of cash left
+//   tax       PPN (Keluaran − Masukan) and PPh payable → each account
+//   loans     short- and long-term bank loans → each account
+//   bsAcct    one balance sheet account: opening, journal lines, closing
 
 import { AGE_BUCKETS } from "./apAging";
 import { PL_BUCKETS } from "./profitLoss";
@@ -41,8 +45,8 @@ function docLine(side, id, c) {
     : { id: d.id, invNo: no, vendorId: d.vendor, vendorName: d.vendorName, invoiceDate: d.date, dueDate: d.due, total: d.total || 0, remaining: 0, daysOverdue: 0, raw: d };
 }
 const SIDE = {
-  ar: { title: "Customers owe us", party: "Customer", doc: "Invoice", docs: "open invoices", partyOf: (l) => ({ id: l.customerId, name: l.customerName }), report: { to: "/reports/cashflow?tab=ar", label: "AR Aging" } },
-  ap: { title: "We owe vendors", party: "Vendor", doc: "Bill", docs: "open bills", partyOf: (l) => ({ id: l.vendorId, name: l.vendorName }), report: { to: "/reports/cashflow?tab=ap", label: "AP Aging" } },
+  ar: { title: "Customers owe us", party: "Customer", doc: "Invoice", docs: "open invoices", partyOf: (l) => ({ id: l.customerId, name: l.customerName }), report: { to: "/invoices", label: "Invoices" } },
+  ap: { title: "We owe vendors", party: "Vendor", doc: "Bill", docs: "open bills", partyOf: (l) => ({ id: l.vendorId, name: l.vendorName }), report: { to: "/bills", label: "Bills" } },
 };
 
 // Posted journal lines on one account in [from, to], signed by `sign`
@@ -220,7 +224,6 @@ const LEVELS = {
     const ins = due("ar"), outs = due("ap");
     return {
       crumb: "Cash in 30 days", title: "Cash in 30 days", sub: `From ${dayLabel(c.asOf)}, if invoices and bills are paid when due — overdue counted as due now`,
-      report: { to: "/reports/cashflow", label: "Cashflow Report" },
       blocks: [
         { rows: [{ key: "cash", label: "Cash now", meta: "cash and cash equivalents", values: [c.cashNow], strong: true, open: { t: "cash" } }] },
         { head: `Customers expected to pay · ${ins.length} invoices`, rows: ins.map((l) => docRow("ar", l)), total: { label: "Coming in", values: [sum(ins, (l) => l.remaining)] } },
@@ -241,6 +244,73 @@ const LEVELS = {
       report: { to: "/reports/cash-flow", label: "Cash Flow", state: { period: { from: c.from, to: c.to } } },
       blocks: [{ cols: ["Balance"], rows }],
       foot: { label: "Cash now", amount: c.cashNow },
+    };
+  },
+
+  // Runway: cash at each month-end and how it moved, then the burn rate and
+  // how long cash now lasts at that rate (the box's number).
+  runway(v, c) {
+    const r = c.runway;
+    const report = { to: "/reports/cash-flow", label: "Cash Flow", state: { period: { from: c.from, to: c.to } } };
+    if (!r) return { crumb: "Runway", title: "Runway", sub: "Needs at least a month of posted history.", report, blocks: [] };
+    const months = r.months == null ? "Not burning — cash is growing" : r.months >= 24 ? "24+ months" : `${r.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`;
+    return {
+      crumb: "Runway", title: "Runway", sub: `How long cash at ${dayLabel(c.asOf)} lasts if it keeps moving at the rate since ${dayLabel(r.since)} — every cash movement, loans included`,
+      report,
+      blocks: [
+        { facts: [
+          { k: `Cash at ${dayLabel(r.since)}`, v: `Rp ${Math.round(r.cashThen).toLocaleString("id-ID")}` },
+          { k: `Cash at ${dayLabel(c.asOf)}`, v: `Rp ${Math.round(c.cashNow).toLocaleString("id-ID")}` },
+          { k: r.burn > 0.5 ? "Burn a month" : "Growth a month", v: `Rp ${Math.round(Math.abs(r.burn)).toLocaleString("id-ID")}`, tone: r.burn > 0.5 ? "late" : null },
+          { k: "Runway", v: months, tone: r.months != null && r.months < 3 ? "late" : null },
+        ] },
+        { head: "Cash at each month-end", cols: ["Cash", "Change"], rows: r.steps.slice().reverse().map((s) => ({ key: s.key, label: s.label, values: [s.cash, s.change], open: { t: "cash" } })) },
+      ],
+      foot: { label: "Cash now", amount: c.cashNow },
+    };
+  },
+
+  // Tax to pay: each tax account at the date; PPN shown as Keluaran less
+  // Masukan, as it's paid.
+  tax(v, c) {
+    const t = c.tax;
+    const row = (code, amount, meta) => ({ key: code, label: c.accountName(code), meta: meta || code, values: [amount], open: { t: "bsAcct", code, sign: code === "1-5100" ? 1 : -1 } });
+    return {
+      crumb: "Tax to pay", title: "Tax to pay", sub: `Balances at ${dayLabel(c.to)} · masa ${t.masa}: pay by ${dayLabel(t.payBy)}, file the SPT Masa by ${dayLabel(t.fileBy)}`,
+      report: { to: "/reports/tax-register", label: "Tax Register" },
+      blocks: [
+        { head: "PPN", cols: ["Amount"], rows: [row("2-2100", t.ppnOut), row("1-5100", -t.ppnIn, "1-5100 · credited against PPN Keluaran")],
+          total: { label: t.ppnCredit > 0.5 ? "PPN credit carried forward — nothing to pay" : "PPN to pay", values: [t.ppnCredit > 0.5 ? 0 : t.ppn] } },
+        { head: "PPh", cols: ["Amount"], rows: [row("2-2200", t.pph), row("2-2300", t.pphWithheld, "2-2300 · withheld from vendors and staff")] },
+      ],
+      foot: { label: "Tax to pay", amount: t.due },
+    };
+  },
+
+  // Bank loans: short- and long-term balances; each opens its drawdowns and
+  // repayments in the period.
+  loans(v, c) {
+    const l = c.loans;
+    const row = (code, amount, meta) => ({ key: code, label: c.accountName(code), meta, values: [amount], open: { t: "bsAcct", code, sign: -1 } });
+    return {
+      crumb: "Bank loans", title: "Bank loans", sub: `Outstanding at ${dayLabel(c.to)}. No repayment schedule is kept, so the next instalment isn't shown.`,
+      report: { to: "/reports/balance-sheet", label: "Balance Sheet" },
+      blocks: [{ cols: ["Balance"], rows: [row("2-3100", l.short, "2-3100 · due within 12 months"), row("2-5100", l.long, "2-5100 · due after 12 months")] }],
+      foot: { label: "Bank loans", amount: l.total },
+    };
+  },
+
+  // One balance sheet account in the period: opening, each journal line,
+  // closing. `sign` 1 = debit-normal (assets), −1 = credit-normal.
+  bsAcct(v, c) {
+    const name = c.accountName(v.code);
+    const sign = v.sign || 1;
+    const lines = journalLines(c.entries, v.code, c, sign);
+    return {
+      crumb: name, title: name, code: v.code, sub: `${dayLabel(c.from)} – ${dayLabel(c.to)} · + increases the balance, − reduces it`,
+      report: { to: `/reports/general-ledger?${new URLSearchParams({ account: v.code, period: "custom", from: c.from, to: c.to })}`, label: "General Ledger" },
+      blocks: [{ cols: ["Amount"], rows: [{ key: "open", label: `Balance at ${dayLabel(c.dayBeforeFrom)}`, values: [r2(c.bsOpen.byCode[v.code] || 0)], strong: true }, ...lines] }],
+      foot: { label: `Balance at ${dayLabel(c.to)}`, amount: r2(c.bs.byCode[v.code] || 0) },
     };
   },
 
@@ -344,7 +414,8 @@ function parties(v, c) {
     crumb: v.bucket ? `${s.title} · ${AGE_LABEL[v.bucket]}` : s.title,
     title: s.title, sub: `${rows.length} ${s.party.toLowerCase()}s · ${lines.length} ${s.docs} at ${dayLabel(c.asOf)}`,
     chips: bucketChips(all, v.bucket), report: s.report,
-    blocks: [{ cols: ["Overdue", "Owed"], rows }],
+    // Headed, so it reads apart from the Worth a look block above it.
+    blocks: [{ head: `${v.t === "ar" ? "Who owes us" : "Who we owe"} · ${rows.length} ${s.party.toLowerCase()}${rows.length === 1 ? "" : "s"}`, cols: ["Overdue", "Owed"], rows }],
     foot: { label: v.bucket ? AGE_LABEL[v.bucket] : "Total", amount: sum(lines, (l) => l.remaining) },
   };
 }

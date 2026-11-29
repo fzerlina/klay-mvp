@@ -65,7 +65,7 @@
 .ba-field select{height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background-color:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;transition:border-color var(--transition-fast);width:100%}
 .ba-field input::placeholder{color:var(--color-text-disabled)}
 .ba-field input:focus,
-.ba-field select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.ba-field select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 /* Hint / error hint */
 .ba-help{font-size:12px;color:var(--color-text-disabled);line-height:20px}
 .ba-err{font-size:12px;color:var(--color-danger-text);line-height:20px}

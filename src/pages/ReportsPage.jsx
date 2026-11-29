@@ -4,15 +4,17 @@ import "./modules.css";
 import "./reports.css";
 
 // Reports — a hub, not a report. Each financial statement lives on its own
-// route; this page is the single nav entry that indexes them. AP Aging folds
-// in here too (it was a top-level nav item before the /reports consolidation).
-// The General Ledger leads: it is where every other report drills down to.
-// It is still read on GL access (`module`), so a role without it doesn't see
-// the card. The Inventory Sub-Ledger (/inventory) page still exists but isn't
-// listed.
+// route; this page is the single nav entry that indexes them. Order (29 Nov
+// 2026): Director's Summary, GL, TB, the four statements, Tax Register, then
+// Klay Impact. The General Ledger is gated on GL access (`module`), so a role
+// without it doesn't see the card. Cash Position & Aging (/reports/cashflow)
+// is no longer listed but its route stays — Director's Summary and Home
+// insights still drill into its AR/AP tabs. The Inventory Sub-Ledger
+// (/inventory) page still exists but isn't listed.
 const REPORTS = [
   {
     key: "directors-summary",
+    group: "overview",
     title: "Director's Summary",
     blurb: "One page for the directors — revenue, profit, cash and equity against the prior period, with the finance team's commentary.",
     to: "/reports/directors-summary",
@@ -23,18 +25,8 @@ const REPORTS = [
     ),
   },
   {
-    key: "klay-impact",
-    title: "Klay Impact",
-    blurb: "Time Klay saved your team and money it kept from leaving by mistake — duplicates, tax mistakes and suspicious vendors caught.",
-    to: "/reports/klay-impact",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" /><polyline points="8.5 12 11 14.5 15.5 9.5" />
-      </svg>
-    ),
-  },
-  {
     key: "general-ledger",
+    group: "books",
     title: "General Ledger",
     blurb: "Every journal line by account — opening balance, each posting by date and the running balance to close.",
     to: "/reports/general-ledger",
@@ -47,6 +39,7 @@ const REPORTS = [
   },
   {
     key: "trial-balance",
+    group: "books",
     title: "Trial Balance",
     blurb: "Every account's debit and credit balance for the period — the proof the ledger foots before you close.",
     to: "/trial-balance",
@@ -58,6 +51,7 @@ const REPORTS = [
   },
   {
     key: "pl",
+    group: "statements",
     title: "Profit & Loss",
     blurb: "Revenue less expenses over the period — the income statement that rolls up to net profit.",
     to: "/reports/profit-loss",
@@ -69,6 +63,7 @@ const REPORTS = [
   },
   {
     key: "bs",
+    group: "statements",
     title: "Balance Sheet",
     blurb: "What the company owns, owes and is worth on a date — assets, liabilities and equity, proved to balance.",
     to: "/reports/balance-sheet",
@@ -80,6 +75,7 @@ const REPORTS = [
   },
   {
     key: "cash-flow",
+    group: "statements",
     title: "Cash Flow",
     blurb: "Arus kas — cash from operating, investing and financing activities over the period, proved against cash on the Balance Sheet.",
     to: "/reports/cash-flow",
@@ -91,6 +87,7 @@ const REPORTS = [
   },
   {
     key: "changes-in-equity",
+    group: "statements",
     title: "Changes in Equity",
     blurb: "Perubahan modal — how share capital, paid-in capital and retained earnings moved over the period, tied to the Balance Sheet.",
     to: "/reports/changes-in-equity",
@@ -101,18 +98,8 @@ const REPORTS = [
     ),
   },
   {
-    key: "cashflow",
-    title: "Cash Position & Aging",
-    blurb: "Cash in the bank, what customers owe and what you owe vendors — by age, as of any date.",
-    to: "/reports/cashflow",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-      </svg>
-    ),
-  },
-  {
     key: "tax-register",
+    group: "tax",
     title: "Tax Register",
     blurb: "Every PPN and PPh line for a tax month — per vendor, per document, with DPP and tax — ready to export for the monthly recap.",
     to: "/reports/tax-register",
@@ -122,6 +109,28 @@ const REPORTS = [
       </svg>
     ),
   },
+  {
+    key: "klay-impact",
+    group: "klay",
+    title: "Klay Impact",
+    blurb: "Time Klay saved your team and money it kept from leaving by mistake — duplicates, tax mistakes and suspicious vendors caught.",
+    to: "/reports/klay-impact",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" /><polyline points="8.5 12 11 14.5 15.5 9.5" />
+      </svg>
+    ),
+  },
+];
+
+// Sections on the hub, in order (29 Nov 2026). A section with no cards the
+// user can open (e.g. Books for a role without GL access and no TB) is hidden.
+const GROUPS = [
+  { key: "overview", title: "Overview" },
+  { key: "books", title: "Books" },
+  { key: "statements", title: "Financial Statements", local: "Laporan Keuangan" },
+  { key: "tax", title: "Tax" },
+  { key: "klay", title: "Klay" },
 ];
 
 export default function ReportsPage() {
@@ -139,27 +148,39 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="rp-grid">
-          {REPORTS.filter((r) => can(r.module)).map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              className={`rp-card${r.soon ? " soon" : ""}`}
-              disabled={r.soon}
-              onClick={() => r.to && navigate(r.to)}
-            >
-              <span className="rp-card-ico" aria-hidden>{r.icon}</span>
-              <span className="rp-card-body">
-                <span className="rp-card-title-row">
-                  <span className="rp-card-title">{r.title}</span>
-                  {r.soon && <span className="rp-card-soon">Coming soon</span>}
-                </span>
-                <span className="rp-card-blurb">{r.blurb}</span>
-              </span>
-              {!r.soon && <span className="rp-card-arrow" aria-hidden>→</span>}
-            </button>
-          ))}
-        </div>
+        {GROUPS.map((g) => {
+          const items = REPORTS.filter((r) => r.group === g.key && can(r.module));
+          if (!items.length) return null;
+          return (
+            <section key={g.key} className="rp-section" aria-labelledby={`rp-sec-${g.key}`}>
+              <h2 id={`rp-sec-${g.key}`} className="rp-section-title">
+                {g.title}
+                {g.local && <span className="rp-section-local">{g.local}</span>}
+              </h2>
+              <div className="rp-grid">
+                {items.map((r) => (
+                  <button
+                    key={r.key}
+                    type="button"
+                    className={`rp-card${r.soon ? " soon" : ""}`}
+                    disabled={r.soon}
+                    onClick={() => r.to && navigate(r.to)}
+                  >
+                    <span className="rp-card-ico" aria-hidden>{r.icon}</span>
+                    <span className="rp-card-body">
+                      <span className="rp-card-title-row">
+                        <span className="rp-card-title">{r.title}</span>
+                        {r.soon && <span className="rp-card-soon">Coming soon</span>}
+                      </span>
+                      <span className="rp-card-blurb">{r.blurb}</span>
+                    </span>
+                    {!r.soon && <span className="rp-card-arrow" aria-hidden>→</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </div>
   );

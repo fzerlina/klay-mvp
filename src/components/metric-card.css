@@ -19,6 +19,17 @@
 .mc-sub b { font-weight: 500; color: var(--color-text-secondary); }
 .mc-sub .warn { color: var(--color-danger-text); font-weight: 500; }
 
+/* Breakdown rows under the value: label left, amount right; the operator
+   sits in a fixed gutter so the labels line up. */
+.mc-break { display: flex; flex-direction: column; gap: 1px; margin-top: -4px; }
+.mc-part { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 18px; color: var(--color-text-tertiary); }
+.mc-part-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-part-lbl i { display: inline-block; width: 12px; font-style: normal; color: var(--color-text-tertiary); }
+.mc-part-val { flex: none; font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+/* The same rows inside a hover tip */
+.mc-tip-parts { display: flex; flex-direction: column; margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--color-border-default); min-width: 180px; }
+.mc-tip-parts .mc-part { font-size: 11px; line-height: 16px; }
+
 /* ── Charts ─────────────────────────────────────────────────────────────── */
 .mc-chart { display: block; }
 .mc-fig { display: block; position: relative; }

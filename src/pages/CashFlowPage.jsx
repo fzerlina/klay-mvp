@@ -383,6 +383,7 @@ export default function CashFlowPage() {
         <div className="lg-head">
           <div className="lg-head-top">
             <div style={{ flex: 1, minWidth: 0 }}>
+              <button type="button" className="cfr-back no-print" onClick={() => navigate("/reports")}>← Reports</button>
               <h1 className="lg-title">Cash Flow</h1>
               <p className="st-sub">Arus Kas — cash received and paid, by operating, investing and financing activity, in your own groups (direct method).</p>
             </div>

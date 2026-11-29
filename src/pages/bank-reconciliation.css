@@ -41,7 +41,7 @@
 .bank-filter-pop-item.active{background:var(--color-action-wash);color:var(--color-action);font-weight:700}
 .bank-filter-pop-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bank-filter-pop-count{font-family:var(--font-sans);font-size:10px;font-weight:700;color:var(--color-text-tertiary);background:var(--color-border-default);padding:0 2px;border-radius:999px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;height:18px;min-width:18px;line-height:16px;letter-spacing:normal;text-transform:none;border:0}
-.bank-filter-pop-item.active .bank-filter-pop-count{background:rgba(26,70,200,.12);color:var(--color-action)}
+.bank-filter-pop-item.active .bank-filter-pop-count{background:rgba(24,45,82,.12);color:var(--color-action)}
 .bank-filter-pop-check{width:11px;height:11px;color:var(--color-action);flex-shrink:0}
 
 /* ── ACCOUNT QUICK-ACCESS ROW (3 cards + "more" → drawer) ─────────────── */
@@ -247,7 +247,7 @@
 .bank-modal-search{display:flex;align-items:center;gap:8px;padding:12px 24px;border-bottom:1px solid var(--color-border-default);flex-shrink:0}
 .bank-modal-search svg{width:12px;height:12px;stroke:var(--color-text-tertiary);fill:none;stroke-width:1.6;flex-shrink:0}
 .bank-modal-search input{flex:1;border:1px solid var(--color-border-default);outline:none;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:14px;color:var(--color-text-primary);padding:7px 11px;border-radius:6px;transition:border-color var(--transition-fast);height:37px;line-height:22px;font-weight:400}
-.bank-modal-search input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.bank-modal-search input:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 
 .bank-modal-body{padding:16px 24px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
 .bank-modal-listhead{font-size:10px;font-weight:700;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:normal;padding:6px 0;line-height:16px}

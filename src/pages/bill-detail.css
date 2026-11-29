@@ -630,7 +630,7 @@
 }
 .bd-field-input:focus {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(26, 70, 200, .08);
+  box-shadow: 0 0 0 3px rgba(24,45,82, .08);
 }
 /* md buttons */
 .bd-field-edit-btn {

@@ -409,6 +409,7 @@ export default function ChangesInEquityPage() {
         <div className="lg-head">
           <div className="lg-head-top">
             <div style={{ flex: 1, minWidth: 0 }}>
+              <button type="button" className="cfr-back no-print" onClick={() => navigate("/reports")}>← Reports</button>
               <h1 className="lg-title">Changes in Equity <span className="ce-title-id">Perubahan Modal</span></h1>
               <p className="st-sub">{byAccount
                 ? "Each equity account from the start of the period to the end: opening, debits, credits and closing."

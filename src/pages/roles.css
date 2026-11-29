@@ -112,7 +112,7 @@
 .rl-field input,.rl-field textarea,.rl-field select{min-height:37px;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;font-weight:400;color:var(--color-text-primary);background-color:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:7px 11px;outline:none;resize:vertical;transition:border-color var(--transition-fast)}
 .rl-field input,.rl-field select{height:37px}
 .rl-field input::placeholder,.rl-field textarea::placeholder{color:var(--color-text-disabled)}
-.rl-field input:focus,.rl-field textarea:focus,.rl-field select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.rl-field input:focus,.rl-field textarea:focus,.rl-field select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 .rl-field input:disabled,.rl-field textarea:disabled{background:var(--color-surface-sunken);color:var(--color-text-disabled)}
 /* Hint / error hint */
 .rl-field-hint{font-style:normal;font-size:12px;line-height:20px;font-weight:400;color:var(--color-text-disabled);margin-left:4px}

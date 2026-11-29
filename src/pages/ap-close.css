@@ -42,7 +42,7 @@
 .apc-period-wrap{display:inline-flex;align-items:center}
 .apc-period-select{font-family:var(--font-sans);font-size:14px;font-weight:400;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:6px;padding:7px 30px 7px 11px;cursor:pointer;outline:none;appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%238C857C' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><polyline points='3 4 5 6 7 4'/></svg>");background-repeat:no-repeat;background-position:right 10px center;height:37px;line-height:22px}
 .apc-period-select:hover{border-color:var(--color-border-strong)}
-.apc-period-select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(26,70,200,.08)}
+.apc-period-select:focus{border-color:var(--color-action);box-shadow:0 0 0 3px rgba(24,45,82,.08)}
 
 /* Closed-month recap panel */
 .apc-closed-recap{margin:16px 32px 0;display:flex;align-items:center;gap:8px;padding:12px;background:var(--color-success-surface);border:none;border-radius:10px;font-size:12px;line-height:20px;color:var(--color-success-text)}
@@ -274,7 +274,7 @@
 .apc-drawer-amount{font-family:var(--font-sans);font-size:24px;font-weight:500;color:var(--color-text-primary);margin-top:3px}
 .apc-drawer-amount-edit{display:flex;align-items:center;gap:6px;margin-top:4px}
 .apc-drawer-rp{font-family:var(--font-mono);font-size:14px;color:var(--color-text-tertiary)}
-.apc-drawer-amount-input{flex:1;min-width:0;font-family:var(--font-mono);font-size:14px;font-weight:700;color:var(--color-text-primary);border:1px solid var(--color-action);border-radius:6px;padding:7px 11px;outline:none;box-shadow:0 0 0 3px rgba(26,70,200,.08);height:37px;line-height:22px}
+.apc-drawer-amount-input{flex:1;min-width:0;font-family:var(--font-mono);font-size:14px;font-weight:700;color:var(--color-text-primary);border:1px solid var(--color-action);border-radius:6px;padding:7px 11px;outline:none;box-shadow:0 0 0 3px rgba(24,45,82,.08);height:37px;line-height:22px}
 .apc-drawer-basis{font-size:12px;color:var(--color-text-secondary);margin-top:6px}
 .apc-drawer-pph{font-size:12px;font-weight:500;color:var(--color-brand-deep);margin-top:6px}
 .apc-drawer-pph.muted{color:var(--color-text-tertiary);font-weight:500}
