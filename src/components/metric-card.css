@@ -33,6 +33,11 @@
 /* ── Charts ─────────────────────────────────────────────────────────────── */
 .mc-chart { display: block; }
 .mc-fig { display: block; position: relative; }
+/* Too little history to draw (ChartPending): chart height, dashed baseline,
+   one quiet line above it. */
+.mc-pending { display: flex; align-items: flex-end; height: 52px; border-bottom: 1px dashed var(--color-border-strong); }
+.mc-pending-txt { padding-bottom: 6px; font-size: 12px; line-height: 16px; color: var(--color-text-tertiary); }
+@media print { .mc-pending { height: 32px; } }
 .mc-plot { display: flex; position: relative; height: 52px; }
 .mc-base { position: absolute; left: 0; right: 0; height: 1px; background: var(--color-border-strong); }
 .mc-col { position: relative; flex: 1; height: 100%; }

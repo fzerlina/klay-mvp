@@ -68,6 +68,13 @@ function Tip({ at, children }) {
 // onPick (optional): clicking a month calls onPick(point) instead of the
 // card's own click — e.g. Klay Impact opens the drawer for that month.
 // `picked` is the key of the month shown in the drawer, outlined.
+// The chart slot while a trend has too little history to draw (a client that
+// just went live): same height as a chart, a dashed baseline and one line
+// saying when it starts.
+export function ChartPending({ children }) {
+  return <span className="mc-pending"><span className="mc-pending-txt">{children}</span></span>;
+}
+
 export function TrendBars({ points, format, ariaLabel, onPick, picked }) {
   const [hover, setHover] = useState(null);
   if (points.length < 2) return null;
