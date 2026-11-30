@@ -79,7 +79,10 @@ export function baselineWindow(from) {
   return { from: `${first}-01`, to: dayBefore(from), months: [first, addMonths(ym(from), -2), addMonths(ym(from), -1)] };
 }
 
-export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30, plCodes, cashCodes, t }) {
+// `booksStart` (optional): the go-live date. Documents dated before it are
+// only the open ones migrated at the cut-off, not the client's history, so the
+// party rules wait until the books themselves cover the 3-month window.
+export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30, plCodes, cashCodes, t, booksStart = null }) {
   const { pct, floor, large, minCash } = t;
   const docs = documents({ invoices, bills });
   const base = baselineWindow(from);
@@ -92,7 +95,7 @@ export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30
     const mine = docs.filter((d) => d.side === side);
     // "New" and "usual" mean nothing without history: the party rules run
     // only when there are documents from before the 3-month window.
-    const history = mine.some((d) => d.date < base.from);
+    const history = booksStart ? booksStart <= base.from : mine.some((d) => d.date < base.from);
     const parties = new Map();
     for (const d of mine) {
       if (!parties.has(d.party)) parties.set(d.party, { id: d.party, name: d.partyName, first: d.date, cur: 0, base: 0, baseMonths: new Set(), curDocs: 0 });

@@ -53,8 +53,9 @@
 .ds-sec-lbl { font-size: 16px; line-height: 26px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-text-primary); margin: 6px 0 10px; }
 .ds-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 22px; }
 .ds-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ds-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* Klay Impact's two headline boxes */
 @media (max-width: 1100px) { .ds-tiles, .ds-tiles.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .ds-tiles, .ds-tiles.three { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .ds-tiles, .ds-tiles.three, .ds-tiles.two { grid-template-columns: minmax(0, 1fr); } }
 /* The boxes are MetricCards (components/metric-card.css). */
 .ds-delta { font-weight: 500; white-space: nowrap; }
 .ds-delta.up { color: var(--color-success-text); }
@@ -69,6 +70,7 @@
   .ds-wrap { padding: 0; }
   .ds-tiles { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
   .ds-tiles.three { grid-template-columns: repeat(3, 1fr); }
+  .ds-tiles.two { grid-template-columns: repeat(2, 1fr); }
 }
 
 /* By account (the SME's Jurnal layout): code + name, then Permulaan ·
@@ -140,3 +142,15 @@
 .ds-review .ds-anom { padding: 2px 14px 2px 8px; }
 .ds-review .ds-anom-acts { min-width: 0; }
 .ds-review .ds-anom-rules { text-align: left; flex: none; }
+
+/* Director's Summary — prototype view switch and the go-live states (30 Nov 2026). */
+.ds-seg { display: inline-flex; align-items: center; align-self: flex-start; height: 32px; padding: 2px; border: 1px dashed var(--color-border-strong); border-radius: 10px; background: var(--color-surface-raised); }
+.ds-seg-lbl { padding: 0 8px 0 6px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.ds-seg button { height: 26px; padding: 0 10px; border: none; border-radius: 6px; background: none; font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); cursor: pointer; }
+.ds-seg button.on { background: var(--color-action-wash); color: var(--color-action); }
+.ds-golive { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--color-border-default); border-left: 3px solid var(--color-action); border-radius: 8px; background: var(--color-surface-raised); font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
+.ds-golive b { font-weight: 500; color: var(--color-text-primary); }
+.ds-sec-note { font-size: 13px; font-weight: 400; color: var(--color-text-tertiary); }
+.ds-before-live { margin: 8px 0 24px; padding: 28px; border: 1px dashed var(--color-border-strong); border-radius: 10px; text-align: center; color: var(--color-text-secondary); font-size: 13px; line-height: 20px; }
+.ds-before-live-t { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 4px; }
+.ds-before-live p { margin: 0 auto 14px; max-width: 520px; }

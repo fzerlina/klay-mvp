@@ -27,6 +27,14 @@
 // outside operations, cash below the minimum (lib/anomalies.js). Finance can
 // mark one as known with a note; that goes to the shared Review log, and the
 // item comes back if its amount changes.
+//
+// Two views (30 Nov 2026, user): Established books (the demo company with
+// its months of history) and Just went live (lib/goLive): the same page on
+// the opening Trial Balance and the open invoices and bills migrated at the
+// cut-off, plus the first weeks posted on Klay. Balances are complete from
+// day one; trends, comparisons, runway and the customer/vendor rules wait for
+// history and say when they start. In the product the page knows the go-live
+// date — the switch is a prototype control.
 
 const PL_CODES = new Set(COA.filter((a) => a.code && a.fs === "PL").map((a) => a.code));
 
@@ -34,7 +42,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { COA, COA_BY_CODE } from "../data/seed/coa";
 import SummaryDrill from "../components/SummaryDrill";
-import MetricCard, { TrendBars, TrendLine, SegmentBar, Bridge } from "../components/MetricCard";
+import MetricCard, { TrendBars, TrendLine, SegmentBar, Bridge, ChartPending } from "../components/MetricCard";
+import { simulateGoLive, DEMO_GO_LIVE } from "../lib/goLive";
 import { resolveDrill, AGE_LABEL } from "../lib/directorsDrill";
 import { detectAnomalies, BOX_LABEL } from "../lib/anomalies";
 import { useVarianceReviews, reviewKey } from "../state/VarianceReviewsContext";
@@ -63,6 +72,10 @@ import "./statements.css";
 
 const COMPARE_LABELS = { prev: "Previous period", prev_year: "Same period last year" };
 const DEFAULTS = { period: { key: "last_month" }, compare: "prev" };
+// The period each view opens on: the last closed month, or the go-live month.
+const STAGE_PERIOD = { established: { key: "last_month" }, golive: { key: "this_month" } };
+const STAGES = [{ k: "established", lbl: "Established books" }, { k: "golive", lbl: "Just went live" }];
+const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 // Same colours as the Cashflow Report's aging bars.
 const AGE_COLOR = { current: "#2E7D44", b1_30: "#C99A2E", b31_60: "#B8770F", b61_90: "#A8620C", b91_120: "#A32D2D", b_gt120: "#8C2420" };
 
@@ -196,13 +209,13 @@ function loanParts(l) {
 
 export default function DirectorsSummaryPage() {
   const navigate = useNavigate();
-  const { entries } = useJournalEntries();
+  const { entries: ledger } = useJournalEntries();
   const { fiscalYearStart, cfGroups, cfAssign, varianceThreshold, anomalyThresholds } = useAccountingSettings();
   const { reviews, markReviewed, reopen } = useVarianceReviews();
   const { user, hasCapability } = useCurrentUser();
   const { closedThrough } = useClosePeriod();
-  const { bills } = useBills();
-  const { invoices } = useInvoices();
+  const { bills: allBills } = useBills();
+  const { invoices: allInvoices } = useInvoices();
   const { payments } = usePayments();
   const storeKey = (what) => `klay.directorsSummary.${what}.${user?.id || "anon"}`;
 
@@ -215,6 +228,12 @@ export default function DirectorsSummaryPage() {
     setPeriodChoice({ key: "custom", from: p.from, to: p.to });
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Prototype switch: Established books / Just went live. ?view=golive opens
+  // the go-live view (for sharing a link).
+  const [stage, setStage] = useState(() => (new URLSearchParams(location.search).get("view") === "golive" ? "golive" : loadLocal(storeKey("stage"), "established")));
+  const pickStage = (k) => { if (k === stage) return; setStage(k); saveLocal(storeKey("stage"), k); setPeriodChoice(STAGE_PERIOD[k]); };
+  const goLive = stage === "golive" ? DEMO_GO_LIVE : null;
+  const cutoff = goLive?.cutoff;
   const [compare, setCompare] = useState(DEFAULTS.compare);
   const [openPop, setOpenPop] = useState(null);
   const togglePop = (k) => setOpenPop((p) => (p === k ? null : k));
@@ -242,6 +261,19 @@ export default function DirectorsSummaryPage() {
     return Object.keys(out).length ? out : null;
   }, [payments]);
 
+  // The books the page reads: as they are, or as they stand after the go-live.
+  const { entries, invoices, bills } = useMemo(() => (goLive
+    ? simulateGoLive({ entries: ledger, invoices: allInvoices, bills: allBills, paymentHistory, fiscalYearStart, cutoff: goLive.cutoff })
+    : { entries: ledger, invoices: allInvoices, bills: allBills }), [goLive, ledger, allInvoices, allBills, paymentHistory, fiscalYearStart]);
+  // Before go-live Klay holds only the opening balances at the cut-off: a
+  // period amount can't be compared with a period before it, and a balance
+  // compared at a date before it is compared at the cut-off ("at go-live").
+  const beforeLive = !!goLive && to <= cutoff;
+  const straddles = !!goLive && from <= cutoff && to > cutoff;
+  const flowCompareOk = !goLive || prior.from > cutoff;
+  const priorBal = goLive && prior.to < cutoff ? { from: prior.from, to: cutoff } : prior;
+  const priorAtGoLive = !!goLive && priorBal.to === cutoff;
+
   // ── Numbers, all from the reports' own libs ──────────────────────────────
   const data = useMemo(() => {
     const opts = { fiscalYearStart };
@@ -250,12 +282,12 @@ export default function DirectorsSummaryPage() {
       pl: computeProfitLoss(entries, { from, to }),
       plPrev: computeProfitLoss(entries, prior),
       bs: computeBalanceSheet(entries, to, opts),
-      bsPrev: computeBalanceSheet(entries, prior.to, opts),
+      bsPrev: computeBalanceSheet(entries, priorBal.to, opts),
       cf: computeCashFlow(entries, { from, to }, cfOpts),
-      cfPrev: computeCashFlow(entries, prior, cfOpts),
+      cfPrev: computeCashFlow(entries, priorBal, cfOpts),
       eq: computeChangesInEquity(entries, { from, to }, opts),
     };
-  }, [entries, from, to, prior.from, prior.to, fiscalYearStart, cfGroups, cfAssign]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [entries, from, to, prior.from, prior.to, priorBal.to, fiscalYearStart, cfGroups, cfAssign]); // eslint-disable-line react-hooks/exhaustive-deps
   const { pl, plPrev, bs, bsPrev, cf, cfPrev, eq } = data;
   const aging = useMemo(() => agingAsOf(asOf, { bills, invoices, paymentHistory }), [asOf, bills, invoices, paymentHistory]);
   const { ar, ap } = aging;
@@ -300,7 +332,11 @@ export default function DirectorsSummaryPage() {
   const tax = useMemo(() => ({ ...taxOwed(bs.byCode), ...taxDeadlines(asOf) }), [bs, asOf]);
   const loans = useMemo(() => loansOwed(bs.byCode), [bs]);
   const loansPrev = loansOwed(bsPrev.byCode);
-  const series = (field) => trend.map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field], parts: m.parts?.[field] }));
+  // Revenue and profit are flows: the cut-off month holds only the opening
+  // balances (the year so far in one journal), so their bars start the month
+  // after. Balances start at the cut-off — the opening point.
+  const FLOWS = new Set(["revenue", "profit"]);
+  const series = (field) => trend.filter((m) => !(goLive && FLOWS.has(field) && m.end <= cutoff)).map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field], parts: m.parts?.[field] }));
   // Month-on-month change in cash, for the Runway box.
   const changeSeries = trend.slice(1).map((m, i) => ({
     key: m.key, short: m.short, label: m.label, current: m.current, value: m.cash - trend[i].cash,
@@ -316,7 +352,8 @@ export default function DirectorsSummaryPage() {
   const anomalies = useMemo(() => detectAnomalies({
     from, to, invoices, bills, entries, cf, cash30, plCodes: PL_CODES, cashCodes: new Set(cf.cashCodes),
     t: { pct: varianceThreshold.pct, floor: varianceThreshold.amount, large: anomalyThresholds.large, minCash: anomalyThresholds.minCash },
-  }), [from, to, invoices, bills, entries, cf, cash30, varianceThreshold, anomalyThresholds]);
+    booksStart: goLive?.live || null,
+  }), [from, to, invoices, bills, entries, cf, cash30, varianceThreshold, anomalyThresholds, goLive]);
   // Marked as known for this period, at this amount — a different amount
   // brings it back, like a variance review.
   const knownKey = (a) => reviewKey(`ds:${a.id}`, from, to);
@@ -442,7 +479,16 @@ export default function DirectorsSummaryPage() {
       )}
     </article>
   );
-  const Vs = ({ cur, prev, goodUp = true }) => <><Delta cur={cur} prev={prev} goodUp={goodUp} /> <span>vs {rpShort(prev)}</span></>;
+  // flow = a period amount (revenue, profit); otherwise a balance at a date.
+  const Vs = ({ cur, prev, goodUp = true, flow = false }) => {
+    if (flow && !flowCompareOk) return <span>First period on Klay — nothing to compare yet</span>;
+    return <><Delta cur={cur} prev={prev} goodUp={goodUp} /> <span>vs {rpShort(prev)}{!flow && priorAtGoLive ? ` at go-live (${dayLabel(cutoff)})` : ""}</span></>;
+  };
+  // A trend with under two months to draw: the slot says when it starts.
+  const nextMonth = goLive ? monthLabel(`${addDays(`${goLive.live.slice(0, 7)}-28`, 7).slice(0, 7)}-01`) : "";
+  const orPending = (points, el, flow = false) => (goLive && points.length < 2
+    ? <ChartPending>{flow ? `Monthly bars start once ${nextMonth} is posted` : `Trend starts at go-live, ${dayLabel(cutoff)}`}</ChartPending>
+    : el);
   const compareItems = [
     { k: "prev", lbl: "Previous period", hint: rangeLabel(previousPeriod(from, to).from, previousPeriod(from, to).to) },
     { k: "prev_year", lbl: "Same period last year", hint: rangeLabel(sameDayLastYear(from), sameDayLastYear(to)) },
@@ -468,6 +514,10 @@ export default function DirectorsSummaryPage() {
               <button type="button" className="cfr-back no-print" onClick={() => navigate("/reports")}>← Reports</button>
               <h1 className="lg-title">Director&apos;s Summary</h1>
             </div>
+            <div className="ds-seg no-print" role="group" aria-label="Prototype view" title="Prototype only: in Klay the page knows the go-live date">
+              <span className="ds-seg-lbl">Prototype view</span>
+              {STAGES.map((x) => <button key={x.k} type="button" className={stage === x.k ? "on" : ""} aria-pressed={stage === x.k} onClick={() => pickStage(x.k)}>{x.lbl}</button>)}
+            </div>
           </div>
           <div className="tb-status no-print">
             <span>{isFinal ? `Books are closed through ${monthLabel(`${closedThrough}-01`)}.` : "This period is open — close it before sending this to the directors."}</span>
@@ -491,10 +541,23 @@ export default function DirectorsSummaryPage() {
         </div>
 
         <div className="ds-wrap">
+          {goLive && (
+            <div className="ds-golive">
+              <b>Live on Klay since {dayLabel(goLive.live)}.</b> The opening balances at {dayLabel(cutoff)} come from the migration Trial Balance, with the invoices and bills still open then.
+              {" "}Balances are complete from day one. Monthly trends, comparisons, runway and the customer and vendor checks fill in as months are posted.
+            </div>
+          )}
+          {beforeLive ? (
+            <div className="ds-before-live">
+              <div className="ds-before-live-t">This period is before go-live</div>
+              <p>Klay holds this company&apos;s books from {dayLabel(goLive.live)}. Before that there are only the opening balances at {dayLabel(cutoff)}, not the transactions behind them.</p>
+              <button type="button" className="lg-btn-brand" onClick={() => setPeriodChoice(STAGE_PERIOD.golive)}>Show this month</button>
+            </div>
+          ) : (<>
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
             <Tile hero label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
-              chart={<TrendLine points={series("cash")} format={rpShort} />}>
+              chart={orPending(series("cash"), <TrendLine points={series("cash")} format={rpShort} />)}>
               <Vs cur={cashNow} prev={cfPrev.cashEnd} />
             </Tile>
             <Tile label="Customers owe us" value={rpShort(ar.total)} view={{ t: "ar" }}
@@ -516,18 +579,18 @@ export default function DirectorsSummaryPage() {
             </Tile>
           </div>
 
-          <div className="ds-sec-lbl">Performance · {curLbl}</div>
+          <div className="ds-sec-lbl">Performance · {curLbl}{straddles && <span className="ds-sec-note"> · up to {dayLabel(cutoff)} from the opening Trial Balance</span>}</div>
           <div className="ds-tiles three">
             <Tile label="Net revenue" sub={pl.margins.grossMargin != null ? `${pct(pl.margins.grossMargin)} gross margin` : null} value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }} breakdown={revenueParts(pl.totals)}
-              chart={<TrendBars points={series("revenue")} format={rpShort} />}>
-              <Vs cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
+              chart={orPending(series("revenue"), <TrendBars points={series("revenue")} format={rpShort} />, true)}>
+              <Vs flow cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
             </Tile>
             <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }} breakdown={profitParts(pl.totals)}
-              chart={<TrendBars points={series("profit")} format={rpShort} />}>
-              <Vs cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
+              chart={orPending(series("profit"), <TrendBars points={series("profit")} format={rpShort} />, true)}>
+              <Vs flow cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
             </Tile>
             <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }} breakdown={equityParts(bs)}
-              chart={<TrendLine points={series("equity")} format={rpShort} />}>
+              chart={orPending(series("equity"), <TrendLine points={series("equity")} format={rpShort} />)}>
               <Vs cur={bs.totals.totalEquity} prev={bsPrev.totals.totalEquity} />
             </Tile>
           </div>
@@ -538,23 +601,24 @@ export default function DirectorsSummaryPage() {
               value={cashNow <= 0 ? "Out of cash" : !runway ? "—" : runway.months == null ? "Not burning" : runway.months >= 24 ? "24+ months" : `${runway.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`}
               loss={cashNow <= 0 || (runway?.months != null && runway.months < 3)}
               breakdown={runwayParts(cashNow, runway)}
-              chart={<TrendBars points={changeSeries} format={rpShort} />}>
-              {!runway ? <span>Needs a month of history</span>
+              chart={orPending(changeSeries, <TrendBars points={changeSeries} format={rpShort} />, true)}>
+              {!runway ? <span>{goLive ? `Needs a month of history — from ${dayLabel(addDays(cutoff, 28))}` : "Needs a month of history"}</span>
                 : <span>{runway.burn > 0.5 ? "Burn" : "Growth"} is the monthly average since {dayLabel(runway.since)}</span>}
             </Tile>
             <Tile label="Tax to pay" value={rpShort(tax.due)} view={{ t: "tax" }} breakdown={taxParts(tax)}
-              chart={<TrendBars points={series("tax")} format={rpShort} />}>
+              chart={orPending(series("tax"), <TrendBars points={series("tax")} format={rpShort} />)}>
               <span>Masa {tax.masa}: pay by <b>{dayLabel(tax.payBy)}</b>, file by {dayLabel(tax.fileBy)}</span>
               {tax.ppnCredit > 0.5 && <span className="ds-tile-line">+ {rpShort(tax.ppnCredit)} PPN credit carried forward</span>}
             </Tile>
             <Tile label="Bank loans" value={rpShort(loans.total)} view={{ t: "loans" }} breakdown={loanParts(loans)}
-              chart={<TrendLine points={series("loans")} format={rpShort} />}>
+              chart={orPending(series("loans"), <TrendLine points={series("loans")} format={rpShort} />)}>
               <Vs cur={loans.total} prev={loansPrev.total} goodUp={false} />
             </Tile>
           </div>
 
+          </>)}
           <SignOff lang="id" preparedBy={user?.name} roles={["Disiapkan oleh (Finance)", "Disetujui oleh (Direktur Keuangan)", "Diketahui oleh (Direktur Utama)"]} />
-          <p className="pl-foot no-print" style={{ marginTop: 10 }}>Every figure is the number its report shows for these dates. Click a box, an age bucket or a name to see what makes it up — down to the invoice or bill — without leaving this page. Cash is cash and cash equivalents in the books; receivables and payables are open invoices and posted bills.</p>
+          <p className="pl-foot no-print" style={{ marginTop: 10 }}>Every figure is the number its report shows for these dates. Click a box, an age bucket or a name to see what makes it up — down to the invoice or bill — without leaving this page. Cash is cash and cash equivalents in the books; receivables and payables are open invoices and posted bills.{goLive && ` Before ${dayLabel(goLive.live)} the books hold only the opening balances migrated at ${dayLabel(cutoff)}.`}</p>
         </div>
       </div>
       {reviewing && (
