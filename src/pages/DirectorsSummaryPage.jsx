@@ -35,6 +35,18 @@
 // day one; trends, comparisons, runway and the customer/vendor rules wait for
 // history and say when they start. In the product the page knows the go-live
 // date — the switch is a prototype control.
+//
+// SME review (Fidya, 1 Dec 2026; built 4 Dec):
+//   · Stock box (trading / manufacturing clients): stock value, days of sales
+//     it covers, and its age since each item last went out. Not shown when
+//     the company has no stocked items (lib/stockSummary).
+//   · Worth a look checks each expense account against its usual, so costs
+//     that don't come through a vendor bill (salaries, THR, BPJS, utilities,
+//     reimbursements, manual journals) are caught too (lib/anomalies).
+//   · Customers owe us adds "over 90 days late" and the largest customer's
+//     share of receivables.
+//   · Total equity box removed: it only moves by the month's profit, already
+//     on Net profit. A warning shows instead when equity is negative.
 
 const PL_CODES = new Set(COA.filter((a) => a.code && a.fs === "PL").map((a) => a.code));
 
@@ -54,6 +66,9 @@ import { useClosePeriod } from "../state/ClosePeriodContext";
 import { useBills } from "../state/BillsContext";
 import { useInvoices } from "../state/InvoicesContext";
 import { usePayments } from "../state/PaymentsContext";
+import { useItems } from "../state/ItemsContext";
+import { useInventorySubledger } from "../state/InventorySubledgerContext";
+import { stockSummary, daysText, STOCK_AGE, SLOW_DAYS } from "../lib/stockSummary";
 import { computeProfitLoss, change, unpostedInPeriod } from "../lib/profitLoss";
 import { computeBalanceSheet } from "../lib/balanceSheet";
 import { computeCashFlow } from "../lib/cashFlow";
@@ -104,6 +119,10 @@ function agingAsOf(asOf, { bills, invoices, paymentHistory }) {
   const arLines = buildArAgingLines(asOf, invoices).filter((l) => l.remaining > 0);
   const arSnap = buildArSnapshot(arLines, asOf);
   const top = (rows) => rows.filter((r) => r.overdue > 0).sort((a, b) => b.overdue - a.overdue).slice(0, 3);
+  // The customer owed the most, overdue or not — how much of the receivables
+  // hang on one name (SME, 1 Dec 2026).
+  const customers = buildCustomerPivot(arLines).map((r) => ({ id: r.customerId, name: r.customerName, total: r.total })).sort((a, b) => b.total - a.total);
+  const biggest = customers[0] && arSnap.arOutstanding > 0.5 ? { ...customers[0], share: customers[0].total / arSnap.arOutstanding } : null;
   return {
     ap: {
       lines: apLines,
@@ -115,7 +134,8 @@ function agingAsOf(asOf, { bills, invoices, paymentHistory }) {
       lines: arLines,
       total: arSnap.arOutstanding, buckets: arSnap.bucketTotals,
       overdue: arSnap.overdue, due30: dueWithin30(arLines),
-      top: top(buildCustomerPivot(arLines).map((r) => ({ id: r.customerId, name: r.customerName, overdue: r.total - r.buckets.current }))),
+      over90: (arSnap.bucketTotals.b91_120 || 0) + (arSnap.bucketTotals.b_gt120 || 0), biggest,
+      top:top(buildCustomerPivot(arLines).map((r) => ({ id: r.customerId, name: r.customerName, overdue: r.total - r.buckets.current }))),
     },
   };
 }
@@ -165,18 +185,8 @@ function profitParts(t) {
     Math.abs(t.tax) >= 0.5 && { op: "−", label: "Income tax", value: rpShort(t.tax) },
   ].filter(Boolean);
 }
-// Capital (share capital + paid-in), profit this year (computed), and the
-// rest as retained earnings — so the three always sum to total equity.
-function equityParts(b) {
-  const capital = (b.byCode["3-1100"] || 0) + (b.byCode["3-1200"] || 0);
-  const cyp = b.currentYearProfit || 0;
-  const retained = b.totals.totalEquity - capital - cyp;
-  return [
-    { label: "Capital", value: rpShort(capital) },
-    { ...signed(retained), label: "Retained earnings" },
-    { ...signed(cyp), label: "Profit this year" },
-  ];
-}
+// (Total equity's breakdown — capital, retained earnings, profit this year —
+// went with its box, 4 Dec 2026.)
 
 // Runway & obligations breakdowns — same idea as Performance.
 // Runway = cash now ÷ average monthly burn (only when burning).
@@ -309,8 +319,8 @@ export default function DirectorsSummaryPage() {
         const b = computeBalanceSheet(entries, end, { fiscalYearStart });
         return {
           key: mo.key, short: mo.short, label: mo.label, current: mo.to >= from && mo.from <= to,
-          revenue: p.totals.netRevenue, profit: p.totals.netProfit, equity: b.totals.totalEquity,
-          parts: { revenue: revenueParts(p.totals), profit: profitParts(p.totals), equity: equityParts(b), tax: taxParts(taxOwed(b.byCode)), loans: loanParts(loansOwed(b.byCode)) },
+          revenue: p.totals.netRevenue, profit: p.totals.netProfit,
+          parts: { revenue: revenueParts(p.totals), profit: profitParts(p.totals), tax: taxParts(taxOwed(b.byCode)), loans: loanParts(loansOwed(b.byCode)) },
           cash: cf.cashCodes.reduce((s, c) => s + (b.byCode[c] || 0), 0),
           tax: taxOwed(b.byCode).due, loans: loansOwed(b.byCode).total, end,
         };
@@ -329,6 +339,17 @@ export default function DirectorsSummaryPage() {
     const steps = trend.slice(1).map((m, i) => ({ key: m.key, label: m.label, cash: m.cash, change: m.cash - trend[i].cash, current: m.current }));
     return { burn, months: burn > 0.5 ? cashNow / burn : null, since: back.end, cashThen: back.cash, span, steps };
   }, [trend, asOf, cashNow]);
+  // ── Stock (SME, 1 Dec 2026) ───────────────────────────────────────────────
+  // From the Inventory Sub-Ledger's read, item by item. null = no stocked
+  // items (a services company): no box. After a go-live, age counts from the
+  // cut-off at the latest — what moved before it isn't in Klay.
+  const { items: allItems } = useItems();
+  const { read: readStockOf } = useInventorySubledger();
+  const { inventoryCostingMethod } = useAccountingSettings();
+  const stock = useMemo(
+    () => stockSummary(allItems.map((item) => ({ item, read: readStockOf(item, inventoryCostingMethod) })), asOf, { since: cutoff || null }),
+    [allItems, readStockOf, inventoryCostingMethod, asOf, cutoff],
+  );
   const tax = useMemo(() => ({ ...taxOwed(bs.byCode), ...taxDeadlines(asOf) }), [bs, asOf]);
   const loans = useMemo(() => loansOwed(bs.byCode), [bs]);
   const loansPrev = loansOwed(bsPrev.byCode);
@@ -367,7 +388,7 @@ export default function DirectorsSummaryPage() {
   // a count on the box (29 Nov; was its biggest one), all of them at the top of its panel. What
   // Finance marked as known isn't shown.
   const anomsFor = (box) => openAnoms.filter((a) => a.box === box);
-  const BOX_OF = { cash: "cash", ar: "ar", ap: "ap", outlook: "outlook", equity: "equity" };
+  const BOX_OF = { cash: "cash", ar: "ar", ap: "ap", outlook: "outlook", stock: "stock" };
   const boxOfView = (v) => (v.t === "pl" ? (v.src === "revenue" ? "revenue" : "profit") : BOX_OF[v.t] && !v.bucket ? BOX_OF[v.t] : null);
   // Finance reviews the full list before sending: anyone who can post journals.
   const canReview = hasCapability("gl.post"); // eslint-disable-line no-unused-vars -- review panel has no entry point since 29 Nov 2026
@@ -395,7 +416,7 @@ export default function DirectorsSummaryPage() {
   useEffect(() => { setDrill(null); }, [from, to, compare]);
   const bsOpen = useMemo(() => computeBalanceSheet(entries, dayBefore(from), { fiscalYearStart }), [entries, from, fiscalYearStart]);
   const drillCtx = {
-    entries, from, to, asOf, dayBeforeFrom: dayBefore(from), aging, pl, bs, bsOpen, cf, eq, cashNow, cash30, invoices, bills, runway, tax, loans,
+    entries, from, to, asOf, dayBeforeFrom: dayBefore(from), aging, pl, bs, bsOpen, cf, eq, cashNow, cash30, invoices, bills, runway, tax, loans, stock, stockSince: cutoff || null,
     accountName: (code) => COA_BY_CODE[code]?.name || code,
   };
   const openDrill = (view) => { setReviewing(false); setDrill([view]); };
@@ -544,7 +565,7 @@ export default function DirectorsSummaryPage() {
           {goLive && (
             <div className="ds-golive">
               <b>Live on Klay since {dayLabel(goLive.live)}.</b> The opening balances at {dayLabel(cutoff)} come from the migration Trial Balance, with the invoices and bills still open then.
-              {" "}Balances are complete from day one. Monthly trends, comparisons, runway and the customer and vendor checks fill in as months are posted.
+              {" "}Balances are complete from day one. Monthly trends, comparisons, runway, days of stock and the customer, vendor and expense checks fill in as months are posted.
             </div>
           )}
           {beforeLive ? (
@@ -554,6 +575,15 @@ export default function DirectorsSummaryPage() {
               <button type="button" className="lg-btn-brand" onClick={() => setPeriodChoice(STAGE_PERIOD.golive)}>Show this month</button>
             </div>
           ) : (<>
+          {bs.totals.totalEquity < 0 && (
+            // Negative equity (SME, 1 Dec 2026): the one equity fact a director
+            // must not miss. Opens how equity moved.
+            <button type="button" className="ds-alert" onClick={() => openDrill({ t: "equity" })} aria-haspopup="dialog">
+              <b>Equity is negative: −{rpShort(Math.abs(bs.totals.totalEquity))} at {dayLabel(asOf)}.</b>
+              {" "}The company owes more than it owns{bsPrev.totals.totalEquity >= 0 ? ` (it was ${rpShort(bsPrev.totals.totalEquity)} at ${dayLabel(priorBal.to)})` : ""}.
+              <span className="ds-alert-link">See how equity moved →</span>
+            </button>
+          )}
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
             <Tile hero label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
@@ -565,6 +595,12 @@ export default function DirectorsSummaryPage() {
               {ar.overdue > 0.5 ? <span className="warn">{rpShort(ar.overdue)} overdue</span> : <span>nothing overdue</span>}
               <span>· <b>{rpShort(ar.due30)}</b> due in 30 days</span>
               <LargestOverdue d={ar} />
+              <span className="ds-tile-line">{ar.over90 > 0.5 ? <span className="warn">Over 90 days late: {rpShort(ar.over90)}</span> : "Nothing over 90 days late"}</span>
+              {ar.biggest && (
+                <span className="ds-tile-line" title={`${ar.biggest.name}: ${rp(ar.biggest.total)} of ${rp(ar.total)}`}>
+                  Largest customer: <b className="ds-tile-name">{ar.biggest.name}</b> {pct(ar.biggest.share)} of receivables
+                </span>
+              )}
             </Tile>
             <Tile label="We owe vendors" value={rpShort(ap.total)} view={{ t: "ap" }}
               chart={<SegmentBar parts={ageParts(ap)} format={rpShort} />}>
@@ -580,7 +616,7 @@ export default function DirectorsSummaryPage() {
           </div>
 
           <div className="ds-sec-lbl">Performance · {curLbl}{straddles && <span className="ds-sec-note"> · up to {dayLabel(cutoff)} from the opening Trial Balance</span>}</div>
-          <div className="ds-tiles three">
+          <div className={`ds-tiles ${stock ? "three" : "two"}`}>
             <Tile label="Net revenue" sub={pl.margins.grossMargin != null ? `${pct(pl.margins.grossMargin)} gross margin` : null} value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }} breakdown={revenueParts(pl.totals)}
               chart={orPending(series("revenue"), <TrendBars points={series("revenue")} format={rpShort} />, true)}>
               <Vs flow cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
@@ -589,10 +625,21 @@ export default function DirectorsSummaryPage() {
               chart={orPending(series("profit"), <TrendBars points={series("profit")} format={rpShort} />, true)}>
               <Vs flow cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
             </Tile>
-            <Tile label="Total equity" sub={`at ${dayLabel(to)}`} value={rpShort(bs.totals.totalEquity)} loss={bs.totals.totalEquity < 0} view={{ t: "equity" }} breakdown={equityParts(bs)}
-              chart={orPending(series("equity"), <TrendLine points={series("equity")} format={rpShort} />)}>
-              <Vs cur={bs.totals.totalEquity} prev={bsPrev.totals.totalEquity} />
-            </Tile>
+            {/* Total equity was here until 4 Dec 2026 (SME): month to month it
+                only moves by the profit, already on Net profit. Negative
+                equity shows as a warning above the boxes instead. In its
+                place: Stock, for companies that hold it. */}
+            {stock && (
+              <Tile label="Stock" sub={`at ${dayLabel(asOf)}`} value={rpShort(stock.value)} view={{ t: "stock" }}
+                chart={<SegmentBar parts={STOCK_AGE.map((b) => ({ key: b.key, label: `${b.label} since last out`, value: stock.buckets[b.key] || 0, color: b.color }))} format={rpShort} />}>
+                {stock.days == null
+                  ? <span>Days of sales: needs 30 days of history{goLive ? ` — from ${dayLabel(addDays(cutoff, 30))}` : ""}</span>
+                  : <span>Covers <b>{daysText(stock.days)}</b> of sales at the last {stock.winDays} days&apos; rate</span>}
+                <span className="ds-tile-line">{stock.slow.count > 0
+                  ? <span className="warn">{rpShort(stock.slow.value)} not moved in {SLOW_DAYS}+ days · {plural(stock.slow.count, "item")}</span>
+                  : `Nothing unmoved for ${SLOW_DAYS}+ days`}</span>
+              </Tile>
+            )}
           </div>
 
           <div className="ds-sec-lbl">Runway &amp; obligations · at {dayLabel(asOf)}</div>
@@ -644,8 +691,8 @@ export default function DirectorsSummaryPage() {
           </div>
           <div className="txp-foot">
             <div className="ds-anom-rules">
-              Customers and vendors against their usual (average of {anomalies.baseline.months.map((m) => monthLabel(`${m}-01`).split(" ")[0]).join(", ")}) · moves of {Math.round(varianceThreshold.pct * 100)}% and {rpShort(varianceThreshold.amount)} · large is {rpShort(anomalyThresholds.large)}+ · <Link to="/accounting-preferences#directors-summary">Change</Link>
-              {anomalies.skipped.length > 0 && <> · New and changed {anomalies.skipped.join(" and ")} need 3 months of history before the period — not checked yet.</>}
+              Customers, vendors and expense accounts against their usual (average of {anomalies.baseline.months.map((m) => monthLabel(`${m}-01`).split(" ")[0]).join(", ")}) · moves of {Math.round(varianceThreshold.pct * 100)}% and {rpShort(varianceThreshold.amount)} · large is {rpShort(anomalyThresholds.large)}+ · <Link to="/accounting-preferences#directors-summary">Change</Link>
+              {anomalies.skipped.length > 0 && <> · Changes in {anomalies.skipped.join(", ")} need 3 months of history before the period — not checked yet.</>}
             </div>
           </div>
         </aside>

@@ -19,17 +19,22 @@
 //   tax       PPN (Keluaran − Masukan) and PPh payable → each account
 //   loans     short- and long-term bank loans → each account
 //   bsAcct    one balance sheet account: opening, journal lines, closing
+//   stock     Stock: each item by value and how long since it last went out
+//   expense   one expense account against its usual (Worth a look) → lines
 
 import { AGE_BUCKETS } from "./apAging";
 import { PL_BUCKETS } from "./profitLoss";
-import { dayLabel } from "./reportPeriods";
+import { dayLabel, monthLabel } from "./reportPeriods";
 import { cashEffectLines } from "./cashFlow";
-import { documents, baselineWindow } from "./anomalies";
+import { documents, baselineWindow, expenseUsual } from "./anomalies";
+import { STOCK_AGE, SLOW_DAYS, daysText } from "./stockSummary";
 
 export const AGE_LABEL = { current: "Not yet due", b1_30: "1–30 days late", b31_60: "31–60 days late", b61_90: "61–90 days late", b91_120: "91–120 days late", b_gt120: "Over 120 days late" };
 const r2 = (v) => Math.round(v * 100) / 100 + 0;
 const sum = (list, f) => r2(list.reduce((s, x) => s + f(x), 0));
 
+// Change against the 3-month average as a percentage (user, 4 Dec 2026).
+const changeText = (cur, usual) => (usual >= 1 ? `${cur >= usual ? "up" : "down"} ${Math.round((Math.abs(cur - usual) / usual) * 100).toLocaleString("id-ID")}%` : "new — nothing before");
 const dueText = (l) => (l.remaining <= 0 ? "paid" : l.daysOverdue > 0 ? `${l.daysOverdue} days late` : l.daysOverdue === 0 ? "due today" : `due in ${-l.daysOverdue} days`);
 
 // A document's line as of the date: the open-item line when it's still open,
@@ -156,7 +161,8 @@ const LEVELS = {
       blocks: [
         { facts: [
           { k: "This period", v: `Rp ${Math.round(cur).toLocaleString("id-ID")}` },
-          { k: "Usual a month", v: usual ? `Rp ${Math.round(usual).toLocaleString("id-ID")}` : "nothing in the 3 months before" },
+          { k: "3-month average", v: usual ? `Rp ${Math.round(usual).toLocaleString("id-ID")}` : "nothing in the 3 months before" },
+          ...(usual && v.window !== "baseline" ? [{ k: "Change", v: changeText(cur, usual) }] : []),
           { k: `First ${s.doc.toLowerCase()}`, v: first === "9999" ? "—" : dayLabel(first) },
         ] },
         { head: `${s.doc}s`, cols: ["Amount"], rows: shown.map((d) => {
@@ -376,6 +382,60 @@ const LEVELS = {
       report: { to: `/reports/general-ledger?${new URLSearchParams({ account: v.code, period: "custom", from: c.from, to: c.to })}`, label: "General Ledger" },
       blocks: [{ cols: ["Amount"], rows: lines }],
       foot: { label: "Total", amount: sum(lines, (l) => l.values[0]) },
+    };
+  },
+
+  // Stock (SME, 1 Dec 2026): every item with stock, longest unmoved first,
+  // filtered by age with the chips. Read from the Inventory Sub-Ledger.
+  stock(v, c) {
+    const s = c.stock;
+    const report = { to: "/inventory", label: "Inventory" };
+    if (!s) return { crumb: "Stock", title: "Stock", sub: "No stocked items.", report, blocks: [] };
+    const label = Object.fromEntries(STOCK_AGE.map((b) => [b.key, b.label]));
+    const items = s.items.filter((x) => !v.bucket || x.bucket === v.bucket);
+    const rp = (n) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+    return {
+      crumb: v.bucket ? `Stock · ${label[v.bucket]}` : "Stock", title: "Stock",
+      sub: `At ${dayLabel(c.asOf)} · age is days since the item last went out (or first came in, if it never has)${c.stockSince ? `, counted from go-live at the latest` : ""}`,
+      chips: [{ key: null, label: "All", on: !v.bucket }, ...STOCK_AGE.filter((b) => s.buckets[b.key] > 0.5).map((b) => ({ key: b.key, label: b.label, on: v.bucket === b.key }))],
+      report,
+      blocks: [
+        !v.bucket && { facts: [
+          { k: "Stock value", v: rp(s.value) },
+          { k: `Issued at cost, last ${s.winDays} days`, v: rp(s.issued) },
+          { k: "Days of sales it covers", v: s.days == null ? `needs 30 days of history` : `${daysText(s.days)} (value ÷ ${rp(s.perDay)} a day)` },
+          { k: `Not moved in ${SLOW_DAYS}+ days`, v: s.slow.count ? `${rp(s.slow.value)} · ${s.slow.count} item${s.slow.count === 1 ? "" : "s"}` : "none", tone: s.slow.count ? "late" : null },
+        ] },
+        { head: `${items.length} item${items.length === 1 ? "" : "s"} · longest unmoved first`, cols: ["Value"], rows: items.map((x) => ({
+          key: x.id, label: x.name,
+          meta: `${x.qty.toLocaleString("id-ID")}${x.unit ? ` ${x.unit}` : ""} · ${x.lastOut ? `last out ${dayLabel(x.lastOut)}` : `never out, in since ${dayLabel(x.firstIn)}`} · ${x.age} days`,
+          tone: x.age > SLOW_DAYS ? "late" : null, values: [x.value],
+        })) },
+      ].filter(Boolean),
+      foot: { label: v.bucket ? label[v.bucket] : "Stock value", amount: r2(items.reduce((a, x) => a + x.value, 0)) },
+    };
+  },
+
+  // An expense account against its usual — what the "Cost went up" item
+  // compares — then its journal lines in the period.
+  expense(v, c) {
+    const name = c.accountName(v.code);
+    const u = expenseUsual(c.entries, v.code, c);
+    const rp = (n) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+    const lines = journalLines(c.entries, v.code, c);
+    return {
+      crumb: name, title: name, code: v.code, sub: `${dayLabel(c.from)} – ${dayLabel(c.to)} against the 3 months before`,
+      report: { to: `/reports/general-ledger?${new URLSearchParams({ account: v.code, period: "custom", from: c.from, to: c.to })}`, label: "General Ledger" },
+      blocks: [
+        { facts: [
+          { k: "This period", v: rp(u.cur) },
+          { k: "3-month average", v: rp(u.usual) },
+          { k: "Change", v: changeText(u.cur, u.usual), tone: u.cur > u.usual ? "late" : null },
+          ...u.months.map((m) => ({ k: monthLabel(`${m.month}-01`), v: rp(m.amount) })),
+        ] },
+        { head: "Journal lines this period", cols: ["Amount"], rows: lines },
+      ],
+      foot: { label: "This period", amount: u.cur },
     };
   },
 
