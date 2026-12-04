@@ -150,6 +150,11 @@
 .ds-seg button.on { background: var(--color-action-wash); color: var(--color-action); }
 .ds-golive { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--color-border-default); border-left: 3px solid var(--color-action); border-radius: 8px; background: var(--color-surface-raised); font-size: 13px; line-height: 20px; color: var(--color-text-secondary); }
 .ds-golive b { font-weight: 500; color: var(--color-text-primary); }
+/* Negative equity warning (SME, 1 Dec 2026) — opens how equity moved. */
+.ds-alert { display: block; width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--color-danger-border); border-left: 3px solid var(--color-danger-text); border-radius: 8px; background: var(--color-danger-surface); font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--color-text-secondary); text-align: left; cursor: pointer; }
+.ds-alert b { font-weight: 500; color: var(--color-danger-text); }
+.ds-alert-link { margin-left: 8px; font-weight: 500; color: var(--color-action); white-space: nowrap; }
+.ds-alert:hover .ds-alert-link { text-decoration: underline; }
 .ds-sec-note { font-size: 13px; font-weight: 400; color: var(--color-text-tertiary); }
 .ds-before-live { margin: 8px 0 24px; padding: 28px; border: 1px dashed var(--color-border-strong); border-radius: 10px; text-align: center; color: var(--color-text-secondary); font-size: 13px; line-height: 20px; }
 .ds-before-live-t { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 4px; }

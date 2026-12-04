@@ -17,6 +17,15 @@
 //   large_doc                   an invoice or bill ≥ the large-transaction
 //                               amount, or ≥ 3× that party's usual document
 //                               (median of its last 12 months, 3+ documents)
+//   expense_change              an expense account (cost of goods sold,
+//                               operating, other) up ±pct and ≥ floor against
+//                               its usual: the average of the 3 months before,
+//                               scaled to the period. Catches the costs that
+//                               don't come through a vendor bill — salaries,
+//                               THR, BPJS, utilities, reimbursements, manual
+//                               journals (SME, 1 Dec 2026). A usual under the
+//                               floor counts as "not usual": the whole rise
+//                               must be ≥ floor (a first THR is listed).
 //   manual_journal              a manual journal ≥ floor touching P&L or cash
 //   cash_outside_ops            investing / financing cash-flow groups moving
 //                               ≥ floor — why cash moved and profit didn't
@@ -29,7 +38,8 @@
 // signed rupiah impact (they're ranked by its size) and the drill-down view
 // that shows the documents behind it.
 
-import { dayBefore, dayLabel } from "./reportPeriods";
+import { dayBefore, dayLabel, monthLabel } from "./reportPeriods";
+import { plAccounts, plBucket, plMovements } from "./profitLoss";
 
 const r2 = (v) => Math.round(v * 100) / 100 + 0;
 const ym = (iso) => iso.slice(0, 7);
@@ -45,12 +55,21 @@ const rpS = (v) => {
   const s = a >= 1e9 ? `${(a / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 2 })} M` : a >= 1e6 ? `${(a / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt` : a.toLocaleString("id-ID");
   return `Rp ${s}`;
 };
-const pctS = (p) => `${Math.round(Math.abs(p) * 100)}%`;
+const pctS = (p) => `${Math.round(Math.abs(p) * 100).toLocaleString("id-ID")}%`;
+// A change against the 3-month average as "up 45%" / "down 45%" (user, 4 Dec
+// 2026: one way of saying it everywhere, not "4× usual").
+const moveS = (cur, usual) => `${cur >= usual ? "up" : "down"} ${pctS((cur - usual) / usual)}`;
+// "Dec–Feb average", and says so when it's scaled to a period that isn't a month.
+const avgLbl = (base, monthsIn) => {
+  const m = (yyyymm) => monthLabel(`${yyyymm}-01`).split(" ")[0];
+  return `${m(base.months[0])}–${m(base.months[2])} average${Math.abs(monthsIn - 1) > 0.1 ? ", scaled to this period" : ""}`;
+};
 
 export const RULES = {
   new_vendor: { label: "New vendor", box: "ap" },
   new_customer: { label: "New customer", box: "revenue" },
   vendor_change: { label: "Vendor spend changed", box: "ap" },
+  expense_change: { label: "Cost went up", box: "profit" },
   customer_change: { label: "Customer sales changed", box: "revenue" },
   customer_quiet: { label: "Customer went quiet", box: "revenue" },
   large_doc: { label: "Large transaction", box: null },
@@ -58,7 +77,21 @@ export const RULES = {
   cash_outside_ops: { label: "Cash outside operations", box: "cash" },
   cash_floor: { label: "Below minimum cash", box: "outlook" },
 };
-export const BOX_LABEL = { cash: "Cash now", ar: "Customers owe us", ap: "We owe vendors", outlook: "Cash in 30 days", revenue: "Net revenue", profit: "Net profit/(loss)", equity: "Total equity" };
+export const BOX_LABEL = { cash: "Cash now", ar: "Customers owe us", ap: "We owe vendors", outlook: "Cash in 30 days", revenue: "Net revenue", profit: "Net profit/(loss)", stock: "Stock" };
+
+// The P&L sections whose accounts are costs: what the expense rule watches.
+export const EXPENSE_BUCKETS = new Set(["cogs", "selling", "ga", "otherExpense"]);
+export const expenseAccounts = () => plAccounts().filter((a) => EXPENSE_BUCKETS.has(plBucket(a)));
+const monthRange = (yyyymm) => { const [y, m] = yyyymm.split("-").map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return { from: `${yyyymm}-01`, to: `${yyyymm}-${String(last).padStart(2, "0")}` }; };
+// One expense account in the period and in each of the 3 months before — the
+// rule's figures, and its drill-down's.
+export function expenseUsual(entries, code, { from, to }) {
+  const base = baselineWindow(from);
+  const amt = (w) => -(plMovements(entries, w)[code] || 0); // debit-normal: a cost is positive
+  const months = base.months.map((m) => ({ month: m, amount: r2(amt(monthRange(m))) }));
+  const monthsIn = Math.max(0.25, daysBetween(from, to) / 30.44);
+  return { cur: r2(amt({ from, to })), months, usual: r2((months.reduce((s, x) => s + x.amount, 0) / 3) * monthsIn) };
+}
 
 // Invoices and bills as one shape. Drafts aren't documents yet; a bill counts
 // once it's posted.
@@ -140,10 +173,8 @@ export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30
         const up = diff > 0;
         out.push({
           id: `${who}_change:${p.id}`, rule: `${who}_change`, side, impact: r2(side === "ar" ? diff : -diff),
-          title: side === "ar"
-            ? `${p.name} bought ${up ? "more" : "less"} than usual`
-            : `${p.name} billed ${up ? "more" : "less"} than usual`,
-          detail: `${rpS(p.cur)} against a usual ${rpS(usual)} · ${p.cur >= 3 * usual ? `${Math.round(p.cur / usual)}× usual` : `${up ? "+" : "−"}${pctS(diff / usual)}`}`, view,
+          title: `${p.name} — ${side === "ar" ? "sales" : "bills"} ${moveS(p.cur, usual)}`,
+          detail: `${rpS(p.cur)} this period vs ${rpS(usual)}, the ${avgLbl(base, monthsIn)}`, view,
         });
       }
     }
@@ -165,6 +196,30 @@ export function detectAnomalies({ from, to, invoices, bills, entries, cf, cash30
         title: `${d.side === "ar" ? "Invoice" : "Bill"} ${d.no} — ${d.partyName}`,
         detail: `${rpS(d.total)} on ${dayLabel(d.date)}${outsized ? ` · ${Math.round(d.total / usualDoc)}× their usual ${rpS(usualDoc)}` : ""}`,
         view: { t: "doc", side: d.side, id: d.id },
+      });
+    }
+  }
+
+  // ── Expense accounts against their usual ────────────────────────────────
+  // Needs the 3 months before in the books, like the party rules.
+  const expHistory = booksStart ? booksStart <= base.from : (entries || []).some((e) => e.status === "posted" && !e.is_opening && e.je_date && e.je_date < base.from);
+  if (!expHistory) skipped.push("expense accounts");
+  else {
+    const cur = plMovements(entries, { from, to });
+    const prev = plMovements(entries, { from: base.from, to: base.to });
+    for (const a of expenseAccounts()) {
+      const c = -(cur[a.code] || 0), usual = (-(prev[a.code] || 0) / 3) * monthsIn;
+      const diff = c - usual;
+      if (diff < floor) continue;
+      const small = usual < floor;
+      if (!small && diff / usual < pct) continue;
+      out.push({
+        id: `expense_change:${a.code}`, rule: "expense_change", impact: r2(-diff),
+        title: `${a.name} — ${usual >= 1 ? moveS(c, usual) : "new this period"}`,
+        detail: usual >= 1
+          ? `${rpS(c)} this period vs ${rpS(usual)}, the ${avgLbl(base, monthsIn)}`
+          : `${rpS(c)} this period · nothing in ${avgLbl(base, monthsIn).replace(" average", "")}`,
+        view: { t: "expense", code: a.code },
       });
     }
   }

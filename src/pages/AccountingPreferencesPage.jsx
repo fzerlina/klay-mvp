@@ -194,7 +194,7 @@ function ClosingSection() {
             </label>
           </div>
           <p className="pp-setting-desc" style={{ marginBottom: 0 }}>
-            The Director&apos;s Summary uses the same two figures for Worth a look: a customer or vendor moving this much against their usual, and the smallest amount worth listing.
+            The Director&apos;s Summary uses the same two figures for Worth a look: a customer, vendor or expense account moving this much against its usual, and the smallest amount worth listing.
           </p>
         </div>
       </div>
@@ -233,7 +233,7 @@ function DirectorsSummarySection() {
         <div className="pp-setting-pad">
           <div className="pp-setting-title">Worth a look</div>
           <p className="pp-setting-desc">
-            What the Director&apos;s Summary lists as worth asking about. Customers and vendors use the Trial Balance figures above.
+            What the Director&apos;s Summary lists as worth asking about. Customers, vendors and expense accounts use the Trial Balance figures above.
           </p>
           <div className="cp-grid ap-basics">
             {field("large", "Large transaction (IDR)", "One invoice or bill at least this big is listed.")}

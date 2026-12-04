@@ -16,7 +16,7 @@ const REPORTS = [
     key: "directors-summary",
     group: "overview",
     title: "Director's Summary",
-    blurb: "One page for the directors — revenue, profit, cash and equity against the prior period, with the finance team's commentary.",
+    blurb: "One page for the directors — cash, what is owed both ways, revenue, profit, stock, tax and loans, with what is worth a look.",
     to: "/reports/directors-summary",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
