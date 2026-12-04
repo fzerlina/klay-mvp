@@ -40,7 +40,7 @@ function shortName(name) {
   return tokens.slice(0, 2).join(" ");
 }
 
-const APPROVAL_LABEL = { sent: "Sent", draft: "Draft", auto: "Auto", anomaly: "Anomaly" };
+const APPROVAL_LABEL = { sent: "Sent", draft: "Draft", pending: "Waiting approval", approved: "Approved", auto: "Auto", anomaly: "Anomaly" };
 const PAY_LABEL = { paid: "Paid", overdue: "Overdue", unpaid: "Unpaid" };
 
 // ── Klay command bar: intent + filter parsing (mock; replace with LLM later) ──
@@ -143,7 +143,7 @@ function toRow(inv) {
   const dOver = daysSince(inv.due); // positive = late; negative = not yet due
   return {
     id: inv.id,
-    no: inv.invNo === "—" ? "(Draft)" : inv.invNo,
+    no: inv.invNo === "—" ? (inv.draftId || "(Draft)") : inv.invNo,
     tgl: formatDateEn(inv.date),
     co: inv.customerName,
     addr: cust?.address || "",
@@ -314,6 +314,10 @@ function LedgerRow({ r, bucket, isChecked, onCheck, onClick, onKebab, isSelected
           </>
         ) : isPaid ? (
           <span className="lg-cell-status-marker success"><span className="dot" />Paid</span>
+        ) : r.approval === "pending" ? (
+          <span className="lg-cell-status-marker"><span className="dot" />Waiting approval</span>
+        ) : r.approval === "approved" ? (
+          <span className="lg-cell-status-marker"><span className="dot" />Approved · not sent</span>
         ) : isDraft ? (
           <span className="lg-cell-status-marker"><span className="dot" />Not yet sent</span>
         ) : (
