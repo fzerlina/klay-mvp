@@ -19,17 +19,24 @@
 // month reads the same way as the box.
 //   row: { op?: "+" | "−", label, value }   (value already formatted)
 //
+// Slim cards (Michael, 5 Dec 2026 — "overwhelmed looking at the cards"): a
+// card can carry a `badge` at the right of its label (e.g. a count to look
+// at) and one `note` line right under the number (the comparison, or the one
+// status that matters). Pages that want a quiet card pass those and leave out
+// breakdown / children; everything else is in the drill-down.
+//
 // One hue for magnitude: the months in the period are the action blue, the
 // months before it the light step of the same blue.
 
 import { useState } from "react";
 import "./metric-card.css";
 
-export default function MetricCard({ label, sub, value, loss, hero, on, onClick, chart, children, footer, breakdown, className = "", ...rest }) {
+export default function MetricCard({ label, sub, badge, value, note, loss, hero, on, onClick, chart, children, footer, breakdown, className = "", ...rest }) {
   return (
     <button type="button" className={`mc-card${hero ? " hero" : ""}${on ? " on" : ""} ${className}`} onClick={onClick} {...rest}>
-      <span className="mc-lbl">{label}{sub && <em>{sub}</em>}</span>
+      <span className="mc-lbl"><span className="mc-lbl-txt">{label}</span>{sub && <em>{sub}</em>}{badge}</span>
       <span className={`mc-val${loss ? " loss" : ""}`}>{value}</span>
+      {note && <span className="mc-note">{note}</span>}
       {breakdown?.length > 0 && <Parts rows={breakdown} className="mc-break" />}
       {chart && <span className="mc-chart">{chart}</span>}
       {children && <span className="mc-sub">{children}</span>}

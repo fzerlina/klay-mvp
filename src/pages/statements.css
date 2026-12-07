@@ -86,6 +86,17 @@
 .ce-page .lg-row.ce-move-row { cursor: default; }
 .ce-page .lg-row.ce-move-row .tb-total-lbl { font-weight: 600; }
 
+/* Director's Summary slim cards (Michael, 5 Dec 2026): label + count, a
+   bigger number, one line, the chart at the foot — same order on every box.
+   Screen only: print keeps MetricCard's compact sizes. */
+@media screen {
+  .ds-page .ds-tiles .mc-card { gap: 8px; min-height: 0; }
+  .ds-page .ds-tiles .mc-val { font-size: 30px; line-height: 38px; margin-top: 2px; }
+  .ds-page .ds-tiles .mc-chart { margin-top: auto; padding-top: 12px; }
+}
+.ds-tile-badge { align-self: center; vertical-align: 1px; margin-right: 2px; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--color-surface-sunken); font-size: 11px; line-height: 16px; font-weight: 500; color: var(--color-text-secondary); }
+.ds-tile-badge::before { content: "⚑"; font-size: 10px; color: var(--color-warning-text); }
+
 /* Director's Summary boxes: a second context line (largest overdue, accrued,
    PPN credit, loans due within a year) on its own row of the box's .mc-sub. */
 .ds-tile-line { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

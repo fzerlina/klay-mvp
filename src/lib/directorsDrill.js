@@ -339,19 +339,21 @@ const LEVELS = {
       return { key, label: b.label, values: [c.pl.sections[key].total], open: { t: "plSec", key } };
     };
     const sub = (key, label) => ({ key, label, values: [t[key]], strong: true });
+    const m = c.pl.margins || {};
+    const pctF = (x) => (x == null ? "—" : `${(x * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`);
     // From the Net revenue box: just what makes up net revenue.
     if (v.src === "revenue") {
       return {
         crumb: "Net revenue", title: "Net revenue", sub: `${dayLabel(c.from)} – ${dayLabel(c.to)} · returns and discounts subtracted`,
         report: { to: "/reports/profit-loss", label: "Profit & Loss", state: { period: { from: c.from, to: c.to } } },
-        blocks: [{ cols: ["Amount"], rows: [sec("revenue"), sec("contra")] }],
+        blocks: [{ facts: [{ k: "Gross margin", v: pctF(m.grossMargin) }] }, { cols: ["Amount"], rows: [sec("revenue"), sec("contra")] }],
         foot: { label: "Net revenue", amount: t.netRevenue },
       };
     }
     return {
       crumb: "Profit & Loss", title: "Profit & Loss", sub: `${dayLabel(c.from)} – ${dayLabel(c.to)} · costs shown as positive and subtracted`,
       report: { to: "/reports/profit-loss", label: "Profit & Loss", state: { period: { from: c.from, to: c.to } } },
-      blocks: [{ cols: ["Amount"], rows: [
+      blocks: [{ facts: [{ k: "Gross margin", v: pctF(m.grossMargin) }, { k: "Net margin", v: pctF(m.netMargin), tone: m.netMargin != null && m.netMargin < 0 ? "late" : null }] }, { cols: ["Amount"], rows: [
         sec("revenue"), sec("contra"), sub("netRevenue", "Net revenue"),
         sec("cogs"), sub("grossProfit", "Gross profit/(loss)"),
         sec("selling"), sec("ga"), sub("operatingProfit", "Operating profit/(loss)"),
@@ -470,12 +472,24 @@ function parties(v, c) {
     values: [p.overdue ? r2(p.overdue) : null, r2(p.total)], tone: p.overdue ? "late" : null,
     open: { t: "party", side: v.t, id: p.id, bucket: v.bucket || null },
   }));
+  // The box shows the total, the age bar and what is overdue; the rest of what
+  // a director asks sits here (slim cards, Michael 5 Dec 2026).
+  const d = c.aging[v.t];
+  const rpF = (n) => `Rp ${Math.round(n).toLocaleString("id-ID")}`;
+  const facts = v.bucket ? null : [
+    { k: "Overdue", v: rpF(d.overdue), tone: d.overdue > 0.5 ? "late" : null },
+    { k: "Due in 30 days, overdue included", v: rpF(d.due30) },
+    v.t === "ar" && { k: "Over 90 days late", v: d.over90 > 0.5 ? rpF(d.over90) : "none", tone: d.over90 > 0.5 ? "late" : null },
+    d.top?.[0] && { k: "Largest overdue", v: `${d.top[0].name} · ${rpF(d.top[0].overdue)}` },
+    v.t === "ar" && d.biggest && { k: "Largest customer", v: `${d.biggest.name} · ${(d.biggest.share * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}% of receivables` },
+    v.t === "ap" && d.accrued > 0.5 && { k: "Accrued, not yet billed", v: `${rpF(d.accrued)} (not in the total)` },
+  ].filter(Boolean);
   return {
     crumb: v.bucket ? `${s.title} · ${AGE_LABEL[v.bucket]}` : s.title,
     title: s.title, sub: `${rows.length} ${s.party.toLowerCase()}s · ${lines.length} ${s.docs} at ${dayLabel(c.asOf)}`,
     chips: bucketChips(all, v.bucket), report: s.report,
     // Headed, so it reads apart from the Worth a look block above it.
-    blocks: [{ head: `${v.t === "ar" ? "Who owes us" : "Who we owe"} · ${rows.length} ${s.party.toLowerCase()}${rows.length === 1 ? "" : "s"}`, cols: ["Overdue", "Owed"], rows }],
+    blocks: [facts && { facts }, { head: `${v.t === "ar" ? "Who owes us" : "Who we owe"} · ${rows.length} ${s.party.toLowerCase()}${rows.length === 1 ? "" : "s"}`, cols: ["Overdue", "Owed"], rows }].filter(Boolean),
     foot: { label: v.bucket ? AGE_LABEL[v.bucket] : "Total", amount: sum(lines, (l) => l.remaining) },
   };
 }
