@@ -68,7 +68,7 @@ import { useInvoices } from "../state/InvoicesContext";
 import { usePayments } from "../state/PaymentsContext";
 import { useItems } from "../state/ItemsContext";
 import { useInventorySubledger } from "../state/InventorySubledgerContext";
-import { stockSummary, daysText, STOCK_AGE, SLOW_DAYS } from "../lib/stockSummary";
+import { stockSummary, daysText, STOCK_AGE } from "../lib/stockSummary";
 import { computeProfitLoss, change, unpostedInPeriod } from "../lib/profitLoss";
 import { computeBalanceSheet } from "../lib/balanceSheet";
 import { computeCashFlow } from "../lib/cashFlow";
@@ -78,7 +78,7 @@ import { buildArAgingLines, buildArSnapshot, buildCustomerPivot } from "../lib/a
 import { periodCloseState } from "../lib/trialBalance";
 import { periodPresets, rangeLabel, dayLabel, dayBefore, previousPeriod, sameDayLastYear, monthLabel, todayIso, trailingMonths } from "../lib/reportPeriods";
 import { ChoicePopover, PeriodPopover, loadLocal, saveLocal } from "../components/ReportControls";
-import { rp, rpShort, pct, plural, forPeriod, CAL, PrintHead, SignOff } from "../components/StatementKit";
+import { rpShort, plural, forPeriod, CAL, PrintHead, SignOff } from "../components/StatementKit";
 import "./modules.css";
 import "./invoices-ledger.css";
 import "./trial-balance.css";
@@ -188,19 +188,10 @@ function profitParts(t) {
 // (Total equity's breakdown — capital, retained earnings, profit this year —
 // went with its box, 4 Dec 2026.)
 
-// Runway & obligations breakdowns — same idea as Performance.
-// Runway = cash now ÷ average monthly burn (only when burning).
-function runwayParts(cashNow, r) {
-  if (!r) return [{ label: "Cash now", value: rpShort(cashNow) }];
-  return [
-    { label: "Cash now", value: rpShort(cashNow) },
-    r.burn > 0.5
-      ? { op: "÷", label: "Burn a month", value: rpShort(r.burn) }
-      : { op: "+", label: "Growth a month", value: rpShort(-r.burn) },
-  ];
-}
+// Runway & obligations breakdowns — same idea as Performance, shown in the
+// chart's hover (off the box since 5 Dec 2026; Runway's is its panel).
 // PPN as it's paid (Keluaran − Masukan); a net credit isn't paid, so the
-// PPN line shows 0 and the credit is noted on the box.
+// PPN line shows 0 and the credit is in the box's panel.
 function taxParts(t) {
   return [
     t.ppnCredit > 0.5
@@ -459,21 +450,23 @@ export default function DirectorsSummaryPage() {
 
   // A box opens its drill-down; the report it comes from is one click further,
   // at the foot of the panel.
-  // Each box is a MetricCard: the number, its chart, a line of context, and
-  // how many Worth a look items it has (just the count, user 29 Nov 2026 — the items are in its panel).
-  const Tile = ({ label, sub, value, children, view, loss, hero, chart, breakdown }) => {
+  // Each box is a MetricCard, the same four parts in the same order (slim
+  // cards, Michael 5 Dec 2026 — "I feel overwhelmed looking at the cards"):
+  //   label · Worth a look count   the count only (user 29 Nov); the items are in its panel
+  //   the number                    bigger, so it leads
+  //   one line                      the comparison, or the one status that matters
+  //   the chart                     at the foot, the same place on every box
+  // Breakdown rows, largest overdue / customer, over 90 days, margins,
+  // deadlines to file and "how it's worked out" sentences moved to the box's
+  // panel and the chart's hover — one click away, as Rillet / DualEntry /
+  // Stripe keep them. All boxes share one surface (no "hero" tint).
+  const Tile = ({ label, value, note, view, loss, chart }) => {
     const list = anomsFor(boxOfView(view));
     return (
-      <MetricCard label={label} sub={sub} value={value} loss={loss} hero={hero} chart={chart} breakdown={breakdown}
+      <MetricCard label={label} value={value} note={note} loss={loss} chart={chart}
         on={isOn(view.t) && !drill[0].bucket && drill[0].src === view.src}
         onClick={() => openDrill(view)} aria-haspopup="dialog"
-        footer={list.length > 0 && (
-          <span className="ds-tile-anom">
-            <span className="ds-tile-anom-txt">{list.length} worth a look</span>
-          </span>
-        )}>
-        {children}
-      </MetricCard>
+        badge={list.length > 0 && <span className="ds-tile-badge" title={`${list.length} worth a look — open the box to see them`} aria-label={`${list.length} worth a look`}>{list.length}</span>} />
     );
   };
   const signedShort = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${rpShort(Math.abs(v))}`;
@@ -503,7 +496,7 @@ export default function DirectorsSummaryPage() {
   // flow = a period amount (revenue, profit); otherwise a balance at a date.
   const Vs = ({ cur, prev, goodUp = true, flow = false }) => {
     if (flow && !flowCompareOk) return <span>First period on Klay — nothing to compare yet</span>;
-    return <><Delta cur={cur} prev={prev} goodUp={goodUp} /> <span>vs {rpShort(prev)}{!flow && priorAtGoLive ? ` at go-live (${dayLabel(cutoff)})` : ""}</span></>;
+    return <><Delta cur={cur} prev={prev} goodUp={goodUp} /> <span>vs {rpShort(prev)}{!flow && priorAtGoLive ? " at go-live" : ""}</span></>;
   };
   // A trend with under two months to draw: the slot says when it starts.
   const nextMonth = goLive ? monthLabel(`${addDays(`${goLive.live.slice(0, 7)}-28`, 7).slice(0, 7)}-01`) : "";
@@ -514,16 +507,6 @@ export default function DirectorsSummaryPage() {
     { k: "prev", lbl: "Previous period", hint: rangeLabel(previousPeriod(from, to).from, previousPeriod(from, to).to) },
     { k: "prev_year", lbl: "Same period last year", hint: rangeLabel(sameDayLastYear(from), sameDayLastYear(to)) },
   ];
-
-  // The customer / vendor owing (or owed) the most overdue — the one name a
-  // director asks about. The rest is a click away in the box's drill-down.
-  // (Replaces the "Who owes what" aging cards, removed 29 Nov 2026: they
-  // repeated the Cash row's tiles.)
-  const LargestOverdue = ({ d }) => d.top.length > 0 && (
-    <span className="ds-tile-line" title={d.top.map((r) => `${r.name}: ${rp(r.overdue)}`).join("\n")}>
-      Largest overdue: <b className="ds-tile-name">{d.top[0].name}</b> {rpShort(d.top[0].overdue)}
-    </span>
-  );
 
   return (
     <div className={`lg-page tb-report pl-page ds-page${drill || reviewing ? " txp-is-open" : ""}`}>
@@ -586,59 +569,38 @@ export default function DirectorsSummaryPage() {
           )}
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
-            <Tile hero label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
-              chart={orPending(series("cash"), <TrendLine points={series("cash")} format={rpShort} />)}>
-              <Vs cur={cashNow} prev={cfPrev.cashEnd} />
-            </Tile>
+            <Tile label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
+              note={<Vs cur={cashNow} prev={cfPrev.cashEnd} />}
+              chart={orPending(series("cash"), <TrendLine points={series("cash")} format={rpShort} />)} />
             <Tile label="Customers owe us" value={rpShort(ar.total)} view={{ t: "ar" }}
-              chart={<SegmentBar parts={ageParts(ar)} format={rpShort} />}>
-              {ar.overdue > 0.5 ? <span className="warn">{rpShort(ar.overdue)} overdue</span> : <span>nothing overdue</span>}
-              <span>· <b>{rpShort(ar.due30)}</b> due in 30 days</span>
-              <LargestOverdue d={ar} />
-              <span className="ds-tile-line">{ar.over90 > 0.5 ? <span className="warn">Over 90 days late: {rpShort(ar.over90)}</span> : "Nothing over 90 days late"}</span>
-              {ar.biggest && (
-                <span className="ds-tile-line" title={`${ar.biggest.name}: ${rp(ar.biggest.total)} of ${rp(ar.total)}`}>
-                  Largest customer: <b className="ds-tile-name">{ar.biggest.name}</b> {pct(ar.biggest.share)} of receivables
-                </span>
-              )}
-            </Tile>
+              note={ar.overdue > 0.5 ? <span className="warn">{rpShort(ar.overdue)} overdue</span> : "Nothing overdue"}
+              chart={<SegmentBar parts={ageParts(ar)} format={rpShort} />} />
             <Tile label="We owe vendors" value={rpShort(ap.total)} view={{ t: "ap" }}
-              chart={<SegmentBar parts={ageParts(ap)} format={rpShort} />}>
-              {ap.overdue > 0.5 ? <span className="warn">{rpShort(ap.overdue)} overdue</span> : <span>nothing overdue</span>}
-              <span>· <b>{rpShort(ap.due30)}</b> due in 30 days</span>
-              <LargestOverdue d={ap} />
-              {ap.accrued > 0.5 && <span className="ds-tile-line">+ {rpShort(ap.accrued)} accrued, not yet billed (not in total)</span>}
-            </Tile>
-            <Tile hero label="Cash in 30 days" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0} view={{ t: "outlook" }}
-              chart={<Bridge start={cashNow} plus={ar.due30} minus={ap.due30} labels={["Now", "In", "Out", "30 days"]} format={rpShort} />}>
-              <span>Cash now + {rpShort(ar.due30)} in − {rpShort(ap.due30)} out, if invoices and bills are paid when due (overdue counted as due now).</span>
-            </Tile>
+              note={ap.overdue > 0.5 ? <span className="warn">{rpShort(ap.overdue)} overdue</span> : "Nothing overdue"}
+              chart={<SegmentBar parts={ageParts(ap)} format={rpShort} />} />
+            <Tile label="Cash in 30 days" value={`${cash30 < 0 ? "−" : ""}${rpShort(Math.abs(cash30))}`} loss={cash30 < 0} view={{ t: "outlook" }}
+              note={<><b>+{rpShort(ar.due30)}</b> in · <b>−{rpShort(ap.due30)}</b> out</>}
+              chart={<Bridge start={cashNow} plus={ar.due30} minus={ap.due30} labels={["Now", "In", "Out", "30 days"]} format={rpShort} />} />
           </div>
 
           <div className="ds-sec-lbl">Performance · {curLbl}{straddles && <span className="ds-sec-note"> · up to {dayLabel(cutoff)} from the opening Trial Balance</span>}</div>
           <div className={`ds-tiles ${stock ? "three" : "two"}`}>
-            <Tile label="Net revenue" sub={pl.margins.grossMargin != null ? `${pct(pl.margins.grossMargin)} gross margin` : null} value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }} breakdown={revenueParts(pl.totals)}
-              chart={orPending(series("revenue"), <TrendBars points={series("revenue")} format={rpShort} />, true)}>
-              <Vs flow cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />
-            </Tile>
-            <Tile label="Net profit/(loss)" sub={pl.margins.netMargin != null ? `${pct(pl.margins.netMargin)} margin` : null} value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }} breakdown={profitParts(pl.totals)}
-              chart={orPending(series("profit"), <TrendBars points={series("profit")} format={rpShort} />, true)}>
-              <Vs flow cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />
-            </Tile>
+            <Tile label="Net revenue" value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }}
+              note={<Vs flow cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />}
+              chart={orPending(series("revenue"), <TrendBars points={series("revenue")} format={rpShort} />, true)} />
+            <Tile label="Net profit/(loss)" value={rpShort(pl.totals.netProfit)} loss={pl.totals.netProfit < 0} view={{ t: "pl", src: "profit" }}
+              note={<Vs flow cur={pl.totals.netProfit} prev={plPrev.totals.netProfit} />}
+              chart={orPending(series("profit"), <TrendBars points={series("profit")} format={rpShort} />, true)} />
             {/* Total equity was here until 4 Dec 2026 (SME): month to month it
                 only moves by the profit, already on Net profit. Negative
                 equity shows as a warning above the boxes instead. In its
                 place: Stock, for companies that hold it. */}
             {stock && (
-              <Tile label="Stock" sub={`at ${dayLabel(asOf)}`} value={rpShort(stock.value)} view={{ t: "stock" }}
-                chart={<SegmentBar parts={STOCK_AGE.map((b) => ({ key: b.key, label: `${b.label} since last out`, value: stock.buckets[b.key] || 0, color: b.color }))} format={rpShort} />}>
-                {stock.days == null
-                  ? <span>Days of sales: needs 30 days of history{goLive ? ` — from ${dayLabel(addDays(cutoff, 30))}` : ""}</span>
-                  : <span>Covers <b>{daysText(stock.days)}</b> of sales at the last {stock.winDays} days&apos; rate</span>}
-                <span className="ds-tile-line">{stock.slow.count > 0
-                  ? <span className="warn">{rpShort(stock.slow.value)} not moved in {SLOW_DAYS}+ days · {plural(stock.slow.count, "item")}</span>
-                  : `Nothing unmoved for ${SLOW_DAYS}+ days`}</span>
-              </Tile>
+              <Tile label="Stock" value={rpShort(stock.value)} view={{ t: "stock" }}
+                note={stock.days == null
+                  ? `Days of sales from ${goLive ? dayLabel(addDays(cutoff, 30)) : "30 days of history"}`
+                  : <>Covers <b>{daysText(stock.days)}</b> of sales</>}
+                chart={<SegmentBar parts={STOCK_AGE.map((b) => ({ key: b.key, label: `${b.label} since last out`, value: stock.buckets[b.key] || 0, color: b.color }))} format={rpShort} />} />
             )}
           </div>
 
@@ -647,25 +609,20 @@ export default function DirectorsSummaryPage() {
             <Tile label="Runway" view={{ t: "runway" }}
               value={cashNow <= 0 ? "Out of cash" : !runway ? "—" : runway.months == null ? "Not burning" : runway.months >= 24 ? "24+ months" : `${runway.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`}
               loss={cashNow <= 0 || (runway?.months != null && runway.months < 3)}
-              breakdown={runwayParts(cashNow, runway)}
-              chart={orPending(changeSeries, <TrendBars points={changeSeries} format={rpShort} />, true)}>
-              {!runway ? <span>{goLive ? `Needs a month of history — from ${dayLabel(addDays(cutoff, 28))}` : "Needs a month of history"}</span>
-                : <span>{runway.burn > 0.5 ? "Burn" : "Growth"} is the monthly average since {dayLabel(runway.since)}</span>}
-            </Tile>
-            <Tile label="Tax to pay" value={rpShort(tax.due)} view={{ t: "tax" }} breakdown={taxParts(tax)}
-              chart={orPending(series("tax"), <TrendBars points={series("tax")} format={rpShort} />)}>
-              <span>Masa {tax.masa}: pay by <b>{dayLabel(tax.payBy)}</b>, file by {dayLabel(tax.fileBy)}</span>
-              {tax.ppnCredit > 0.5 && <span className="ds-tile-line">+ {rpShort(tax.ppnCredit)} PPN credit carried forward</span>}
-            </Tile>
-            <Tile label="Bank loans" value={rpShort(loans.total)} view={{ t: "loans" }} breakdown={loanParts(loans)}
-              chart={orPending(series("loans"), <TrendLine points={series("loans")} format={rpShort} />)}>
-              <Vs cur={loans.total} prev={loansPrev.total} goodUp={false} />
-            </Tile>
+              note={!runway ? `Needs a month of history${goLive ? ` — from ${dayLabel(addDays(cutoff, 28))}` : ""}`
+                : <>{runway.burn > 0.5 ? "Burning" : "Growing"} <b>{rpShort(Math.abs(runway.burn))}</b> a month</>}
+              chart={orPending(changeSeries, <TrendBars points={changeSeries} format={rpShort} />, true)} />
+            <Tile label="Tax to pay" value={rpShort(tax.due)} view={{ t: "tax" }}
+              note={<>Pay by <b>{dayLabel(tax.payBy)}</b></>}
+              chart={orPending(series("tax"), <TrendBars points={series("tax")} format={rpShort} />)} />
+            <Tile label="Bank loans" value={rpShort(loans.total)} view={{ t: "loans" }}
+              note={<Vs cur={loans.total} prev={loansPrev.total} goodUp={false} />}
+              chart={orPending(series("loans"), <TrendLine points={series("loans")} format={rpShort} />)} />
           </div>
 
           </>)}
           <SignOff lang="id" preparedBy={user?.name} roles={["Disiapkan oleh (Finance)", "Disetujui oleh (Direktur Keuangan)", "Diketahui oleh (Direktur Utama)"]} />
-          <p className="pl-foot no-print" style={{ marginTop: 10 }}>Every figure is the number its report shows for these dates. Click a box, an age bucket or a name to see what makes it up — down to the invoice or bill — without leaving this page. Cash is cash and cash equivalents in the books; receivables and payables are open invoices and posted bills.{goLive && ` Before ${dayLabel(goLive.live)} the books hold only the opening balances migrated at ${dayLabel(cutoff)}.`}</p>
+          <p className="pl-foot no-print" style={{ marginTop: 10 }}><span className="ds-tile-badge">N</span> on a box: things worth a look that might explain it. Every figure is the number its report shows for these dates. Click a box, an age bucket or a name to see what makes it up — down to the invoice or bill — without leaving this page. Cash is cash and cash equivalents in the books; receivables and payables are open invoices and posted bills.{goLive && ` Before ${dayLabel(goLive.live)} the books hold only the opening balances migrated at ${dayLabel(cutoff)}.`}</p>
         </div>
       </div>
       {reviewing && (

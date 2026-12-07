@@ -15,6 +15,10 @@
 .mc-lbl em { font-style: normal; font-weight: 500; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 .mc-val { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: 0; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-val.loss { color: var(--color-danger-text); }
+/* The one line under the number (slim cards): comparison or status. */
+.mc-note { margin-top: -4px; font-size: 13px; line-height: 20px; color: var(--color-text-tertiary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-note b { font-weight: 500; color: var(--color-text-secondary); }
+.mc-note .warn { color: var(--color-danger-text); font-weight: 500; }
 .mc-sub { margin-top: auto; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .mc-sub b { font-weight: 500; color: var(--color-text-secondary); }
 .mc-sub .warn { color: var(--color-danger-text); font-weight: 500; }
