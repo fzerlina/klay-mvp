@@ -16,6 +16,11 @@
 // burn, tax to pay (PPN + PPh, with the masa deadlines) and bank loans; and
 // gross margin on Net revenue.
 //
+// 7 Dec 2026 (user): eight boxes in two rows of four. Bank loans and Runway
+// are no longer boxes (the loan balance barely moves and has no instalment
+// schedule; runway only matters when cash is short) — Runway shows as a
+// warning above the boxes under 6 months; Tax to pay joins row 2.
+//
 // Nothing is computed on its own: cash and performance come from the
 // statements' libs (cashFlow, profitLoss, balanceSheet), aging from the same
 // libs as Reports → Cashflow Report (apAging, arAging), so every number is the
@@ -201,12 +206,6 @@ function taxParts(t) {
     { op: "+", label: "PPh withheld", value: rpShort(t.pphWithheld) },
   ];
 }
-function loanParts(l) {
-  return [
-    { label: "Due within 12 months", value: rpShort(l.short) },
-    { op: "+", label: "Due after 12 months", value: rpShort(l.long) },
-  ];
-}
 
 export default function DirectorsSummaryPage() {
   const navigate = useNavigate();
@@ -311,15 +310,17 @@ export default function DirectorsSummaryPage() {
         return {
           key: mo.key, short: mo.short, label: mo.label, current: mo.to >= from && mo.from <= to,
           revenue: p.totals.netRevenue, profit: p.totals.netProfit,
-          parts: { revenue: revenueParts(p.totals), profit: profitParts(p.totals), tax: taxParts(taxOwed(b.byCode)), loans: loanParts(loansOwed(b.byCode)) },
+          parts: { revenue: revenueParts(p.totals), profit: profitParts(p.totals), tax: taxParts(taxOwed(b.byCode)) },
           cash: cf.cashCodes.reduce((s, c) => s + (b.byCode[c] || 0), 0),
-          tax: taxOwed(b.byCode).due, loans: loansOwed(b.byCode).total, end,
+          tax: taxOwed(b.byCode).due, end,
         };
       });
   }, [entries, from, to, asOf, fiscalYearStart, cf.cashCodes]);
   // Runway (29 Nov 2026): average monthly change in cash over about the last
   // three months (every cash movement, loans included), and how long cash
   // now lasts at that rate. Not burning → no runway figure.
+  // Since 7 Dec 2026 (user) it is not a box: it shows as a warning above the
+  // boxes only when cash is running short (under RUNWAY_WARN_MONTHS).
   const runway = useMemo(() => {
     if (trend.length < 2) return null;
     const back = trend[Math.max(0, trend.length - 4)];
@@ -330,6 +331,8 @@ export default function DirectorsSummaryPage() {
     const steps = trend.slice(1).map((m, i) => ({ key: m.key, label: m.label, cash: m.cash, change: m.cash - trend[i].cash, current: m.current }));
     return { burn, months: burn > 0.5 ? cashNow / burn : null, since: back.end, cashThen: back.cash, span, steps };
   }, [trend, asOf, cashNow]);
+  const RUNWAY_WARN_MONTHS = 6;
+  const cashShort = cashNow <= 0 || (runway?.months != null && runway.months < RUNWAY_WARN_MONTHS);
   // ── Stock (SME, 1 Dec 2026) ───────────────────────────────────────────────
   // From the Inventory Sub-Ledger's read, item by item. null = no stocked
   // items (a services company): no box. After a go-live, age counts from the
@@ -342,22 +345,15 @@ export default function DirectorsSummaryPage() {
     [allItems, readStockOf, inventoryCostingMethod, asOf, cutoff],
   );
   const tax = useMemo(() => ({ ...taxOwed(bs.byCode), ...taxDeadlines(asOf) }), [bs, asOf]);
+  // Bank loans: no box since 7 Dec 2026 (user) — the balance barely moves and
+  // there is no repayment schedule to show the next instalment. Still on the
+  // Balance Sheet; kept here for the drill level.
   const loans = useMemo(() => loansOwed(bs.byCode), [bs]);
-  const loansPrev = loansOwed(bsPrev.byCode);
   // Revenue and profit are flows: the cut-off month holds only the opening
   // balances (the year so far in one journal), so their bars start the month
   // after. Balances start at the cut-off — the opening point.
   const FLOWS = new Set(["revenue", "profit"]);
   const series = (field) => trend.filter((m) => !(goLive && FLOWS.has(field) && m.end <= cutoff)).map((m) => ({ key: m.key, short: m.short, label: m.label, current: m.current, value: m[field], parts: m.parts?.[field] }));
-  // Month-on-month change in cash, for the Runway box.
-  const changeSeries = trend.slice(1).map((m, i) => ({
-    key: m.key, short: m.short, label: m.label, current: m.current, value: m.cash - trend[i].cash,
-    parts: [
-      { label: `Cash at ${dayLabel(trend[i].end)}`, value: rpShort(trend[i].cash) },
-      { ...signed(m.cash - trend[i].cash), label: m.cash >= trend[i].cash ? "Cash in, net" : "Cash out, net" },
-      { op: "=", label: `Cash at ${dayLabel(m.end)}`, value: rpShort(m.cash) },
-    ],
-  }));
   const ageParts = (d) => AGE_BUCKETS.map((b) => ({ key: b.key, label: AGE_LABEL[b.key], value: d.buckets[b.key] || 0, color: AGE_COLOR[b.key] }));
 
   // ── Worth a look ──────────────────────────────────────────────────────────
@@ -495,13 +491,13 @@ export default function DirectorsSummaryPage() {
   );
   // flow = a period amount (revenue, profit); otherwise a balance at a date.
   const Vs = ({ cur, prev, goodUp = true, flow = false }) => {
-    if (flow && !flowCompareOk) return <span>First period on Klay — nothing to compare yet</span>;
+    if (flow && !flowCompareOk) return <span>First period on Klay</span>;
     return <><Delta cur={cur} prev={prev} goodUp={goodUp} /> <span>vs {rpShort(prev)}{!flow && priorAtGoLive ? " at go-live" : ""}</span></>;
   };
   // A trend with under two months to draw: the slot says when it starts.
   const nextMonth = goLive ? monthLabel(`${addDays(`${goLive.live.slice(0, 7)}-28`, 7).slice(0, 7)}-01`) : "";
   const orPending = (points, el, flow = false) => (goLive && points.length < 2
-    ? <ChartPending>{flow ? `Monthly bars start once ${nextMonth} is posted` : `Trend starts at go-live, ${dayLabel(cutoff)}`}</ChartPending>
+    ? <ChartPending>{flow ? `Bars start once ${nextMonth} is posted` : `Trend starts at go-live, ${dayLabel(cutoff)}`}</ChartPending>
     : el);
   const compareItems = [
     { k: "prev", lbl: "Previous period", hint: rangeLabel(previousPeriod(from, to).from, previousPeriod(from, to).to) },
@@ -548,7 +544,7 @@ export default function DirectorsSummaryPage() {
           {goLive && (
             <div className="ds-golive">
               <b>Live on Klay since {dayLabel(goLive.live)}.</b> The opening balances at {dayLabel(cutoff)} come from the migration Trial Balance, with the invoices and bills still open then.
-              {" "}Balances are complete from day one. Monthly trends, comparisons, runway, days of stock and the customer, vendor and expense checks fill in as months are posted.
+              {" "}Balances are complete from day one. Monthly trends, comparisons, the cash-running-short warning, days of stock and the customer, vendor and expense checks fill in as months are posted.
             </div>
           )}
           {beforeLive ? (
@@ -567,6 +563,18 @@ export default function DirectorsSummaryPage() {
               <span className="ds-alert-link">See how equity moved →</span>
             </button>
           )}
+          {cashShort && (
+            // Runway (7 Dec 2026, user): a warning only when cash is running
+            // short — the 29 Nov proposal ("shown only when losing money"),
+            // not a box every company sees. Opens the month-end cash and burn.
+            <button type="button" className="ds-alert" onClick={() => openDrill({ t: "runway" })} aria-haspopup="dialog">
+              {cashNow <= 0
+                ? <b>Cash is at or below zero at {dayLabel(asOf)}.</b>
+                : <b>Cash lasts about {(Math.floor(runway.months * 10) / 10).toLocaleString("id-ID", { maximumFractionDigits: 1 })} months at the current burn.</b>}
+              {runway?.burn > 0.5 && <>{" "}Cash has gone down {rpShort(runway.burn)} a month on average since {dayLabel(runway.since)}.</>}
+              <span className="ds-alert-link">See cash by month →</span>
+            </button>
+          )}
           <div className="ds-sec-lbl">Cash · at {dayLabel(asOf)}</div>
           <div className="ds-tiles">
             <Tile label="Cash now" value={rpShort(cashNow)} view={{ t: "cash" }}
@@ -583,8 +591,10 @@ export default function DirectorsSummaryPage() {
               chart={<Bridge start={cashNow} plus={ar.due30} minus={ap.due30} labels={["Now", "In", "Out", "30 days"]} format={rpShort} />} />
           </div>
 
-          <div className="ds-sec-lbl">Performance · {curLbl}{straddles && <span className="ds-sec-note"> · up to {dayLabel(cutoff)} from the opening Trial Balance</span>}</div>
-          <div className={`ds-tiles ${stock ? "three" : "two"}`}>
+          {/* Row 2 (7 Dec 2026): the period's results, plus stock and tax —
+              balances at the date. Runway and Bank loans are no longer boxes. */}
+          <div className="ds-sec-lbl">Performance · {curLbl}<span className="ds-sec-note"> · {stock ? "stock and tax" : "tax"} at {dayLabel(asOf)}{straddles && `, up to ${dayLabel(cutoff)} from the opening Trial Balance`}</span></div>
+          <div className={`ds-tiles${stock ? "" : " three"}`}>
             <Tile label="Net revenue" value={rpShort(pl.totals.netRevenue)} view={{ t: "pl", src: "revenue" }}
               note={<Vs flow cur={pl.totals.netRevenue} prev={plPrev.totals.netRevenue} />}
               chart={orPending(series("revenue"), <TrendBars points={series("revenue")} format={rpShort} />, true)} />
@@ -602,22 +612,9 @@ export default function DirectorsSummaryPage() {
                   : <>Covers <b>{daysText(stock.days)}</b> of sales</>}
                 chart={<SegmentBar parts={STOCK_AGE.map((b) => ({ key: b.key, label: `${b.label} since last out`, value: stock.buckets[b.key] || 0, color: b.color }))} format={rpShort} />} />
             )}
-          </div>
-
-          <div className="ds-sec-lbl">Runway &amp; obligations · at {dayLabel(asOf)}</div>
-          <div className="ds-tiles three">
-            <Tile label="Runway" view={{ t: "runway" }}
-              value={cashNow <= 0 ? "Out of cash" : !runway ? "—" : runway.months == null ? "Not burning" : runway.months >= 24 ? "24+ months" : `${runway.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`}
-              loss={cashNow <= 0 || (runway?.months != null && runway.months < 3)}
-              note={!runway ? `Needs a month of history${goLive ? ` — from ${dayLabel(addDays(cutoff, 28))}` : ""}`
-                : <>{runway.burn > 0.5 ? "Burning" : "Growing"} <b>{rpShort(Math.abs(runway.burn))}</b> a month</>}
-              chart={orPending(changeSeries, <TrendBars points={changeSeries} format={rpShort} />, true)} />
             <Tile label="Tax to pay" value={rpShort(tax.due)} view={{ t: "tax" }}
               note={<>Pay by <b>{dayLabel(tax.payBy)}</b></>}
               chart={orPending(series("tax"), <TrendBars points={series("tax")} format={rpShort} />)} />
-            <Tile label="Bank loans" value={rpShort(loans.total)} view={{ t: "loans" }}
-              note={<Vs cur={loans.total} prev={loansPrev.total} goodUp={false} />}
-              chart={orPending(series("loans"), <TrendLine points={series("loans")} format={rpShort} />)} />
           </div>
 
           </>)}
