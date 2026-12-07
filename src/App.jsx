@@ -50,6 +50,7 @@ import RolesPage from "./pages/RolesPage";
 import CompanyProfilePage from "./pages/CompanyProfilePage";
 import RoleDetailPage from "./pages/RoleDetailPage";
 import ApprovalSettingsPage from "./pages/ApprovalSettingsPage";
+import InvoiceTemplatesSettingsPage from "./pages/InvoiceTemplatesSettingsPage";
 import AccountingPreferencesPage from "./pages/AccountingPreferencesPage";
 import JournalTemplatesPage from "./pages/JournalTemplatesPage";
 import CashFlowStructurePage from "./pages/CashFlowStructurePage";
@@ -246,6 +247,7 @@ export default function App() {
                 <Route path="/settings/inventory" element={<Navigate to="/settings/items" replace />} />
                 <Route path="/settings/inventory/stock-movement" element={<Navigate to="/settings/items/stock-movement" replace />} />
                 <Route path="/settings/inventory/locations" element={<Navigate to="/locations" replace />} />
+                <Route path="/settings/invoice-templates" element={<InvoiceTemplatesSettingsPage />} />
                 <Route path="/settings/fixed-assets" element={<FixedAssetsSettingsPage />} />
                 <Route path="/settings/fixed-assets/:tab" element={<FixedAssetsSettingsPage />} />
                 <Route path="/settings/reconciliation" element={<ReconciliationSettingsPage />} />

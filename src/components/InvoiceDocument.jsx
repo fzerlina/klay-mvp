@@ -1,15 +1,17 @@
 import { COMPANY } from "../data/seed/company";
-import { fieldLabel, MATERAI_THRESHOLD } from "../data/seed/invoiceTemplates";
+import { fieldLabel } from "../data/seed/invoiceTemplates";
+import { setupLabel } from "../lib/invoiceTemplateSetup";
 import { shipToAddress, shipsToBilling } from "../state/CustomersContext";
 import { formatDateEn } from "../lib/format";
 import { terbilang } from "../lib/terbilang";
 import "../pages/invoice-create.css";
 import "./invoice-document.css";
 
-// The invoice as it prints: one A4 page drawn from a KLAY template plus this
-// invoice's own field layout, in the invoice's language ("bi" = Bahasa with
-// English underneath, "id", or "en"). Used by the create page preview and
-// the template picker thumbnails, so what the user sees is what the PDF shows.
+// The invoice as it prints: one A4 page drawn from a KLAY template and its
+// saved setup (fields shown + renamed labels), in the invoice's language
+// ("bi" = Bahasa with English underneath, "id", or "en"). Used by the create
+// page preview, the template picker thumbnails and Settings → Invoice
+// templates, so what the user sees is what the PDF shows.
 
 const ID_MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
@@ -49,61 +51,19 @@ const TEXT = {
   },
   discount: { id: "Diskon", en: "Discount" },
   sameAsBilling: { id: "Sama dengan alamat penagihan", en: "Same as billing address" },
-  signDate: { id: "Tanggal & tanda tangan", en: "Date & signature" },
-  approvedE: { id: "Disetujui secara elektronik di KLAY", en: "Approved electronically in KLAY" },
-  preparedE: { id: "Dibuat secara elektronik di KLAY", en: "Prepared electronically in KLAY" },
-  awaiting: { id: "Menunggu persetujuan", en: "Awaiting approval" },
-  notSubmitted: { id: "Belum diajukan", en: "Not yet submitted" },
-  verify: { id: "Cek keaslian dokumen", en: "Verify this document" },
 };
 
-// The issued copy's check code and QR. A stand-in pattern drawn from the
-// invoice number; the engine prints a real QR that opens the saved copy.
-function hashOf(s) {
-  let h = 2166136261;
-  for (const c of String(s || "")) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-function verifyCode(invNo) {
-  return hashOf(invNo).toString(36).toUpperCase().padStart(7, "0").slice(0, 7);
-}
-function QrMark({ seed }) {
-  const n = 21;
-  let h = hashOf(seed) || 1;
-  const cells = [];
-  const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      if (finder(x, y)) continue;
-      h ^= h << 13; h ^= h >>> 17; h ^= h << 5; h >>>= 0;
-      if (h % 2) cells.push(<rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" />);
-    }
-  }
-  const eye = (x, y) => (
-    <g key={`e${x}${y}`}>
-      <rect x={x} y={y} width="7" height="7" />
-      <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
-      <rect x={x + 2} y={y + 2} width="3" height="3" />
-    </g>
-  );
-  return (
-    <svg className="a4-qr" viewBox={`0 0 ${n} ${n}`} shapeRendering="crispEdges" aria-label="QR code">
-      {eye(0, 0)}{eye(n - 7, 0)}{eye(0, n - 7)}
-      {cells}
-    </svg>
-  );
-}
-
-export default function InvoiceDocument({ template, layout, data, lang = "bi", highlight, company = COMPANY }) {
+export default function InvoiceDocument({ template, layout, setup, data, lang = "bi", highlight, company = COMPANY }) {
   const bi = lang === "bi";
   const one = bi ? "id" : lang; // the main language for dates and long text
 
   // A label: Bahasa with a small English line under it when bilingual.
   const L = (key, { upper = false } = {}) => {
     const fmt = (s) => (upper ? s.toUpperCase() : s);
-    if (!bi) return fmt(fieldLabel(key, lang));
-    const idL = fieldLabel(key, "id");
-    const enL = fieldLabel(key, "en");
+    const label = (l) => (setup ? setupLabel(setup, key, l) : fieldLabel(key, l));
+    if (!bi) return fmt(label(lang));
+    const idL = label("id");
+    const enL = label("en");
     if (idL === enL) return fmt(idL);
     return (
       <span className="a4-bi">
@@ -118,12 +78,12 @@ export default function InvoiceDocument({ template, layout, data, lang = "bi", h
   const title = bi ? template.title.id : template.title[lang];
 
   const hl = (key) => (highlight === key ? " a4-hl" : "");
-  const { customer, items = [], approvals = {} } = data;
+  const { customer, items = [] } = data;
   const filled = items.filter((it) => it.desc);
   const totals = invoiceTotals(filled);
-  // Only an approved invoice is issued; until then the PDF is a draft.
-  const issued = data.status === "approved";
-  const showMaterai = !!template.materai && totals.total > MATERAI_THRESHOLD;
+  // Downloading issues the invoice (it gets its number); until then the
+  // preview is a draft.
+  const issued = data.status === "issued";
 
   const detailValue = {
     invNo: data.invNo || "—",
@@ -303,59 +263,7 @@ export default function InvoiceDocument({ template, layout, data, lang = "bi", h
         </div>
       )))}
 
-      {/* Signatures: maker and approver from the approval history; the
-          receiver's box stays empty for a hand signature. */}
-      {(layout.signatures || []).length > 0 && (
-        <div className={`a4-sig-grid${layout.signatures.length > 2 ? " three" : ""}`} style={{ gridTemplateColumns: `repeat(${Math.max(layout.signatures.length, 2)}, 1fr)` }}>
-          {layout.signatures.map((key) => {
-            if (key === "sigReceiver") {
-              return (
-                <div key={key} className={`a4-sig${hl(key)}`}>
-                  <div className="a4-sig-lbl">{L(key)}</div>
-                  <div className="a4-sig-box" />
-                  <div className="a4-sig-name">{customer?.name || "—"}</div>
-                  <div className="a4-sig-role">{tx("signDate")}</div>
-                </div>
-              );
-            }
-            const step = key === "sigMaker" ? approvals.maker : approvals.approver;
-            const signed = !!step?.at;
-            return (
-              <div key={key} className={`a4-sig${hl(key)}`}>
-                <div className="a4-sig-lbl">{L(key)}</div>
-                <div className={`a4-sig-box a4-sig-e${signed ? " signed" : ""}`}>
-                  {key === "sigApprover" && showMaterai && (
-                    <div className="a4-materai">Meterai Rp10.000</div>
-                  )}
-                  {signed ? (
-                    <div className="a4-sig-stamp">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg>
-                      <span>{txLong(key === "sigMaker" ? "preparedE" : "approvedE")}</span>
-                    </div>
-                  ) : (
-                    <div className="a4-sig-wait">{tx(key === "sigMaker" ? "notSubmitted" : "awaiting")}</div>
-                  )}
-                </div>
-                <div className="a4-sig-name">{step?.name || "—"}</div>
-                <div className="a4-sig-role">
-                  {step?.title}{signed && <><br />{fmtDate(step.at, one)}</>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       <div className="a4-footer">
-        {issued && (
-          <div className="a4-verify">
-            <QrMark seed={data.invNo} />
-            <div>
-              <div className="a4-verify-lbl">{tx("verify")}</div>
-              <div className="a4-verify-url">klay.id/v/{verifyCode(data.invNo)}</div>
-            </div>
-          </div>
-        )}
         <div className="a4-footer-contact">{company.legalName} · {company.email} · {company.phone}</div>
       </div>
 

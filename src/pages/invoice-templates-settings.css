@@ -1,0 +1,54 @@
+/* Settings → Invoice Templates (its-*): field switches and label renaming on
+   the left, a live A4 preview on the right. */
+
+.its-scroll{padding-bottom:88px}
+.its-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:28px;padding:0 32px 32px;align-items:start}
+@media (max-width:1180px){.its-body{grid-template-columns:minmax(0,1fr)}.its-preview{position:static}}
+
+/* Template tabs */
+.its-tabs{display:flex;gap:8px;margin-bottom:14px}
+.its-tab{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:140px;padding:8px 14px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);cursor:pointer;font-family:var(--font-sans);text-align:left;transition:border-color var(--transition-fast),box-shadow var(--transition-fast)}
+.its-tab:hover{border-color:var(--color-system-sky)}
+.its-tab.active{border-color:var(--color-action);box-shadow:0 0 0 3px var(--color-action-wash)}
+.its-tab:focus-visible{outline:2px solid var(--color-action);outline-offset:2px}
+.its-tab-name{font-size:14px;line-height:22px;font-weight:600;color:var(--color-text-primary)}
+.its-tab-id{font-size:12px;line-height:18px;color:var(--color-text-tertiary)}
+.its-tab-dot{position:absolute;top:8px;right:10px;width:8px;height:8px;border-radius:50%;background:var(--color-action)}
+
+.its-tpl-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
+.its-tpl-desc{font-size:13px;line-height:20px;color:var(--color-text-secondary)}
+.its-tpl-meta{font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.its-tpl-head .itf-link{flex-shrink:0;margin-top:2px}
+
+/* Sections and field rows */
+.its-sec{background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:4px 0;margin-bottom:12px}
+.its-sec-head,.its-row{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:0 14px}
+.its-sec-head{padding-top:8px;padding-bottom:6px;border-bottom:1px solid var(--color-border-default)}
+.its-sec-title{font-size:13px;line-height:20px;font-weight:600;color:var(--color-text-primary)}
+.its-col-lbl{font-size:11px;line-height:18px;font-weight:500;color:var(--color-text-tertiary);text-transform:uppercase;letter-spacing:.04em}
+.its-row{min-height:44px;padding-top:4px;padding-bottom:4px;transition:background var(--transition-fast)}
+.its-row + .its-row{border-top:1px solid var(--color-surface-sunken)}
+.its-row:hover,.its-row:focus-within{background:var(--color-surface-sunken)}
+.its-field{display:flex;align-items:center;gap:10px;min-width:0}
+.its-field-name{font-size:13px;line-height:20px;color:var(--color-text-primary)}
+.its-row.off .its-field-name{color:var(--color-text-tertiary)}
+.its-lock{flex:0 0 40px;display:flex;align-items:center;justify-content:center;height:20px;color:var(--color-text-disabled);cursor:help}
+.its-lock svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.75}
+.its-label-input{width:100%;min-width:0;height:32px;padding:5px 10px;font-family:var(--font-sans);font-size:13px;line-height:20px;color:var(--color-text-primary);background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-sm)}
+.its-label-input::placeholder{color:var(--color-text-tertiary)}
+.its-label-input:focus{outline:none;border-color:var(--color-action);box-shadow:0 0 0 3px var(--color-action-wash)}
+.its-label-input:disabled{background:transparent;border-color:transparent;cursor:not-allowed}
+.its-label-input:disabled::placeholder{color:var(--color-text-disabled)}
+.its-foot-note{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin:4px 2px 0}
+
+/* Live preview */
+.its-preview{position:sticky;top:16px}
+.its-preview-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.its-preview-lbl{font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-tertiary)}
+.its-preview-doc{max-height:calc(100vh - 170px);overflow:auto;padding:2px 2px 0;border-radius:var(--radius-md)}
+.its-preview-doc .a4-doc{margin:0 auto 4px}
+
+/* Save bar */
+.its-savebar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 32px;background:var(--color-surface-raised);border-top:1px solid var(--color-border-default);box-shadow:0 -4px 12px rgba(8,7,6,.06);z-index:5}
+.its-savebar-note{font-size:13px;line-height:20px;color:var(--color-text-secondary)}
+.its-savebar-btns{display:flex;gap:8px}

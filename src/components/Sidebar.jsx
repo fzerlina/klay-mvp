@@ -73,6 +73,7 @@ const SETTINGS = [
     { key: "ledger", label: "General Settings", to: "/chart-of-accounts" },
     { key: "fixedAssets", label: "Fixed Assets", to: "/settings/fixed-assets" },
     { key: "itemSettings", label: "Items", to: "/settings/items" },
+    { key: "invoiceTemplates", label: "Invoice Templates", to: "/settings/invoice-templates" },
     { key: "reconciliation", label: "Reconciliation", to: "/settings/reconciliation" },
   ] },
 ];

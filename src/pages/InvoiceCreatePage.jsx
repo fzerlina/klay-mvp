@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CUSTOMERS } from "../data/seed/customers";
 import { useInvoices } from "../state/InvoicesContext";
 import { shipToAddress } from "../state/CustomersContext";
@@ -9,11 +9,12 @@ import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
 import { PAYMENT_TERMS } from "../data/seed/moduleSettings";
 import { COMPANY_BANK_ACCOUNTS } from "../data/seed/bankAccounts";
 import {
-  INVOICE_SECTIONS, INVOICE_FIELDS, INVOICE_TEMPLATES, DEFAULT_TEMPLATE_ID,
-  INVOICE_LANGUAGES, DEFAULT_LANGUAGE,
-  getTemplate, layoutFromTemplate, fieldLabel, layoutDiffers, sortFields, MATERAI_THRESHOLD,
+  INVOICE_SECTIONS, INVOICE_TEMPLATES, DEFAULT_TEMPLATE_ID,
+  INVOICE_LANGUAGES, DEFAULT_LANGUAGE, getTemplate,
 } from "../data/seed/invoiceTemplates";
-import { INVOICE_MAKER, INVOICE_APPROVER, newDraftId } from "../lib/invoiceApproval";
+import { useTemplateSetups, layoutFromSetup, setupLabel, TEMPLATE_SETTINGS_PATH } from "../lib/invoiceTemplateSetup";
+import { INVOICE_SAMPLE } from "../lib/invoiceSample";
+import { newDraftId, nextInvoiceNumber } from "../lib/invoiceNumbering";
 import InvoiceDocument, { invoiceTotals, lineNet } from "../components/InvoiceDocument";
 import { terbilang } from "../lib/terbilang";
 import "./modules.css";
@@ -21,13 +22,16 @@ import "./invoice-create.css";
 import "./bill-detail.css";
 import "./invoice-template.css";
 
-// Create Invoice — Manual PDF Invoice Creation (Linear P-TRA-29).
+// Create Invoice — Manual PDF Invoice Creation (Linear P-TRA-29, MVP scope
+// as of 7 Dec 2026).
 //
 // 1. The user picks a KLAY-built template first (gate modal).
 // 2. Then the Bill-style page: fields on the left, the A4 PDF preview on the
-//    right. On this invoice the user may remove or add fields (order stays
-//    the template's); the edits are saved on the invoice (`pdf.layout`) and
-//    never change the template itself.
+//    right. Which fields show and what they're called come from that
+//    template's setup in Settings → Invoice templates; the invoice itself
+//    doesn't change them.
+// 3. No approval in the MVP. Download PDF issues the invoice: it gets its
+//    number and posts. Save Draft keeps it as DRAFT-XXXX.
 
 function CustomerCombobox({ value, onChange, customers }) {
   const [open, setOpen] = useState(false);
@@ -101,35 +105,10 @@ const PRODS = [
 ];
 
 const UNITS = ["unit", "pack", "kg", "service", "buah", "set"];
-const STAGE_LABEL = { draft: "Draft", pending: "Waiting approval", approved: "Approved", sent: "Sent" };
+const STAGE_LABEL = { draft: "Draft", issued: "Issued" };
 const TODAY_ISO = "2025-04-23";
 const CUSTOMER_TERMS = PAYMENT_TERMS.filter((t) => t.customers);
 const RECEIVING_BANKS = COMPANY_BANK_ACCOUNTS.filter((b) => b.active && b.currency === "IDR" && b.group === "operating");
-
-// Sample invoice used to draw the template thumbnails in the picker, shown as
-// an issued (approved) copy.
-const SAMPLE = {
-  status: "approved",
-  approvals: {
-    maker: { ...INVOICE_MAKER, at: "2025-04-23" },
-    approver: { ...INVOICE_APPROVER, at: "2025-04-23" },
-  },
-  invNo: "INV-202504-001",
-  date: TODAY_ISO,
-  due: "2025-05-23",
-  custPO: "PO-RUI-2025-118",
-  deliveryNote: "SJ-2025-0412",
-  reference: "KTR-RUI-2025-03",
-  servicePeriod: "1–30 Apr 2025",
-  terms: "NET 30",
-  deliveryDate: "2025-04-25",
-  customer: CUSTOMERS[0],
-  items: [
-    { desc: "Division A — Premium Retail Pack", sku: "DIV-A-PREM", qty: 12, unit: "pack", price: 2500000, discount: 5 },
-    { desc: "Setup & Training Service", sku: "SVC-SETUP", qty: 1, unit: "service", price: 2000000, discount: 0 },
-  ],
-  bankAccount: RECEIVING_BANKS[0],
-};
 
 function fmtNum(n) {
   if (!n) return "0";
@@ -152,12 +131,11 @@ function addDays(iso, n) {
 }
 
 const XSvg = () => <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>;
-const LockSvg = () => <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>;
 const PlusSvg = () => <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
 
-// One field of the invoice. Fields keep the template's order; the user can
-// only remove them (unless locked) or add them back from the menu.
-function FieldRow({ fieldKey, label, locked, onRemove, onHover, children }) {
+// One field of the invoice, as the template setup names it. Hovering it
+// lights the same field on the PDF preview.
+function FieldRow({ fieldKey, label, onHover, children }) {
   return (
     <div
       className="itf-row"
@@ -171,50 +149,15 @@ function FieldRow({ fieldKey, label, locked, onRemove, onHover, children }) {
         <label>{label}</label>
         {children}
       </div>
-      {locked ? (
-        <span className="itf-lock" title="Required on every invoice — can't be removed"><LockSvg /></span>
-      ) : (
-        <button type="button" className="itf-remove" aria-label={`Remove ${label}`} title="Remove from this invoice" onClick={onRemove}>
-          <XSvg />
-        </button>
-      )}
     </div>
   );
 }
 
-function AddFieldMenu({ options, onAdd, labelFor, noun = "field" }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
-  if (!options.length) return null;
-  return (
-    <div className="itf-add" ref={ref}>
-      <button type="button" className="itf-add-btn" onClick={() => setOpen((o) => !o)}>
-        <PlusSvg /> Add {noun}
-      </button>
-      {open && (
-        <div className="itf-add-pop" role="menu">
-          {options.map((k) => (
-            <button key={k} type="button" role="menuitem" className="itf-add-item" onClick={() => { onAdd(k); setOpen(false); }}>
-              {labelFor(k)}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TemplateThumb({ template }) {
+function TemplateThumb({ template, setup }) {
   return (
     <div className="itf-thumb" aria-hidden>
       <div className="itf-thumb-scale">
-        <InvoiceDocument template={template} layout={template.layout} data={SAMPLE} lang={DEFAULT_LANGUAGE} />
+        <InvoiceDocument template={template} layout={layoutFromSetup(setup)} setup={setup} data={INVOICE_SAMPLE} lang={DEFAULT_LANGUAGE} />
       </div>
     </div>
   );
@@ -224,16 +167,16 @@ export default function InvoiceCreatePage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const mode = params.get("mode") === "upload" ? "upload" : "manual";
-  const { invoices, addInvoice, updateInvoice, approveInvoice, withdrawInvoice, sendInvoice } = useInvoices();
+  const { invoices, addInvoice } = useInvoices();
+  const setups = useTemplateSetups();
 
-  // Lifecycle (Document Engine): draft → waiting approval → approved (issued).
-  // A draft never uses a number; the number and the PDF come at approval.
+  // Lifecycle (MVP): draft → issued. A draft never uses a number;
+  // downloading the PDF issues the invoice, numbers it and posts it.
   const [draftId] = useState(newDraftId);
   const [recordId, setRecordId] = useState(null);
   const record = invoices.find((i) => i.id === recordId);
-  const stage = record?.approval || "draft"; // "draft" | "pending" | "approved" | "sent"
+  const stage = record ? "issued" : "draft";
   const locked = stage !== "draft";
-  const [submitOpen, setSubmitOpen] = useState(false);
 
   // Entry gates: pick a template first (skipped when KLAY ships only one),
   // then — for "Upload PO Customer" — the upload gate.
@@ -246,8 +189,9 @@ export default function InvoiceCreatePage() {
 
   const [templateId, setTemplateId] = useState(DEFAULT_TEMPLATE_ID);
   const template = getTemplate(templateId);
-  const [layout, setLayout] = useState(() => layoutFromTemplate(getTemplate(DEFAULT_TEMPLATE_ID)));
-  const [pendingTemplate, setPendingTemplate] = useState(null);
+  // The template's saved setup decides the fields and their labels.
+  const setup = setups[templateId];
+  const layout = useMemo(() => layoutFromSetup(setup), [setup]);
   const [hoverField, setHoverField] = useState(null);
 
   const [scanning, setScanning] = useState(false);
@@ -273,31 +217,19 @@ export default function InvoiceCreatePage() {
   const [attachments, setAttachments] = useState([]);
   const [bankId, setBankId] = useState(RECEIVING_BANKS[0]?.id || "");
 
-  // Send modal
-  const [sendOpen, setSendOpen] = useState(false);
-  const [sendEmail, setSendEmail] = useState("");
-  const [sendCC, setSendCC] = useState("");
-  const [sendMsg, setSendMsg] = useState("Our invoice is attached — please arrange payment.");
-  const [sendSuccess, setSendSuccess] = useState(false);
-
   const customer = useMemo(() => CUSTOMERS.find((c) => c.id === custId), [custId]);
   const bankAccount = RECEIVING_BANKS.find((b) => b.id === bankId);
   const filledItems = items.filter((it) => it.desc);
   const totals = invoiceTotals(filledItems);
-  const edited = layoutDiffers(template, layout);
 
-  // The draft id until approval gives the real number.
-  const invNo = record && record.invNo !== "—" ? record.invNo : draftId;
-  const numbered = invNo !== draftId;
-  const approvals = record?.approvals || {
-    maker: { ...INVOICE_MAKER, at: null },
-    approver: { ...INVOICE_APPROVER, at: null },
-  };
-  const showMaterai = !!template.materai && totals.total > MATERAI_THRESHOLD;
+  // The draft id until downloading gives the real number.
+  const invNo = record ? record.invNo : draftId;
+  const nextNo = nextInvoiceNumber(invoices, date);
 
+  // A template whose setup has no Discount column can't carry line discounts.
   useEffect(() => {
-    if (customer) setSendEmail(customer.contacts?.[0]?.email || "");
-  }, [customer]);
+    if (!layout.lines.includes("discount")) setItems((p) => (p.some((it) => Number(it.discount)) ? p.map((it) => ({ ...it, discount: 0 })) : p));
+  }, [layout]);
 
   function showToast(msg) {
     setToast(msg);
@@ -324,52 +256,25 @@ export default function InvoiceCreatePage() {
   }
 
   // ── Template ──────────────────────────────────────────────────────
-  function applyTemplate(id) {
-    const t = getTemplate(id);
-    setTemplateId(id);
-    setLayout(layoutFromTemplate(t));
-    if (!t.layout.lines.includes("discount")) setItems((p) => p.map((it) => ({ ...it, discount: 0 })));
-  }
   function confirmGateTemplate(id = gateChoice) {
     if (!templateChosen) {
-      applyTemplate(id);
+      setTemplateId(id);
       setTemplateChosen(true);
       setGate(mode === "upload" ? "upload" : null);
       return;
     }
     setGate(null);
-    requestTemplateSwitch(id);
+    switchTemplate(id);
   }
   function closeTemplateGate() {
     if (templateChosen) setGate(null);
     else navigate("/invoices");
   }
-  function requestTemplateSwitch(id) {
+  // Values typed so far stay; only the fields shown change.
+  function switchTemplate(id) {
     if (id === templateId) return;
-    if (edited) setPendingTemplate(id);
-    else { applyTemplate(id); showToast(`Switched to the ${getTemplate(id).name} template`); }
-  }
-  function resetToTemplate() {
-    applyTemplate(templateId);
-    showToast("Fields reset to the template");
-  }
-
-  // ── Layout edits (this invoice only) ─────────────────────────────
-  function removeField(section, key) {
-    if (INVOICE_FIELDS[key]?.locked) return;
-    setLayout((l) => ({ ...l, [section]: l[section].filter((k) => k !== key) }));
-    if (key === "discount" && items.some((it) => Number(it.discount))) {
-      setItems((p) => p.map((it) => ({ ...it, discount: 0 })));
-      showToast("Discount column removed — line discounts cleared");
-    }
-    setHoverField(null);
-  }
-  // An added field goes into its fixed place, not at the end.
-  function addField(section, key) {
-    setLayout((l) => ({ ...l, [section]: sortFields([...l[section], key]) }));
-  }
-  function availableFields(section) {
-    return Object.keys(INVOICE_FIELDS).filter((k) => INVOICE_FIELDS[k].section === section && !layout[section].includes(k));
+    setTemplateId(id);
+    showToast(`Switched to the ${getTemplate(id).name} template`);
   }
 
   // ── Upload customer PO → AI prefill ──────────────────────────────
@@ -419,8 +324,8 @@ export default function InvoiceCreatePage() {
     setAttachments((p) => p.filter((_, idx) => idx !== i));
   }
 
-  // ── Save / send ──────────────────────────────────────────────────
-  function buildDraft(submit = false) {
+  // ── Save draft / download ────────────────────────────────────────
+  function buildDraft(issue = false) {
     if (!customer) return null;
     return {
       customer: customer.id,
@@ -429,11 +334,7 @@ export default function InvoiceCreatePage() {
       custEmail: customer.contacts?.[0]?.email || "",
       custPO: custPO || "—",
       draftId,
-      approval: submit ? "pending" : "draft",
-      approvals: {
-        maker: { ...INVOICE_MAKER, at: submit ? TODAY_ISO : null },
-        approver: { ...INVOICE_APPROVER, at: null },
-      },
+      approval: issue ? "issued" : "draft",
       date,
       due,
       dpp: totals.total,
@@ -443,7 +344,10 @@ export default function InvoiceCreatePage() {
       memo,
       pdf: {
         templateId,
+        // The setup as it was when this invoice was made, so a later change
+        // in Settings doesn't rewrite an issued invoice.
         layout,
+        labels: setup.labels,
         terms,
         deliveryDate,
         salesperson,
@@ -460,59 +364,37 @@ export default function InvoiceCreatePage() {
     if (!filledItems.length) { showToast("Add at least 1 item"); return false; }
     return true;
   }
-  // Add the invoice the first time; after "Withdraw" it already exists.
-  function persist(submit) {
-    const draft = buildDraft(submit);
-    if (recordId) updateInvoice(recordId, draft);
-    else setRecordId(addInvoice(draft).id);
-  }
   function onSaveDraft() {
     if (!checkReady()) return;
-    persist(false);
+    addInvoice(buildDraft(false));
     showToast("Draft saved");
     setTimeout(() => navigate("/invoices"), 600);
   }
-  function onOpenSubmit() {
+  // Downloading issues the invoice: it is numbered and posted, and the PDF
+  // is the copy on record. Later downloads give the same copy.
+  function onDownload() {
+    if (record) { showToast(`Downloaded ${record.invNo}.pdf`); return; }
     if (!checkReady()) return;
-    setSubmitOpen(true);
-  }
-  function onConfirmSubmit() {
-    persist(true);
-    setSubmitOpen(false);
-    showToast(`Submitted to ${INVOICE_APPROVER.name} for approval`);
-  }
-  function onWithdraw() {
-    withdrawInvoice(recordId);
-    showToast("Withdrawn — the invoice is a draft again");
-  }
-  function onApprove() {
-    approveInvoice(recordId, { at: TODAY_ISO });
-    showToast("Approved — invoice numbered and PDF issued");
-  }
-  function onOpenSend() {
-    setSendOpen(true);
-    setSendSuccess(false);
-  }
-  function onConfirmSend() {
-    sendInvoice(recordId, { channel: "email" });
-    setSendSuccess(true);
-    setTimeout(() => { setSendOpen(false); navigate("/invoices"); }, 1400);
+    const rec = addInvoice(buildDraft(true));
+    setRecordId(rec.id);
+    showToast(`Issued as ${rec.invNo} — ${rec.invNo}.pdf downloaded`);
   }
 
   const canSubmit = !!customer && filledItems.length > 0 && totals.total > 0;
-  // The form speaks the app's language; the PDF follows `lang`.
-  const L = (key) => fieldLabel(key, "en");
+  // The form speaks the app's language, using the setup's English labels;
+  // the PDF follows `lang`.
+  const L = (key) => setupLabel(setup, key, "en");
 
   // ── Field controls (left form) ───────────────────────────────────
   function control(key) {
     switch (key) {
       case "invNo":
-        return numbered ? (
+        return record ? (
           <div className="itf-static itf-mono itf-strong">{invNo}</div>
         ) : (
           <div className="itf-static">
             <span className="itf-mono">{draftId}</span>
-            <span className="itf-static-note">Number given on approval</span>
+            <span className="itf-static-note">Numbered when you download · next {nextNo}</span>
           </div>
         );
       case "date":
@@ -561,27 +443,6 @@ export default function InvoiceCreatePage() {
         );
       case "notes":
         return <textarea value={memo} onChange={(e) => setMemo(e.target.value)} rows={3} placeholder="Payment instructions or a note to the customer…" />;
-      case "sigMaker":
-        return (
-          <div className="itf-static">
-            <span>{INVOICE_MAKER.name} · {INVOICE_MAKER.title}</span>
-            <span className="itf-static-note">{approvals.maker.at ? "Signed when submitted" : "Signed when you submit"}</span>
-          </div>
-        );
-      case "sigApprover":
-        return (
-          <div className="itf-static itf-static-col">
-            <div className="itf-static-line">
-              <span>{INVOICE_APPROVER.name} · {INVOICE_APPROVER.title}</span>
-              <span className="itf-static-note">Signed when approved</span>
-            </div>
-            {showMaterai && (
-              <span className="itf-static-sub">Meterai box added: the total is above Rp {fmtNum(MATERAI_THRESHOLD)}</span>
-            )}
-          </div>
-        );
-      case "sigReceiver":
-        return <div className="itf-static">A blank box for the customer to sign and date</div>;
       default:
         return null;
     }
@@ -642,40 +503,18 @@ export default function InvoiceCreatePage() {
       return (
         <div key={section.key} className="form-sec card">
           <div className="form-sec-title">Line items</div>
-          <div className="itf-cols">
-            <span className="itf-cols-lbl">Columns on the PDF</span>
-            <div className="itf-chips">
-              {keys.map((k) => {
-                const locked = INVOICE_FIELDS[k].locked;
-                return (
-                  <span
-                    key={k}
-                    className={`itf-chip${locked ? " locked" : ""}`}
-                    data-col-chip={k}
-                    onMouseEnter={() => setHoverField(k)}
-                    onMouseLeave={() => setHoverField(null)}
-                    onFocus={() => setHoverField(k)}
-                    onBlur={() => setHoverField(null)}
-                  >
-                    {L(k)}
-                    {locked ? (
-                      <span className="itf-chip-lock" title="Required column"><LockSvg /></span>
-                    ) : (
-                      <button type="button" className="itf-chip-x" aria-label={`Remove ${L(k)} column`} onClick={() => removeField("lines", k)}><XSvg /></button>
-                    )}
-                  </span>
-                );
-              })}
-              <AddFieldMenu options={availableFields("lines")} onAdd={(k) => addField("lines", k)} labelFor={L} noun="column" />
-            </div>
-          </div>
-
           <div className="items-wrap">
             <table>
               <thead>
                 <tr>
                   {keys.map((k) => (
-                    <th key={k} className={`${colNumeric[k] ? "r" : ""}${hoverField === k ? " itf-col-hl" : ""}`} style={k === "desc" ? { width: "34%" } : k === "lineNo" ? { width: 40 } : undefined}>
+                    <th
+                      key={k}
+                      className={`${colNumeric[k] ? "r" : ""}${hoverField === k ? " itf-col-hl" : ""}`}
+                      style={k === "desc" ? { width: "34%" } : k === "lineNo" ? { width: 40 } : undefined}
+                      onMouseEnter={() => setHoverField(k)}
+                      onMouseLeave={() => setHoverField(null)}
+                    >
                       {L(k)}
                     </th>
                   ))}
@@ -705,32 +544,21 @@ export default function InvoiceCreatePage() {
     return (
       <div key={section.key} className="form-sec card">
         <div className="form-sec-title">{section.label}</div>
-        {keys.length === 0 && <div className="itf-empty">Not shown on this invoice.</div>}
         <div className="itf-rows">
           {keys.map((k) => (
-            <FieldRow
-              key={k}
-              fieldKey={k}
-              label={L(k)}
-              locked={INVOICE_FIELDS[k].locked}
-              onRemove={() => removeField(section.key, k)}
-              onHover={setHoverField}
-            >
+            <FieldRow key={k} fieldKey={k} label={L(k)} onHover={setHoverField}>
               {control(k)}
             </FieldRow>
           ))}
         </div>
-        <AddFieldMenu options={availableFields(section.key)} onAdd={(k) => addField(section.key, k)} labelFor={L} />
       </div>
     );
   }
 
   const docData = {
     invNo, date, due, custPO, terms, deliveryDate, salesperson, reference, deliveryNote, servicePeriod,
-    customer, items, bankAccount, notes: memo,
-    approvals, status: stage === "sent" ? "approved" : stage,
+    customer, items, bankAccount, notes: memo, status: stage,
   };
-  const approverLabel = `${INVOICE_APPROVER.name} (${INVOICE_APPROVER.title})`;
 
   return (
     <div className={`bd-page bd-create${gate ? " gate-only" : ""}`}>
@@ -760,19 +588,11 @@ export default function InvoiceCreatePage() {
         {/* Form (left) */}
         <div className="bd-form">
           <div className="bd-form-body">
-            {stage === "pending" && (
-              <div className="itf-stage pending" role="status">
-                <div className="itf-stage-title">Waiting for approval</div>
+            {stage === "issued" && (
+              <div className="itf-stage issued" role="status">
+                <div className="itf-stage-title">Issued · {invNo}</div>
                 <div className="itf-stage-sub">
-                  Submitted to {approverLabel}. The invoice gets its number and the PDF is issued once it's approved. Withdraw it to make changes.
-                </div>
-              </div>
-            )}
-            {(stage === "approved" || stage === "sent") && (
-              <div className="itf-stage approved" role="status">
-                <div className="itf-stage-title">{stage === "sent" ? "Sent" : "Approved"} · {invNo}</div>
-                <div className="itf-stage-sub">
-                  Approved by {approverLabel}. The PDF is issued and saved; any change now needs a revision.
+                  The PDF is downloaded and the invoice is posted under this number. Any change now needs a credit note.
                 </div>
               </div>
             )}
@@ -781,10 +601,8 @@ export default function InvoiceCreatePage() {
               <div className="itf-tplbar-main">
                 <span className="itf-tplbar-lbl">Template</span>
                 <span className="itf-tplbar-name">{template.name}</span>
-                {edited && <span className="itf-tplbar-edited">Edited for this invoice</span>}
               </div>
               <div className="itf-tplbar-actions">
-                {edited && <button type="button" className="itf-link" onClick={resetToTemplate}>Reset to template</button>}
                 <button type="button" className="itf-link" onClick={() => { setGateChoice(templateId); setGate("template"); }}>Change template</button>
               </div>
               <div className="itf-lang" role="radiogroup" aria-label="PDF language">
@@ -806,7 +624,10 @@ export default function InvoiceCreatePage() {
               </div>
             </div>
             <div className="itf-hint">
-              Removing or adding fields changes this invoice only. The {template.name} template stays the same.
+              Fields and labels come from the {template.name} template setup.{" "}
+              <Link className="itf-hint-link" to={`${TEMPLATE_SETTINGS_PATH}?template=${templateId}`} target="_blank" rel="noopener">
+                Edit in Settings
+              </Link>
             </div>
 
             {!aiFilled && (
@@ -821,11 +642,11 @@ export default function InvoiceCreatePage() {
                   <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: "currentColor" }}><path d="M12 2L2 7l10 5 10-5-10-5z" /></svg>
                   Auto-filled from the customer PO
                 </div>
-                <div className="ai-fill-banner-sub">Check each field before sending.</div>
+                <div className="ai-fill-banner-sub">Check each field before you download.</div>
               </div>
             )}
 
-            {INVOICE_SECTIONS.map(renderSection)}
+            {INVOICE_SECTIONS.filter((s) => layout[s.key].length > 0).map(renderSection)}
 
             <div className="form-sec card">
               <div className="form-sec-title">Attachments</div>
@@ -853,7 +674,7 @@ export default function InvoiceCreatePage() {
                   <span className="bd-je-status ok" style={{ marginLeft: 8 }}>Balanced</span>
                 </div>
                 <div className="bd-je-hint" style={{ marginBottom: 10 }}>
-                  What this invoice writes to the General Ledger when it's approved, under the same number. Read-only — edit the fields above to change.
+                  What this invoice writes to the General Ledger when it's issued (on download), under the same number. Read-only — edit the fields above to change.
                 </div>
                 <table className="bd-je-table">
                   <thead><tr><th>Account</th><th className="r">Debit</th><th className="r">Credit</th></tr></thead>
@@ -897,21 +718,21 @@ export default function InvoiceCreatePage() {
               </div>
               <label className="itf-prev-tpl">
                 <span>Template</span>
-                <select value={templateId} onChange={(e) => requestTemplateSwitch(e.target.value)} disabled={locked}>
+                <select value={templateId} onChange={(e) => switchTemplate(e.target.value)} disabled={locked}>
                   {INVOICE_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </label>
               <button
                 className="a4-download-btn"
-                disabled={!numbered}
-                title={numbered ? "Download the issued PDF" : "The PDF is issued after approval"}
-                onClick={() => showToast(`Downloaded ${invNo}.pdf — the issued copy`)}
+                disabled={!record && !canSubmit}
+                title={record ? "Download the issued PDF again" : `Issues the invoice as ${nextNo} and downloads the PDF`}
+                onClick={onDownload}
               >
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
                 Download PDF
               </button>
             </div>
-            <InvoiceDocument template={template} layout={layout} data={docData} lang={lang} highlight={hoverField} />
+            <InvoiceDocument template={template} layout={layout} setup={setup} data={docData} lang={lang} highlight={hoverField} />
           </div>
         </div>
       </div>
@@ -939,46 +760,27 @@ export default function InvoiceCreatePage() {
       <div className="bd-actionbar">
         <div className="bd-actionbar-note">
           {stage === "draft" && (canSubmit
-            ? `Ready to submit · ${template.name} template${edited ? " (edited)" : ""} · approver ${approverLabel}`
+            ? `${template.name} template · downloading issues it as ${nextNo} and posts it`
             : "Pick a customer and add at least one item to continue")}
-          {stage === "pending" && `Waiting for ${approverLabel} to approve`}
-          {stage === "approved" && `Issued as ${invNo} · ready to send`}
-          {stage === "sent" && `Sent · ${invNo}`}
+          {stage === "issued" && `Issued · ${invNo}`}
         </div>
         <div className="bd-actionbar-buttons">
-          {stage === "draft" && (
+          {stage === "draft" ? (
             <>
               <button className="drawer-btn ghost" onClick={() => navigate("/invoices")}>Cancel</button>
               <button className="drawer-btn ghost" onClick={onSaveDraft} disabled={!canSubmit}>
                 <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v14a2 2 0 01-2 2z" /></svg>
                 Save Draft
               </button>
-              <button className="drawer-btn primary" onClick={onOpenSubmit} disabled={!canSubmit}>
-                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
-                Submit for approval
+              <button className="drawer-btn primary" onClick={onDownload} disabled={!canSubmit}>
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Download PDF
               </button>
             </>
-          )}
-          {stage === "pending" && (
+          ) : (
             <>
-              <button className="drawer-btn ghost" onClick={() => navigate("/invoices")}>Back to invoices</button>
-              <button className="drawer-btn ghost" onClick={onWithdraw}>Withdraw</button>
-              <button className="drawer-btn primary" onClick={onApprove} title="Prototype only: approve as the approver to see the issued invoice">
-                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
-                Approve as {INVOICE_APPROVER.name}
-                <span className="itf-demo-tag">Demo</span>
-              </button>
-            </>
-          )}
-          {(stage === "approved" || stage === "sent") && (
-            <>
-              <button className="drawer-btn ghost" onClick={() => navigate("/invoices")}>Back to invoices</button>
-              {stage === "approved" && (
-                <button className="drawer-btn primary" onClick={onOpenSend}>
-                  <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
-                  Send Invoice
-                </button>
-              )}
+              <button className="drawer-btn ghost" onClick={onDownload}>Download again</button>
+              <button className="drawer-btn primary" onClick={() => navigate("/invoices")}>Back to invoices</button>
             </>
           )}
         </div>
@@ -992,7 +794,7 @@ export default function InvoiceCreatePage() {
             <div className="bd-modal-head">
               <div>
                 <div className="bd-modal-title" id="itf-gate-title">Choose an invoice template</div>
-                <div className="bd-modal-sub">The template sets which fields the PDF shows. You can still remove or add fields on this invoice.</div>
+                <div className="bd-modal-sub">Each template shows the fields and labels saved for it in Settings → Invoice templates.</div>
               </div>
               <button className="bd-modal-close" onClick={closeTemplateGate} aria-label="Close"><XSvg /></button>
             </div>
@@ -1008,7 +810,7 @@ export default function InvoiceCreatePage() {
                     onClick={() => setGateChoice(t.id)}
                     onDoubleClick={() => { setGateChoice(t.id); confirmGateTemplate(t.id); }}
                   >
-                    <TemplateThumb template={t} />
+                    <TemplateThumb template={t} setup={setups[t.id]} />
                     <div className="itf-tpl-meta">
                       <div className="itf-tpl-name">
                         {t.name}
@@ -1037,7 +839,7 @@ export default function InvoiceCreatePage() {
             <div className="bd-modal-head">
               <div>
                 <div className="bd-modal-title">Upload the customer PO</div>
-                <div className="bd-modal-sub">We'll read the PO and fill in the invoice for you. You review every field before sending.</div>
+                <div className="bd-modal-sub">We'll read the PO and fill in the invoice for you. You review every field before downloading.</div>
               </div>
               <button className="bd-modal-close" onClick={() => setGate(null)} aria-label="Close"><XSvg /></button>
             </div>
@@ -1058,110 +860,10 @@ export default function InvoiceCreatePage() {
         </>
       )}
 
-      {/* ── Confirm template switch when fields were edited ────────── */}
-      {pendingTemplate && (
-        <>
-          <div className="bd-overlay" onClick={() => setPendingTemplate(null)} />
-          <div className="bd-modal" role="dialog" aria-modal="true">
-            <div className="bd-modal-head">
-              <div>
-                <div className="bd-modal-title">Switch to {getTemplate(pendingTemplate).name}?</div>
-                <div className="bd-modal-sub">You changed the fields on this invoice. Switching template replaces them with the {getTemplate(pendingTemplate).name} layout. The values you typed stay.</div>
-              </div>
-              <button className="bd-modal-close" onClick={() => setPendingTemplate(null)} aria-label="Close"><XSvg /></button>
-            </div>
-            <div className="bd-modal-foot">
-              <button className="bd-modal-btn ghost" onClick={() => setPendingTemplate(null)}>Keep my fields</button>
-              <button
-                className="bd-modal-btn primary"
-                onClick={() => { applyTemplate(pendingTemplate); showToast(`Switched to the ${getTemplate(pendingTemplate).name} template`); setPendingTemplate(null); }}
-              >
-                Switch template
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
       {/* Product suggestions for the line description */}
       <datalist id="itf-products">
         {PRODS.map((p) => <option key={p.id} value={p.name}>{p.sku} · Rp {fmtNum(p.price)}</option>)}
       </datalist>
-
-      {/* ── Submit for approval ─────────────────────────────────── */}
-      {submitOpen && (
-        <div className="modal-overlay open" onClick={() => setSubmitOpen(false)}>
-          <div className="modal-box" role="dialog" aria-modal="true" aria-labelledby="itf-submit-title" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title" id="itf-submit-title">Submit for approval</div>
-            <div className="modal-sub">
-              {customer?.name} · Rp {fmtNum(totals.total)}
-            </div>
-            <ol className="itf-steps">
-              <li className="done">
-                <span className="itf-step-who">{INVOICE_MAKER.name} · {INVOICE_MAKER.title}</span>
-                <span className="itf-step-what">Prepared by you. Your signature box is filled when you submit.</span>
-              </li>
-              <li>
-                <span className="itf-step-who">{INVOICE_APPROVER.name} · {INVOICE_APPROVER.title}</span>
-                <span className="itf-step-what">Approves. That gives the invoice its number, posts it, and issues the PDF.</span>
-              </li>
-            </ol>
-            <div className="itf-send-note">
-              Until then it stays {draftId}: no number is used, and you can withdraw it to make changes.
-              {showMaterai && " The PDF has a meterai box because the total is above Rp 5.000.000."}
-            </div>
-            <div className="modal-footer">
-              <button className="modal-cancel" onClick={() => setSubmitOpen(false)}>Cancel</button>
-              <button className="modal-confirm" onClick={onConfirmSubmit}>
-                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
-                Submit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Send modal ───────────────────────────────────────────── */}
-      {sendOpen && (
-        <div className="modal-overlay open" onClick={() => !sendSuccess && setSendOpen(false)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            {sendSuccess ? (
-              <div className="send-success">
-                <div className="send-success-icon"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg></div>
-                <div className="send-success-title">Invoice sent</div>
-                <div className="send-success-sub">Going back to the invoice list…</div>
-              </div>
-            ) : (
-              <>
-                <div className="modal-title">Send Invoice</div>
-                <div className="modal-sub">The invoice will be emailed to the customer with the PDF attached.</div>
-                <div className="fld">
-                  <label>Send to</label>
-                  <input type="email" value={sendEmail} onChange={(e) => setSendEmail(e.target.value)} placeholder="email@customer.id" />
-                </div>
-                <div className="fld">
-                  <label>CC (optional)</label>
-                  <input type="email" value={sendCC} onChange={(e) => setSendCC(e.target.value)} placeholder="cc@yourcompany.id" />
-                </div>
-                <div className="fld">
-                  <label>Message</label>
-                  <textarea value={sendMsg} onChange={(e) => setSendMsg(e.target.value)} />
-                </div>
-                <div className="itf-send-note">
-                  Attached: {invNo}.pdf, the copy issued at approval.
-                </div>
-                <div className="modal-footer">
-                  <button className="modal-cancel" onClick={() => setSendOpen(false)}>Cancel</button>
-                  <button className="modal-confirm" onClick={onConfirmSend}>
-                    <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
-                    Send now
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
 
       {toast && <div className="toast show">{toast}</div>}
     </div>

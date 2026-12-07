@@ -40,7 +40,7 @@ function shortName(name) {
   return tokens.slice(0, 2).join(" ");
 }
 
-const APPROVAL_LABEL = { sent: "Sent", draft: "Draft", pending: "Waiting approval", approved: "Approved", auto: "Auto", anomaly: "Anomaly" };
+const APPROVAL_LABEL = { sent: "Sent", draft: "Draft", issued: "Issued", auto: "Auto", anomaly: "Anomaly" };
 const PAY_LABEL = { paid: "Paid", overdue: "Overdue", unpaid: "Unpaid" };
 
 // ── Klay command bar: intent + filter parsing (mock; replace with LLM later) ──
@@ -314,10 +314,8 @@ function LedgerRow({ r, bucket, isChecked, onCheck, onClick, onKebab, isSelected
           </>
         ) : isPaid ? (
           <span className="lg-cell-status-marker success"><span className="dot" />Paid</span>
-        ) : r.approval === "pending" ? (
-          <span className="lg-cell-status-marker"><span className="dot" />Waiting approval</span>
-        ) : r.approval === "approved" ? (
-          <span className="lg-cell-status-marker"><span className="dot" />Approved · not sent</span>
+        ) : r.approval === "issued" ? (
+          <span className="lg-cell-status-marker"><span className="dot" />Issued · not sent</span>
         ) : isDraft ? (
           <span className="lg-cell-status-marker"><span className="dot" />Not yet sent</span>
         ) : (
@@ -648,15 +646,16 @@ export default function InvoicesPage() {
   const [highlightedRef, setHighlightedRef] = useState(null);
   const klayInputRef = useRef(null);
 
-  // Promote N drafts to auto, then flag a few non-auto invoices as anomalies
+  // Promote N drafts to auto, then flag a few non-auto invoices as anomalies.
+  // Invoices made from a template on this page (`pdf`) are left as they are.
   const allRows = useMemo(() => {
     const drafts = invoices
-      .filter((i) => i.approval === "draft")
+      .filter((i) => i.approval === "draft" && !i.pdf)
       .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
       .slice(0, AUTO_PROCESSED_COUNT);
     const autoIds = new Set(drafts.map((i) => i.id));
     const anomalyCandidates = invoices
-      .filter((i) => !autoIds.has(i.id) && (i.approval === "sent" || i.approval === "draft"))
+      .filter((i) => !autoIds.has(i.id) && !i.pdf && (i.approval === "sent" || i.approval === "draft"))
       .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
       .slice(0, ANOMALY_COUNT);
     const anomalyIndex = new Map(anomalyCandidates.map((i, k) => [i.id, k]));

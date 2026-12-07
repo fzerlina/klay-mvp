@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, useCallback } from "react";
 import { INVOICES as SEED_INVOICES } from "../data/seed/invoices";
-import { INVOICE_MAKER, INVOICE_APPROVER, nextInvoiceNumber } from "../lib/invoiceApproval";
+import { nextInvoiceNumber } from "../lib/invoiceNumbering";
 
 const InvoicesContext = createContext(null);
 
@@ -35,20 +35,17 @@ export function InvoicesProvider({ children }) {
         time,
       },
     ];
-    if (draft.approval === "pending") {
-      audit.push({
-        type: "submitted",
-        action: `Submitted for approval to ${INVOICE_APPROVER.name} (${INVOICE_APPROVER.title})`,
-        by: INVOICE_MAKER.name,
-        date,
-        time,
-      });
+    // Downloading the PDF issues the invoice: it gets its ADR-046 number
+    // (Document Engine) and posts. A saved draft keeps its DRAFT-XXXX id.
+    const issuing = draft.approval === "issued";
+    const invNo = issuing ? nextInvoiceNumber(invoices, draft.date) : draft.invNo || "—";
+    if (issuing) {
+      audit.push({ type: "issued", action: `Issued as ${invNo} — PDF downloaded`, by: "Sarah Wijaya", date, time });
     }
     const record = {
       id,
-      invNo: draft.invNo || "—",
+      invNo,
       draftId: draft.draftId,
-      approvals: draft.approvals,
       custPO: draft.custPO || "—",
       customer: draft.customer,
       customerName: draft.customerName,
@@ -63,85 +60,15 @@ export function InvoicesProvider({ children }) {
       isAI: !!draft.fromAI,
       items: draft.items,
       memo: draft.memo || "",
-      // The PDF this invoice prints with: the KLAY template it started from
-      // plus this invoice's own field layout (never written back to the
-      // template). Absent on seed invoices, which predate templates.
+      // The PDF this invoice prints with: the KLAY template and the setup
+      // (fields + labels) saved for it when the invoice was made. Absent on
+      // seed invoices, which predate templates.
       ...(draft.pdf ? { pdf: draft.pdf } : {}),
       audit,
     };
     setInvoices((prev) => [record, ...prev]);
     return record;
   }, [invoices]);
-
-  // Save an existing draft again (after "Withdraw"), and optionally submit it.
-  const updateInvoice = useCallback((id, draft) => {
-    const { date, time } = isoNow();
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id || inv.approval !== "draft") return inv;
-        const submitting = draft.approval === "pending";
-        return {
-          ...inv,
-          custPO: draft.custPO || "—",
-          customer: draft.customer,
-          customerName: draft.customerName,
-          custCode: draft.custCode || "",
-          custEmail: draft.custEmail || "",
-          date: draft.date,
-          due: draft.due,
-          dpp: draft.dpp,
-          total: draft.total,
-          items: draft.items,
-          memo: draft.memo || "",
-          approvals: draft.approvals,
-          approval: draft.approval || "draft",
-          ...(draft.pdf ? { pdf: draft.pdf } : {}),
-          audit: submitting
-            ? [...inv.audit, { type: "submitted", action: `Submitted for approval to ${INVOICE_APPROVER.name} (${INVOICE_APPROVER.title})`, by: INVOICE_MAKER.name, date, time }]
-            : inv.audit,
-        };
-      }),
-    );
-  }, []);
-
-  // Approval posts the invoice: it gets its ADR-046 number, the approver's
-  // signature is filled, and the PDF is issued.
-  const approveInvoice = useCallback((id, { at } = {}) => {
-    const { date, time } = isoNow();
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id || inv.approval !== "pending") return inv;
-        const invNo = nextInvoiceNumber(prev, inv.date);
-        return {
-          ...inv,
-          invNo,
-          approval: "approved",
-          approvals: { ...inv.approvals, approver: { ...INVOICE_APPROVER, at: at || date } },
-          audit: [
-            ...inv.audit,
-            { type: "approved", action: `Approved — numbered ${invNo}`, by: INVOICE_APPROVER.name, date, time },
-            { type: "issued", action: "PDF issued", by: "KLAY", date, time },
-          ],
-        };
-      }),
-    );
-  }, []);
-
-  // Back to draft before anyone approves it. The number was never used.
-  const withdrawInvoice = useCallback((id) => {
-    const { date, time } = isoNow();
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== id || inv.approval !== "pending") return inv;
-        return {
-          ...inv,
-          approval: "draft",
-          approvals: { ...inv.approvals, maker: { ...inv.approvals?.maker, at: null } },
-          audit: [...inv.audit, { type: "withdrawn", action: "Withdrawn from approval", by: INVOICE_MAKER.name, date, time }],
-        };
-      }),
-    );
-  }, []);
 
   const sendInvoice = useCallback((id, sendInfo = {}) => {
     const { date, time } = isoNow();
@@ -210,8 +137,8 @@ export function InvoicesProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ invoices, addInvoice, updateInvoice, approveInvoice, withdrawInvoice, sendInvoice, recordReceipt, undoReceipt }),
-    [invoices, addInvoice, updateInvoice, approveInvoice, withdrawInvoice, sendInvoice, recordReceipt, undoReceipt],
+    () => ({ invoices, addInvoice, sendInvoice, recordReceipt, undoReceipt }),
+    [invoices, addInvoice, sendInvoice, recordReceipt, undoReceipt],
   );
 
   return <InvoicesContext.Provider value={value}>{children}</InvoicesContext.Provider>;
