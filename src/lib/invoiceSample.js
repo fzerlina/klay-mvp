@@ -1,5 +1,6 @@
 import { CUSTOMERS } from "../data/seed/customers";
 import { COMPANY_BANK_ACCOUNTS } from "../data/seed/bankAccounts";
+import { DEFAULT_TAX } from "./invoiceTax";
 
 // A sample issued invoice, used to draw template thumbnails in the picker and
 // the live preview in Settings → Invoice templates. It fills every field a
@@ -24,5 +25,6 @@ export const INVOICE_SAMPLE = {
     { desc: "Setup & Training Service", sku: "SVC-SETUP", qty: 1, unit: "service", price: 2000000, discount: 0 },
   ],
   bankAccount: BANK,
+  tax: DEFAULT_TAX,
   notes: "Thank you for your order. Please quote the invoice number when you pay.",
 };

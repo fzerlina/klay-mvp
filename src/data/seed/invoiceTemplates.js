@@ -14,10 +14,12 @@
 // needs to be valid or to age in AR (number, dates, customer, line
 // description and amount, total): they can't be turned off.
 //
+// Tax (PPN) is a field like the others: on for Goods and Services by default,
+// with the amount or formula set per invoice.
+//
 // Not in the MVP: approval and signatures (download only for now), meterai,
-// down payment / progress billing (termin), export (FX, SWIFT,
-// Incoterms) and proforma — see the Document Engine plan. PPN fields join
-// every template once output VAT is switched on (MVP invoices carry DPP only).
+// down payment / progress billing (termin), export (FX, SWIFT, Incoterms) and
+// proforma — see the Document Engine plan.
 
 export const INVOICE_SECTIONS = [
   { key: "details",    label: "Invoice details" },
@@ -61,6 +63,9 @@ export const INVOICE_FIELDS = {
 
   // Totals
   subtotal:      { section: "totals", en: "Subtotal", id: "Subtotal" },
+  // Tax: the row's name comes from here; the amount or formula is set on
+  // each invoice (src/lib/invoiceTax.js).
+  tax:           { section: "totals", en: "VAT", id: "PPN" },
   total:         { section: "totals", en: "Total", id: "Total", locked: true },
   amountWords:   { section: "totals", en: "Amount in words", id: "Terbilang" },
 
@@ -92,7 +97,7 @@ export const INVOICE_TEMPLATES = [
       details:    ["invNo", "date", "due", "custPO", "deliveryNote", "deliveryDate"],
       parties:    ["billTo", "shipTo"],
       lines:      ["lineNo", "sku", "desc", "qty", "unit", "price", "discount", "amount"],
-      totals:     ["subtotal", "total", "amountWords"],
+      totals:     ["subtotal", "tax", "total", "amountWords"],
       payment:    ["bankAccount"],
       notes:      ["notes"],
     },
@@ -108,7 +113,7 @@ export const INVOICE_TEMPLATES = [
       details:    ["invNo", "date", "due", "terms", "reference", "servicePeriod"],
       parties:    ["billTo", "attention"],
       lines:      ["lineNo", "desc", "amount"],
-      totals:     ["subtotal", "total", "amountWords"],
+      totals:     ["subtotal", "tax", "total", "amountWords"],
       payment:    ["bankAccount"],
       notes:      ["notes", "pph23Note"],
     },

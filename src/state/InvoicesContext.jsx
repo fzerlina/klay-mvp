@@ -54,6 +54,9 @@ export function InvoicesProvider({ children }) {
       date: draft.date,
       due: draft.due,
       dpp: draft.dpp,
+      // PPN on a templated invoice (total = DPP + PPN). The rate is the
+      // effective one (e.g. 12% × 11/12 = 11%), which the Tax Register reads.
+      ...(draft.ppn > 0 ? { ppn: draft.ppn, ppnRate: draft.dpp ? draft.ppn / draft.dpp : null } : {}),
       total: draft.total,
       approval: draft.approval || "draft",
       payStatus: "unpaid",

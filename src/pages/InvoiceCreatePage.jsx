@@ -14,6 +14,8 @@ import {
 } from "../data/seed/invoiceTemplates";
 import { useTemplateSetups, layoutFromSetup, setupLabel, TEMPLATE_SETTINGS_PATH } from "../lib/invoiceTemplateSetup";
 import { INVOICE_SAMPLE } from "../lib/invoiceSample";
+import { TAX_PRESETS, DEFAULT_TAX, presetTax, parseBase } from "../lib/invoiceTax";
+import { TAX_CODES } from "../data/seed/taxCodes";
 import { newDraftId, nextInvoiceNumber } from "../lib/invoiceNumbering";
 import InvoiceDocument, { invoiceTotals, lineNet } from "../components/InvoiceDocument";
 import { terbilang } from "../lib/terbilang";
@@ -108,6 +110,7 @@ const UNITS = ["unit", "pack", "kg", "service", "buah", "set"];
 const STAGE_LABEL = { draft: "Draft", issued: "Issued" };
 const TODAY_ISO = "2025-04-23";
 const CUSTOMER_TERMS = PAYMENT_TERMS.filter((t) => t.customers);
+const VAT_OUTPUT_ACCOUNT = TAX_CODES.find((t) => t.code === "ppn_keluaran")?.account || "2-2100";
 const RECEIVING_BANKS = COMPANY_BANK_ACCOUNTS.filter((b) => b.active && b.currency === "IDR" && b.group === "operating");
 
 function fmtNum(n) {
@@ -148,6 +151,48 @@ function FieldRow({ fieldKey, label, onHover, children }) {
       <div className="itf-row-body form-fld">
         <label>{label}</label>
         {children}
+      </div>
+    </div>
+  );
+}
+
+// Tax for this invoice: pick a preset, edit the formula (rate × base), or
+// type the amount. The row's name comes from the template setup.
+function TaxControl({ tax, onChange, totals, name }) {
+  const edit = (patch) => onChange({ ...tax, ...patch, preset: "custom", mode: "formula" });
+  const factor = parseBase(tax.base);
+  return (
+    <div className="itf-tax">
+      <select value={tax.preset} onChange={(e) => onChange(presetTax(e.target.value, tax))} aria-label={`${name} formula`}>
+        {TAX_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+      </select>
+      {tax.mode === "amount" ? (
+        <div className="itf-tax-grid one">
+          <label className="itf-tax-fld">
+            <span>Amount (Rp)</span>
+            <input
+              type="text" className="itf-mono" style={{ textAlign: "right" }}
+              value={fmtNum(tax.amount)}
+              onChange={(e) => onChange({ ...tax, amount: parseInt(e.target.value.replace(/\D/g, "")) || 0 })}
+            />
+          </label>
+        </div>
+      ) : (
+        <div className="itf-tax-grid">
+          <label className="itf-tax-fld">
+            <span>Rate %</span>
+            <input type="text" inputMode="decimal" value={tax.rate} onChange={(e) => edit({ rate: e.target.value.replace(",", ".") })} style={{ textAlign: "right" }} />
+          </label>
+          <label className="itf-tax-fld">
+            <span>Base × DPP</span>
+            <input type="text" value={tax.base} onChange={(e) => edit({ base: e.target.value })} placeholder="1 or 11/12" style={{ textAlign: "right" }} />
+          </label>
+        </div>
+      )}
+      <div className="itf-tax-sum">
+        {tax.mode === "amount"
+          ? <>{name}: Rp {fmtNum(totals.tax)}, typed in</>
+          : <>DPP Rp {fmtNum(totals.dpp)}{factor !== 1 && <> × {String(tax.base).trim()}</>} × {Number(tax.rate) || 0}% = <strong>Rp {fmtNum(totals.tax)}</strong></>}
       </div>
     </div>
   );
@@ -216,11 +261,13 @@ export default function InvoiceCreatePage() {
   const [items, setItems] = useState([]); // {desc, sku, qty, unit, price, discount}
   const [attachments, setAttachments] = useState([]);
   const [bankId, setBankId] = useState(RECEIVING_BANKS[0]?.id || "");
+  const [tax, setTax] = useState(DEFAULT_TAX); // formula or amount, see lib/invoiceTax
 
   const customer = useMemo(() => CUSTOMERS.find((c) => c.id === custId), [custId]);
   const bankAccount = RECEIVING_BANKS.find((b) => b.id === bankId);
   const filledItems = items.filter((it) => it.desc);
-  const totals = invoiceTotals(filledItems);
+  const taxOn = layout.totals.includes("tax");
+  const totals = invoiceTotals(filledItems, taxOn ? tax : null);
 
   // The draft id until downloading gives the real number.
   const invNo = record ? record.invNo : draftId;
@@ -337,7 +384,8 @@ export default function InvoiceCreatePage() {
       approval: issue ? "issued" : "draft",
       date,
       due,
-      dpp: totals.total,
+      dpp: totals.dpp,
+      ppn: totals.tax,
       total: totals.total,
       items: filledItems.map((it) => ({ ...it, subtotal: lineNet(it) })),
       fromAI: aiFilled,
@@ -348,6 +396,7 @@ export default function InvoiceCreatePage() {
         // in Settings doesn't rewrite an issued invoice.
         layout,
         labels: setup.labels,
+        ...(taxOn ? { tax } : {}),
         terms,
         deliveryDate,
         salesperson,
@@ -431,6 +480,8 @@ export default function InvoiceCreatePage() {
       }
       case "subtotal":
         return <div className="itf-static itf-mono">Rp {fmtNum(totals.subtotal)}</div>;
+      case "tax":
+        return <TaxControl tax={tax} onChange={setTax} totals={totals} name={L("tax")} />;
       case "total":
         return <div className="itf-static itf-mono itf-strong">Rp {fmtNum(totals.total)}</div>;
       case "amountWords":
@@ -557,7 +608,7 @@ export default function InvoiceCreatePage() {
 
   const docData = {
     invNo, date, due, custPO, terms, deliveryDate, salesperson, reference, deliveryNote, servicePeriod,
-    customer, items, bankAccount, notes: memo, status: stage,
+    customer, items, bankAccount, notes: memo, status: stage, tax,
   };
 
   return (
@@ -681,7 +732,8 @@ export default function InvoiceCreatePage() {
                   <tbody>
                     {[
                       { code: DEFAULT_ACCOUNTS.ar, dr: totals.total },
-                      { code: DEFAULT_ACCOUNTS.revenue, cr: totals.total },
+                      { code: DEFAULT_ACCOUNTS.revenue, cr: totals.dpp },
+                      ...(totals.tax > 0 ? [{ code: VAT_OUTPUT_ACCOUNT, cr: totals.tax }] : []),
                     ].map((l) => (
                       <tr key={l.code}>
                         <td>
@@ -794,7 +846,7 @@ export default function InvoiceCreatePage() {
             <div className="bd-modal-head">
               <div>
                 <div className="bd-modal-title" id="itf-gate-title">Choose an invoice template</div>
-                <div className="bd-modal-sub">Each template shows the fields and labels saved for it in Settings → Invoice templates.</div>
+                <div className="bd-modal-sub">The template sets how the invoice PDF looks. You fill in the details, then download it as a PDF. Fields and labels come from Settings → Invoice Templates.</div>
               </div>
               <button className="bd-modal-close" onClick={closeTemplateGate} aria-label="Close"><XSvg /></button>
             </div>

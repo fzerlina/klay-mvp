@@ -1,6 +1,7 @@
 import { COMPANY } from "../data/seed/company";
 import { fieldLabel } from "../data/seed/invoiceTemplates";
 import { setupLabel } from "../lib/invoiceTemplateSetup";
+import { computeTax } from "../lib/invoiceTax";
 import { shipToAddress, shipsToBilling } from "../state/CustomersContext";
 import { formatDateEn } from "../lib/format";
 import { terbilang } from "../lib/terbilang";
@@ -33,10 +34,13 @@ export function lineGross(it) {
 export function lineNet(it) {
   return lineGross(it) * (1 - (Number(it.discount) || 0) / 100);
 }
-export function invoiceTotals(items) {
+// DPP is the line total after discounts. Pass `tax` only when the template
+// shows the Tax row; the total then includes it.
+export function invoiceTotals(items, tax = null) {
   const subtotal = items.reduce((s, it) => s + lineGross(it), 0);
-  const total = items.reduce((s, it) => s + lineNet(it), 0);
-  return { subtotal, discount: subtotal - total, total };
+  const dpp = items.reduce((s, it) => s + lineNet(it), 0);
+  const t = computeTax(dpp, tax);
+  return { subtotal, discount: subtotal - dpp, dpp, taxBase: t.taxBase, hasBase: t.hasBase, tax: t.amount, total: dpp + t.amount };
 }
 
 const TEXT = {
@@ -50,6 +54,8 @@ const TEXT = {
     en: "This service invoice is subject to 2% PPh 23 withholding by the customer. Please send the withholding slip (bukti potong) with your payment.",
   },
   discount: { id: "Diskon", en: "Discount" },
+  dpp: { id: "DPP", en: "Tax base" },
+  dppOther: { id: "DPP Nilai Lain", en: "Other tax base" },
   sameAsBilling: { id: "Sama dengan alamat penagihan", en: "Same as billing address" },
 };
 
@@ -58,8 +64,8 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
   const one = bi ? "id" : lang; // the main language for dates and long text
 
   // A label: Bahasa with a small English line under it when bilingual.
-  const L = (key, { upper = false } = {}) => {
-    const fmt = (s) => (upper ? s.toUpperCase() : s);
+  const L = (key, { upper = false, suffix = "" } = {}) => {
+    const fmt = (s) => (upper ? s.toUpperCase() : s) + suffix;
     const label = (l) => (setup ? setupLabel(setup, key, l) : fieldLabel(key, l));
     if (!bi) return fmt(label(lang));
     const idL = label("id");
@@ -80,7 +86,9 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
   const hl = (key) => (highlight === key ? " a4-hl" : "");
   const { customer, items = [] } = data;
   const filled = items.filter((it) => it.desc);
-  const totals = invoiceTotals(filled);
+  const taxOn = (layout.totals || []).includes("tax");
+  const tax = taxOn ? data.tax || null : null;
+  const totals = invoiceTotals(filled, tax);
   // Downloading issues the invoice (it gets its number); until then the
   // preview is a draft.
   const issued = data.status === "issued";
@@ -214,6 +222,23 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
                   {totals.discount > 0 && (
                     <div className="a4-tr"><span className="lbl">{tx("discount")}</span><span className="val">− {fmtNum(totals.discount)}</span></div>
                   )}
+                </div>
+              );
+            }
+            if (key === "tax") {
+              const rate = tax && tax.mode !== "amount" ? ` ${Number(tax.rate) || 0}%` : "";
+              // Show the base the rate applies to when it isn't simply the
+              // subtotal: after a discount, or a fraction like 11/12.
+              const showBase = tax && (totals.hasBase || totals.discount > 0);
+              return (
+                <div key={key}>
+                  {showBase && (
+                    <div className="a4-tr">
+                      <span className="lbl">{tx(totals.hasBase ? "dppOther" : "dpp")}{totals.hasBase ? ` (${String(tax.base).trim()})` : ""}</span>
+                      <span className="val">{fmtNum(totals.taxBase)}</span>
+                    </div>
+                  )}
+                  <div className={`a4-tr${hl(key)}`}><span className="lbl">{L(key, { suffix: rate })}</span><span className="val">{fmtNum(totals.tax)}</span></div>
                 </div>
               );
             }

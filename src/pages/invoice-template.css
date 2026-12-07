@@ -64,3 +64,12 @@
 .items-wrap th.itf-col-hl,.items-wrap td.itf-col-hl{background:var(--color-action-wash)}
 .itf-hint-link{font-weight:500;color:var(--color-action);text-decoration:none}
 .itf-hint-link:hover{text-decoration:underline}
+/* Tax: preset, formula (rate × base) or amount */
+.itf-tax{display:flex;flex-direction:column;gap:8px}
+.itf-tax-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.itf-tax-grid.one{grid-template-columns:1fr}
+.itf-tax-fld{display:flex;flex-direction:column;align-items:stretch;gap:2px;margin:0;text-align:left}
+.itf-tax-fld > span{font-size:12px;line-height:18px;color:var(--color-text-tertiary)}
+.itf-tax-fld input{width:100%;min-width:0}
+.itf-tax-sum{font-size:12px;line-height:20px;color:var(--color-text-secondary);font-family:var(--font-mono)}
+.itf-tax-sum strong{color:var(--color-text-primary)}
