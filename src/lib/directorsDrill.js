@@ -259,7 +259,7 @@ const LEVELS = {
     const r = c.runway;
     const report = { to: "/reports/cash-flow", label: "Cash Flow", state: { period: { from: c.from, to: c.to } } };
     if (!r) return { crumb: "Runway", title: "Runway", sub: "Needs at least a month of posted history.", report, blocks: [] };
-    const months = r.months == null ? "Not burning — cash is growing" : r.months >= 24 ? "24+ months" : `${r.months.toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`;
+    const months = r.months == null ? "Not burning — cash is growing" : r.months >= 24 ? "24+ months" : `${(Math.floor(r.months * 10) / 10).toLocaleString("id-ID", { maximumFractionDigits: 1 })} months`;
     return {
       crumb: "Runway", title: "Runway", sub: `How long cash at ${dayLabel(c.asOf)} lasts if it keeps moving at the rate since ${dayLabel(r.since)} — every cash movement, loans included`,
       report,
