@@ -21,10 +21,9 @@ export const INVOICE_SAMPLE = {
   salesperson: "Rina Kartika",
   customer: CUSTOMERS[0],
   items: [
-    { desc: "Division A — Premium Retail Pack", sku: "DIV-A-PREM", qty: 12, unit: "pack", price: 2500000, discount: 5 },
-    { desc: "Setup & Training Service", sku: "SVC-SETUP", qty: 1, unit: "service", price: 2000000, discount: 0 },
+    { desc: "Division A — Premium Retail Pack", sku: "DIV-A-PREM", qty: 12, unit: "pack", price: 2500000, discount: 5, tax: DEFAULT_TAX },
+    { desc: "Setup & Training Service", sku: "SVC-SETUP", qty: 1, unit: "service", price: 2000000, discount: 0, tax: DEFAULT_TAX },
   ],
   bankAccount: BANK,
-  tax: DEFAULT_TAX,
   notes: "Thank you for your order. Please quote the invoice number when you pay.",
 };

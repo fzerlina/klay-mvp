@@ -1,7 +1,7 @@
 import { COMPANY } from "../data/seed/company";
 import { fieldLabel } from "../data/seed/invoiceTemplates";
 import { setupLabel } from "../lib/invoiceTemplateSetup";
-import { computeTax } from "../lib/invoiceTax";
+import { computeTax, taxGroups } from "../lib/invoiceTax";
 import { shipToAddress, shipsToBilling } from "../state/CustomersContext";
 import { formatDateEn } from "../lib/format";
 import { terbilang } from "../lib/terbilang";
@@ -34,13 +34,19 @@ export function lineGross(it) {
 export function lineNet(it) {
   return lineGross(it) * (1 - (Number(it.discount) || 0) / 100);
 }
-// DPP is the line total after discounts. Pass `tax` only when the template
-// shows the Tax row; the total then includes it.
-export function invoiceTotals(items, tax = null) {
+// One line's tax (each line carries its own, set with "+ Add tax").
+export function lineTaxAmount(it) {
+  return it.tax ? computeTax(lineNet(it), it.tax).amount : 0;
+}
+// DPP is the line total after discounts. With `taxOn` (the template uses
+// tax) each line's tax is added up per rate into `groups`, and the total
+// includes it.
+export function invoiceTotals(items, taxOn = false) {
   const subtotal = items.reduce((s, it) => s + lineGross(it), 0);
   const dpp = items.reduce((s, it) => s + lineNet(it), 0);
-  const t = computeTax(dpp, tax);
-  return { subtotal, discount: subtotal - dpp, dpp, taxBase: t.taxBase, hasBase: t.hasBase, tax: t.amount, total: dpp + t.amount };
+  const groups = taxOn ? taxGroups(items.map((it) => ({ net: lineNet(it), tax: it.tax }))) : [];
+  const tax = groups.reduce((s, g) => s + g.amount, 0);
+  return { subtotal, discount: subtotal - dpp, dpp, groups, tax, total: dpp + tax };
 }
 
 const TEXT = {
@@ -87,8 +93,7 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
   const { customer, items = [] } = data;
   const filled = items.filter((it) => it.desc);
   const taxOn = (layout.totals || []).includes("tax");
-  const tax = taxOn ? data.tax || null : null;
-  const totals = invoiceTotals(filled, tax);
+  const totals = invoiceTotals(filled, taxOn);
   // Downloading issues the invoice (it gets its number); until then the
   // preview is a draft.
   const issued = data.status === "issued";
@@ -114,9 +119,10 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
     unit: (it) => it.unit || "—",
     price: (it) => fmtNum(it.price),
     discount: (it) => (Number(it.discount) ? `${it.discount}%` : "—"),
+    lineTax: (it) => (it.tax ? fmtNum(lineTaxAmount(it)) : "—"),
     amount: (it) => fmtNum(lineNet(it)),
   };
-  const numericCol = { qty: true, price: true, discount: true, amount: true };
+  const numericCol = { qty: true, price: true, discount: true, lineTax: true, amount: true };
 
   const companyAddress = [company.address, company.city, company.postalCode].filter(Boolean).join(", ");
   const bank = data.bankAccount;
@@ -226,19 +232,28 @@ export default function InvoiceDocument({ template, layout, setup, data, lang = 
               );
             }
             if (key === "tax") {
-              const rate = tax && tax.mode !== "amount" ? ` ${Number(tax.rate) || 0}%` : "";
-              // Show the base the rate applies to when it isn't simply the
-              // subtotal: after a discount, or a fraction like 11/12.
-              const showBase = tax && (totals.hasBase || totals.discount > 0);
+              // One row per rate, added up from the lines. The base row shows
+              // when the rate applies to something other than the whole
+              // subtotal: a fraction like 11/12, or only some lines taxed.
               return (
                 <div key={key}>
-                  {showBase && (
-                    <div className="a4-tr">
-                      <span className="lbl">{tx(totals.hasBase ? "dppOther" : "dpp")}{totals.hasBase ? ` (${String(tax.base).trim()})` : ""}</span>
-                      <span className="val">{fmtNum(totals.taxBase)}</span>
-                    </div>
-                  )}
-                  <div className={`a4-tr${hl(key)}`}><span className="lbl">{L(key, { suffix: rate })}</span><span className="val">{fmtNum(totals.tax)}</span></div>
+                  {totals.groups.map((g) => {
+                    const showBase = g.mode !== "amount" && (g.hasBase || Math.round(g.taxBase) !== Math.round(totals.dpp));
+                    return (
+                      <div key={g.key}>
+                        {showBase && (
+                          <div className="a4-tr">
+                            <span className="lbl">{tx(g.hasBase ? "dppOther" : "dpp")}{g.hasBase ? ` (${g.base})` : ""}</span>
+                            <span className="val">{fmtNum(g.taxBase)}</span>
+                          </div>
+                        )}
+                        <div className={`a4-tr${hl(key)}`}>
+                          <span className="lbl">{L(key, { suffix: g.mode === "amount" ? "" : ` ${g.rate}%` })}</span>
+                          <span className="val">{fmtNum(g.amount)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               );
             }

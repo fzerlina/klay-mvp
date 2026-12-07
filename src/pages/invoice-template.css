@@ -73,3 +73,18 @@
 .itf-tax-fld input{width:100%;min-width:0}
 .itf-tax-sum{font-size:12px;line-height:20px;color:var(--color-text-secondary);font-family:var(--font-mono)}
 .itf-tax-sum strong{color:var(--color-text-primary)}
+/* Line tax: "+ Add tax" chip in the line table, editor popover */
+.itf-taxcell{position:relative}
+.itf-taxchip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;color:var(--color-text-secondary);background:var(--color-surface-raised);border:1px dashed var(--color-border-strong, var(--color-border-default));border-radius:999px;cursor:pointer;white-space:nowrap}
+.itf-taxchip:hover{border-color:var(--color-action);color:var(--color-action)}
+.itf-taxchip svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:2}
+.itf-taxchip.set{border-style:solid;border-color:var(--color-border-default);color:var(--color-text-primary);gap:8px}
+.itf-taxchip-amt{font-family:var(--font-mono);color:var(--color-text-tertiary)}
+.itf-taxpop{position:fixed;z-index:60;width:300px;display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-1, 0 4px 16px rgba(8,7,6,.12));text-align:left}
+.itf-taxpop select{width:100%;font-size:12px}
+.itf-taxpop-foot{display:flex;align-items:center;gap:14px;padding-top:8px;border-top:1px solid var(--color-border-default)}
+.itf-taxpop-done{margin-left:auto;height:28px;padding:0 12px;font-family:var(--font-sans);font-size:12px;font-weight:600;color:#fff;background:var(--color-action);border:none;border-radius:var(--radius-sm);cursor:pointer}
+.itf-link.danger{color:var(--danger-text)}
+.itf-tax-row{display:flex;justify-content:space-between;gap:12px;width:100%;font-size:13px}
+.itf-static-col{flex-direction:column;align-items:stretch;gap:2px}
+.itf-static-muted{font-size:13px;color:var(--color-text-tertiary)}

@@ -14,10 +14,10 @@ import {
 } from "../data/seed/invoiceTemplates";
 import { useTemplateSetups, layoutFromSetup, setupLabel, TEMPLATE_SETTINGS_PATH } from "../lib/invoiceTemplateSetup";
 import { INVOICE_SAMPLE } from "../lib/invoiceSample";
-import { TAX_PRESETS, DEFAULT_TAX, presetTax, parseBase } from "../lib/invoiceTax";
+import { TAX_PRESETS, DEFAULT_TAX, presetTax, parseBase, computeTax, taxChipLabel } from "../lib/invoiceTax";
 import { TAX_CODES } from "../data/seed/taxCodes";
 import { newDraftId, nextInvoiceNumber } from "../lib/invoiceNumbering";
-import InvoiceDocument, { invoiceTotals, lineNet } from "../components/InvoiceDocument";
+import InvoiceDocument, { invoiceTotals, lineNet, lineTaxAmount } from "../components/InvoiceDocument";
 import { terbilang } from "../lib/terbilang";
 import "./modules.css";
 import "./invoice-create.css";
@@ -156,44 +156,88 @@ function FieldRow({ fieldKey, label, onHover, children }) {
   );
 }
 
-// Tax for this invoice: pick a preset, edit the formula (rate × base), or
-// type the amount. The row's name comes from the template setup.
-function TaxControl({ tax, onChange, totals, name }) {
+// A line's tax, as in the KLAY line-item design: "+ Add tax" in the Tax
+// column opens a small editor — pick a preset, edit the formula (rate × base
+// of the line's DPP), or type the amount. "Apply to all lines" copies it.
+function TaxCell({ tax, net, name, onChange, onApplyAll, lineCount }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const ref = useRef(null);
+  // The line table scrolls sideways, which would clip a popover inside it, so
+  // the editor is placed on the screen under the chip; scrolling closes it.
+  function openEditor() {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) {
+      // Open upwards when there is no room below the chip.
+      const top = r.bottom + 230 > window.innerHeight ? Math.max(8, r.top - 226) : r.bottom + 4;
+      setPos({ top, left: Math.max(8, Math.min(r.left, window.innerWidth - 316)) });
+    }
+    setOpen(true);
+  }
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onScroll = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("scroll", onScroll, true);
+    return () => { document.removeEventListener("mousedown", onDoc); window.removeEventListener("scroll", onScroll, true); };
+  }, [open]);
+  const t = tax ? computeTax(net, tax) : null;
   const edit = (patch) => onChange({ ...tax, ...patch, preset: "custom", mode: "formula" });
-  const factor = parseBase(tax.base);
   return (
-    <div className="itf-tax">
-      <select value={tax.preset} onChange={(e) => onChange(presetTax(e.target.value, tax))} aria-label={`${name} formula`}>
-        {TAX_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-      </select>
-      {tax.mode === "amount" ? (
-        <div className="itf-tax-grid one">
-          <label className="itf-tax-fld">
-            <span>Amount (Rp)</span>
-            <input
-              type="text" className="itf-mono" style={{ textAlign: "right" }}
-              value={fmtNum(tax.amount)}
-              onChange={(e) => onChange({ ...tax, amount: parseInt(e.target.value.replace(/\D/g, "")) || 0 })}
-            />
-          </label>
-        </div>
+    <div className="itf-taxcell" ref={ref}>
+      {tax ? (
+        <button
+          type="button" className="itf-taxchip set"
+          onClick={() => (open ? setOpen(false) : openEditor())}
+          title={`${taxChipLabel(tax, name)} = Rp ${fmtNum(t.amount)} · click to edit`}
+        >
+          {/* Compact so the line table stays readable: "12% × 11/12" or the amount */}
+          <span>{tax.mode === "amount" ? fmtNum(t.amount) : taxChipLabel(tax, "").trim()}</span>
+        </button>
       ) : (
-        <div className="itf-tax-grid">
-          <label className="itf-tax-fld">
-            <span>Rate %</span>
-            <input type="text" inputMode="decimal" value={tax.rate} onChange={(e) => edit({ rate: e.target.value.replace(",", ".") })} style={{ textAlign: "right" }} />
-          </label>
-          <label className="itf-tax-fld">
-            <span>Base × DPP</span>
-            <input type="text" value={tax.base} onChange={(e) => edit({ base: e.target.value })} placeholder="1 or 11/12" style={{ textAlign: "right" }} />
-          </label>
+        <button type="button" className="itf-taxchip" onClick={() => { onChange(DEFAULT_TAX); openEditor(); }}>
+          <PlusSvg /> Add tax
+        </button>
+      )}
+      {open && tax && (
+        <div className="itf-taxpop" style={pos || undefined} role="dialog" aria-label={`${name} on this line`}>
+          <select value={tax.preset} onChange={(e) => onChange(presetTax(e.target.value, tax))} aria-label={`${name} formula`}>
+            {TAX_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+          </select>
+          {tax.mode === "amount" ? (
+            <label className="itf-tax-fld">
+              <span>Amount (Rp)</span>
+              <input
+                type="text" className="itf-mono" style={{ textAlign: "right" }} autoFocus
+                value={fmtNum(tax.amount)}
+                onChange={(e) => onChange({ ...tax, amount: parseInt(e.target.value.replace(/\D/g, "")) || 0 })}
+              />
+            </label>
+          ) : (
+            <div className="itf-tax-grid">
+              <label className="itf-tax-fld">
+                <span>Rate %</span>
+                <input type="text" inputMode="decimal" value={tax.rate} onChange={(e) => edit({ rate: e.target.value.replace(",", ".") })} style={{ textAlign: "right" }} />
+              </label>
+              <label className="itf-tax-fld">
+                <span>Base × DPP</span>
+                <input type="text" value={tax.base} onChange={(e) => edit({ base: e.target.value })} placeholder="1 or 11/12" style={{ textAlign: "right" }} />
+              </label>
+            </div>
+          )}
+          <div className="itf-tax-sum">
+            {tax.mode === "amount"
+              ? <>Typed in: <strong>Rp {fmtNum(t.amount)}</strong></>
+              : <>DPP {fmtNum(net)}{parseBase(tax.base) !== 1 && <> × {String(tax.base).trim()}</>} × {Number(tax.rate) || 0}% = <strong>{fmtNum(t.amount)}</strong></>}
+          </div>
+          <div className="itf-taxpop-foot">
+            <button type="button" className="itf-link danger" onClick={() => { onChange(null); setOpen(false); }}>Remove</button>
+            {lineCount > 1 && <button type="button" className="itf-link" onClick={() => { onApplyAll(tax); setOpen(false); }}>Apply to all lines</button>}
+            <button type="button" className="itf-taxpop-done" onClick={() => setOpen(false)}>Done</button>
+          </div>
         </div>
       )}
-      <div className="itf-tax-sum">
-        {tax.mode === "amount"
-          ? <>{name}: Rp {fmtNum(totals.tax)}, typed in</>
-          : <>DPP Rp {fmtNum(totals.dpp)}{factor !== 1 && <> × {String(tax.base).trim()}</>} × {Number(tax.rate) || 0}% = <strong>Rp {fmtNum(totals.tax)}</strong></>}
-      </div>
     </div>
   );
 }
@@ -261,13 +305,12 @@ export default function InvoiceCreatePage() {
   const [items, setItems] = useState([]); // {desc, sku, qty, unit, price, discount}
   const [attachments, setAttachments] = useState([]);
   const [bankId, setBankId] = useState(RECEIVING_BANKS[0]?.id || "");
-  const [tax, setTax] = useState(DEFAULT_TAX); // formula or amount, see lib/invoiceTax
 
   const customer = useMemo(() => CUSTOMERS.find((c) => c.id === custId), [custId]);
   const bankAccount = RECEIVING_BANKS.find((b) => b.id === bankId);
   const filledItems = items.filter((it) => it.desc);
   const taxOn = layout.totals.includes("tax");
-  const totals = invoiceTotals(filledItems, taxOn ? tax : null);
+  const totals = invoiceTotals(filledItems, taxOn);
 
   // The draft id until downloading gives the real number.
   const invNo = record ? record.invNo : draftId;
@@ -387,7 +430,14 @@ export default function InvoiceCreatePage() {
       dpp: totals.dpp,
       ppn: totals.tax,
       total: totals.total,
-      items: filledItems.map((it) => ({ ...it, subtotal: lineNet(it) })),
+      // Each line keeps its tax; ppn / ppnRate are what the Tax Register reads.
+      items: filledItems.map((it) => {
+        const net = lineNet(it);
+        const { tax: lt, ...rest } = it;
+        if (!taxOn || !lt) return { ...rest, subtotal: net };
+        const ppn = lineTaxAmount(it);
+        return { ...rest, subtotal: net, tax: lt, ppn, ppnRate: net ? ppn / net : null };
+      }),
       fromAI: aiFilled,
       memo,
       pdf: {
@@ -396,7 +446,6 @@ export default function InvoiceCreatePage() {
         // in Settings doesn't rewrite an issued invoice.
         layout,
         labels: setup.labels,
-        ...(taxOn ? { tax } : {}),
         terms,
         deliveryDate,
         salesperson,
@@ -481,7 +530,18 @@ export default function InvoiceCreatePage() {
       case "subtotal":
         return <div className="itf-static itf-mono">Rp {fmtNum(totals.subtotal)}</div>;
       case "tax":
-        return <TaxControl tax={tax} onChange={setTax} totals={totals} name={L("tax")} />;
+        return (
+          <div className="itf-static itf-static-col">
+            {totals.groups.length === 0 ? (
+              <span className="itf-static-muted">No tax yet — add it per line in the Tax column above.</span>
+            ) : totals.groups.map((g) => (
+              <span key={g.key} className="itf-tax-row">
+                <span>{taxChipLabel(g, L("tax"))} · {g.lines} line{g.lines === 1 ? "" : "s"}</span>
+                <span className="itf-mono">Rp {fmtNum(g.amount)}</span>
+              </span>
+            ))}
+          </div>
+        );
       case "total":
         return <div className="itf-static itf-mono itf-strong">Rp {fmtNum(totals.total)}</div>;
       case "amountWords":
@@ -502,6 +562,17 @@ export default function InvoiceCreatePage() {
   // Line-table cell editors, in the PDF's column order
   function lineCell(key, it, i) {
     switch (key) {
+      case "lineTax":
+        return (
+          <TaxCell
+            tax={it.tax}
+            net={lineNet(it)}
+            name={L("tax")}
+            lineCount={items.length}
+            onChange={(t) => updateRow(i, { tax: t })}
+            onApplyAll={(t) => setItems((p) => p.map((x) => ({ ...x, tax: { ...t } })))}
+          />
+        );
       case "lineNo":
         return <span className="itf-lineno">{String(i + 1).padStart(2, "0")}</span>;
       case "sku":
@@ -549,7 +620,13 @@ export default function InvoiceCreatePage() {
   const colNumeric = { qty: true, price: true, discount: true, amount: true };
 
   function renderSection(section) {
-    const keys = layout[section.key];
+    let keys = layout[section.key];
+    // The line table edits every PDF column, plus Tax (before Amount) whenever
+    // the template uses tax, even if the PDF has no per-line tax column.
+    if (section.key === "lines" && taxOn && !keys.includes("lineTax")) {
+      const at = keys.indexOf("amount");
+      keys = [...keys.slice(0, at), "lineTax", ...keys.slice(at)];
+    }
     if (section.key === "lines") {
       return (
         <div key={section.key} className="form-sec card">
@@ -608,7 +685,7 @@ export default function InvoiceCreatePage() {
 
   const docData = {
     invNo, date, due, custPO, terms, deliveryDate, salesperson, reference, deliveryNote, servicePeriod,
-    customer, items, bankAccount, notes: memo, status: stage, tax,
+    customer, items, bankAccount, notes: memo, status: stage,
   };
 
   return (

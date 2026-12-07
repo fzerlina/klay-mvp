@@ -15,7 +15,7 @@
 // description and amount, total): they can't be turned off.
 //
 // Tax (PPN) is a field like the others: on for Goods and Services by default,
-// with the amount or formula set per invoice.
+// with the formula or amount set per line.
 //
 // Not in the MVP: approval and signatures (download only for now), meterai,
 // down payment / progress billing (termin), export (FX, SWIFT, Incoterms) and
@@ -59,12 +59,15 @@ export const INVOICE_FIELDS = {
   unit:          { section: "lines", en: "Unit", id: "Satuan" },
   price:         { section: "lines", en: "Unit Price", id: "Harga Satuan" },
   discount:      { section: "lines", en: "Disc. %", id: "Disk. %" },
+  lineTax:       { section: "lines", en: "Tax", id: "Pajak" },
   amount:        { section: "lines", en: "Amount", id: "Jumlah", locked: true },
 
   // Totals
   subtotal:      { section: "totals", en: "Subtotal", id: "Subtotal" },
-  // Tax: the row's name comes from here; the amount or formula is set on
-  // each invoice (src/lib/invoiceTax.js).
+  // Tax: on = lines can carry tax ("+ Add tax" in the line table) and the
+  // totals show it per rate. The name comes from here; the formula or amount
+  // is set on each line (src/lib/invoiceTax.js). "Tax" in the line columns
+  // above adds a per-line tax column to the PDF.
   tax:           { section: "totals", en: "VAT", id: "PPN" },
   total:         { section: "totals", en: "Total", id: "Total", locked: true },
   amountWords:   { section: "totals", en: "Amount in words", id: "Terbilang" },
