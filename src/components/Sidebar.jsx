@@ -25,6 +25,7 @@ const I = {
   bank: <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M12 3l9 7H3z"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8"/></svg>,
   wallet: <svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="12" rx="2"/><circle cx="12" cy="13" r="2.5"/><path d="M6 10v6M18 10v6"/></svg>,
   building: <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/></svg>,
+  branch: <svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10"/><path d="M18 9c0 5-12 3-12 8"/></svg>,
   check: <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>,
   cog: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>,
 };
@@ -69,7 +70,7 @@ const SECTION_TABS = {
 const SETTINGS = [
   { key: "company", label: "Company", module: "settings", to: "/company-settings", icon: I.building },
   { key: "users", label: "Users & Roles", module: "settings", to: "/users", icon: I.people },
-  { key: "approval", label: "Approval", module: "settings", to: "/approval", icon: I.check },
+  { key: "approval", label: "Approval Workflow", module: "settings", to: "/approval", icon: I.branch },
   { key: "accountingSettings", label: "Accounting", module: "settings", icon: I.cog, items: [
     { key: "ledger", label: "General Settings", to: "/chart-of-accounts" },
     { key: "fixedAssets", label: "Fixed Assets", to: "/settings/fixed-assets" },
@@ -116,7 +117,7 @@ export default function Sidebar() {
     .map((g) => ({ ...g, items: g.items.filter((it) => can(it.module)) }))
     .filter((g) => g.items.length > 0);
   const settings = SETTINGS.filter((s) => can(s.module));
-  const litTab = (key, to) => (SECTION_TABS[key] ? inTabs(SECTION_TABS[key], pathname) : pathname === to);
+  const litTab = (key, to) => (SECTION_TABS[key] ? inTabs(SECTION_TABS[key], pathname) : pathname === to || pathname.startsWith(to + "/"));
 
   return (
     <nav className={`sb${collapsed ? " collapsed" : ""}`} aria-label="Main">

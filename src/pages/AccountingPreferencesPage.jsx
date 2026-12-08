@@ -6,6 +6,9 @@ import { useClosePeriod } from "../state/ClosePeriodContext";
 import { useJournalEntries } from "../state/JournalEntriesContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useSettingsAudit } from "../state/SettingsAuditContext";
+import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
+import { useVendors } from "../state/VendorsContext";
+import { PO_MODE_LABEL } from "../lib/purchaseOrders";
 import { canDelete, withEvent, isoOf } from "../lib/journalLifecycle";
 import { TODAY } from "../lib/clock";
 import SettingsHeader, { ACCOUNTING_TABS } from "../components/SettingsHeader";
@@ -651,6 +654,89 @@ export function ReconciliationSection() {
   );
 }
 
+// Bills without a PO (8 Dec 2026; moved here 9 Dec when Approval became the
+// Approval Workflow page). Off / Warn / Required, from a DPP amount, with
+// vendors that never need a PO. Nobody else in the market has a warn-only mode
+// or vendor exemptions (docs/research/purchase-order §3.6).
+const PO_MODE_HELP = {
+  off: "Bills don't need a PO. Use this while the team is still getting used to raising POs.",
+  warn: "A bill without a PO gets a “No PO” flag that whoever reviews the bill has to acknowledge. Nothing is blocked.",
+  required: "A bill without a PO can still be uploaded and drafted — OCR keeps working — but can't be submitted for approval until a PO is linked. Someone who can approve POs can override it with a reason, which is logged on the bill.",
+};
+function PurchaseOrdersSection() {
+  const { requirement, setRequirement } = usePurchaseOrders();
+  const { vendors, vendorById } = useVendors();
+  const { log } = useSettingsAudit();
+  const canEdit = useCurrentUser().hasCapability("settings.posting_rules.manage");
+  const [addExempt, setAddExempt] = useState("");
+  const record = (text) => log("General Settings", "Preferences", text);
+  const nameOf = (id) => vendorById(id)?.name || id;
+  const exempt = requirement.exemptVendors || [];
+  return (
+    <Section id="purchase-orders" title="Purchase orders">
+      <div className="pp-setting-card">
+        <div className="pp-setting-main">
+          <div className="pp-setting-text">
+            <div className="pp-setting-title">Bills without a PO</div>
+            <p className="pp-setting-desc">Whether a vendor bill has to be linked to a purchase order before it can go for approval.</p>
+            <div className="po-req-modes" role="radiogroup" aria-label="Bills without a PO">
+              {["off", "warn", "required"].map((m) => (
+                <button key={m} type="button" role="radio" aria-checked={requirement.mode === m} disabled={!canEdit}
+                  className={`po-req-mode${requirement.mode === m ? " on" : ""}`}
+                  onClick={() => { if (m === requirement.mode) return; setRequirement((r) => ({ ...r, mode: m })); record(`Bills without a PO: ${PO_MODE_LABEL[m]}`); }}>
+                  {PO_MODE_LABEL[m]}
+                </button>
+              ))}
+            </div>
+            <p className="pp-setting-note">{PO_MODE_HELP[requirement.mode]}</p>
+          </div>
+        </div>
+        {requirement.mode !== "off" && (
+          <div className="cp-grid">
+            <label className="cp-field">
+              <span>Applies to bills from (DPP)</span>
+              <input inputMode="numeric" disabled={!canEdit} value={`Rp ${requirement.threshold.toLocaleString("id-ID")}`}
+                onChange={(e) => setRequirement((r) => ({ ...r, threshold: parseRp(e.target.value) }))}
+                onBlur={() => record(`Bills without a PO: applies from Rp ${requirement.threshold.toLocaleString("id-ID")}`)} />
+            </label>
+            <div className="cp-field span2">
+              <span>Vendors that never need a PO</span>
+              <div className="po-req-exempt">
+                {exempt.length === 0 && <span className="pp-setting-note" style={{ margin: 0 }}>None — every vendor needs a PO.</span>}
+                {exempt.map((id) => (
+                  <span key={id} className="po-req-chip">
+                    {nameOf(id)}
+                    {canEdit && (
+                      <button type="button" aria-label={`Remove ${nameOf(id)}`}
+                        onClick={() => { setRequirement((r) => ({ ...r, exemptVendors: r.exemptVendors.filter((x) => x !== id) })); record(`PO exemption removed: ${nameOf(id)}`); }}>×</button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              {canEdit && (
+                <div className="po-req-add">
+                  <select value={addExempt} onChange={(e) => setAddExempt(e.target.value)}>
+                    <option value="">Add a vendor — utilities, rent, insurance…</option>
+                    {vendors.filter((v) => v.status === "active" && !exempt.includes(v.id))
+                      .sort((a, b) => a.name.localeCompare(b.name)).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                  <button type="button" className="drawer-btn ghost" disabled={!addExempt}
+                    onClick={() => { setRequirement((r) => ({ ...r, exemptVendors: [...(r.exemptVendors || []), addExempt] })); record(`PO exemption added: ${nameOf(addExempt)}`); setAddExempt(""); }}>Add</button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <div className={`pp-setting-status${requirement.mode !== "off" ? " on" : ""}`}>
+          {requirement.mode === "off"
+            ? "Off — bills don't need a PO."
+            : `${PO_MODE_LABEL[requirement.mode]} — bills from Rp ${requirement.threshold.toLocaleString("id-ID")}, ${exempt.length} vendor${exempt.length === 1 ? "" : "s"} exempt.`}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
 export default function AccountingPreferencesPage() {
   // Old links (/posting-periods, …) land on #posting / #inventory / #reconciliation.
   const { hash } = useLocation();
@@ -665,11 +751,12 @@ export default function AccountingPreferencesPage() {
         <SettingsHeader
           title="General Settings"
           tabs={ACCOUNTING_TABS}
-          intro="Company-wide accounting choices: the basics set at company creation, how late bills post, who may post their own journals, when each month's books close, and what the Trial Balance flags for review."
+          intro="Company-wide accounting choices: the basics set at company creation, how late bills post, who may post their own journals, whether bills need a PO, when each month's books close, and what the Trial Balance flags for review."
         />
         <BasicsSection />
         <PostingSection />
         <SelfPostingSection />
+        <PurchaseOrdersSection />
         <ClosingSection />
         {journalDeletion && <DeleteJournalsSection />}
         <div style={{ height: 40 }} />

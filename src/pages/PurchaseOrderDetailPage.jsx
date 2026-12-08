@@ -9,7 +9,7 @@ import { COA_BY_CODE } from "../data/seed/coa";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import { formatDate } from "../lib/format";
 import {
-  BILLING_LABEL, PO_STATUS_BADGE, PO_STATUS_LABEL, PO_TAX_BY_KEY, approvalContext, canSignPo, closedReason,
+  BILLING_LABEL, PO_STATUS_BADGE, PO_STATUS_LABEL, PO_TAX_BY_KEY, approvalContext, canSignPo, closedReason, poApproversLeft,
   effectiveStatus, lineNet, poBilling, poTotals,
 } from "../lib/purchaseOrders";
 import "./modules.css";
@@ -84,6 +84,7 @@ export default function PurchaseOrderDetailPage() {
   const signed = (po.approvals || []).filter((a) => a.round === po.round);
   const canTransact = hasCapability("purchasing.transact");
   const mySign = canSignPo(po, user, hasCapability);
+  const left = poApproversLeft(po);
   const isCreator = po.createdBy === user.name;
   const by = user.name;
   const say = (m) => setToast(m);
@@ -151,7 +152,9 @@ export default function PurchaseOrderDetailPage() {
                 ? <><strong>You raised this PO</strong>, so someone else approves it. {signed.length} of {po.required} approved so far.</>
               : po.previous && po.editedBy === user.name
                 ? <><strong>You edited this PO</strong>, so someone else approves the change. {signed.length} of {po.required} approved so far.</>
-                : <><strong>Waiting approval</strong> — {signed.length} of {po.required} approved. {hasCapability("purchasing.approve") ? "You've already approved this round." : "Your role can't approve POs."}</>}
+                : <><strong>Waiting approval</strong> — {signed.length} of {po.required} approved. {left.length
+                  ? (po.approvalOrder === "in" ? <>Next: <strong>{left[0]}</strong>{left.length > 1 ? `, then ${left.slice(1).join(", ")}` : ""}.</> : <>Waiting on {left.join(", ")}.</>)
+                  : hasCapability("purchasing.approve") ? "You've already approved this round." : "Your role can't approve POs."}</>}
             {po.previous && (
               <span className="pod-callout-note">Edited after approval — was Rp {fmtRp(po.previous.total)}{po.previous.vendor !== po.vendor ? `, vendor ${vendorById(po.previous.vendor)?.name || po.previous.vendor}` : ""}. Approving accepts the change.</span>
             )}
@@ -274,7 +277,7 @@ export default function PurchaseOrderDetailPage() {
                           <div key={i} className={`pod-signer${s ? " done" : ""}`}>
                             <span className="pod-signer-dot">{s ? "✓" : i + 1}</span>
                             {s ? <span><strong>{s.by}</strong> <span className="pod-signer-when">· {formatDate(s.at)}</span></span>
-                              : <span className="pod-signer-when">{status === "pending" ? "Waiting" : "—"}</span>}
+                              : <span className="pod-signer-when">{status === "pending" ? (left[i - signed.length] ? <>Waiting on <strong>{left[i - signed.length]}</strong></> : "Waiting") : "—"}</span>}
                           </div>
                         );
                       })}

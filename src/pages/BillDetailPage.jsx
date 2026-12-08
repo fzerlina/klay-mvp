@@ -1499,7 +1499,7 @@ export default function BillDetailPage() {
   if (wsState === "ON_HOLD") {
     statusItems.push({ id: "status:hold", source: "status", severity: SEVERITY.REVIEW, label: "On hold", message: ovState.onHold?.reason ? `On hold — ${ovState.onHold.reason}` : statusCause(bill), status: "open" });
   }
-  // Bills without a PO (Settings → Approval → Purchase orders, 8 Dec 2026).
+  // Bills without a PO (Settings → General Settings → Purchase orders, 8 Dec 2026).
   // Warn → a review item someone confirms; Required → blocking, so the bill
   // can't be submitted or posted until a PO is linked or someone overrides it
   // with a reason. Only while the bill is still in review.

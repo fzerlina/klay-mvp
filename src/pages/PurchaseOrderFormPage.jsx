@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems } from "../state/ItemsContext";
@@ -396,11 +396,10 @@ export default function PurchaseOrderFormPage() {
               <div className="form-sec-title">Approval</div>
               <div className="pof-approval">
                 {req.count === 0
-                  ? <><strong>No approval needed</strong> — below the approval band, so it's approved when you submit.</>
-                  : <><strong>Needs {req.count} approval{req.count === 1 ? "" : "s"}</strong> from someone who can approve POs — never the person who raised it.</>}
+                  ? <><strong>No approval needed</strong> — no approval workflow is set up for POs, so it's approved when you submit.</>
+                  : <><strong>Needs {req.count} approval{req.count === 1 ? "" : "s"}</strong>{req.count > 1 ? (req.order === "in" ? ", one after another" : ", in any order") : ""} — set in <Link to="/approval/purchase_order">Approval Workflow</Link>. Whoever raised the PO never approves it.</>}
                 <ul>
                   {req.reasons.map((r) => <li key={r.key}>{r.text}</li>)}
-                  {req.capped && <li>{req.uncapped} would be required — capped at 2.</li>}
                 </ul>
               </div>
             </div>
@@ -434,7 +433,7 @@ export default function PurchaseOrderFormPage() {
             : canSubmit
               ? (isOpenEdit
                 ? (reapproval.length ? "Saving sends it back for approval" : "Changes apply straight away")
-                : req.count === 0 ? "Below the approval band — approved when you submit" : `Needs ${req.count} approval${req.count === 1 ? "" : "s"} after you submit`)
+                : req.count === 0 ? "No approval workflow — approved when you submit" : `Needs ${req.count} approval${req.count === 1 ? "" : "s"} after you submit`)
               : "Pick a vendor and add at least one line to continue"}
         </div>
         <div className="bd-actionbar-buttons">

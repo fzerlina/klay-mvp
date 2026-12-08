@@ -219,3 +219,14 @@
 /* Field hint */
 .coa-field-help{font-style:normal;font-weight:400;font-size:12px;line-height:20px;color:var(--color-text-disabled)}
 .coa-field-help a{color:var(--color-action);font-weight:500;text-decoration:none}
+/* General Settings → Purchase orders (Bills without a PO) */
+.po-req-modes{display:inline-flex;gap:2px;margin-top:12px;padding:3px;border-radius:8px;background:var(--color-surface-sunken)}
+.po-req-mode{min-width:84px;height:30px;padding:0 12px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;color:var(--color-text-secondary);cursor:pointer}
+.po-req-mode.on{background:var(--color-surface-raised);color:var(--color-text-primary);font-weight:500;box-shadow:var(--shadow-1)}
+.po-req-mode:disabled{cursor:default}
+.po-req-exempt{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.po-req-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 10px;border:1px solid var(--color-border-strong);border-radius:999px;font-size:13px;font-weight:400;color:var(--color-text-primary)}
+.po-req-chip button{border:0;background:none;color:var(--color-text-tertiary);font-size:15px;line-height:1;cursor:pointer;padding:0 4px}
+.po-req-add{display:flex;gap:8px;margin-top:8px}
+.po-req-add select{flex:1;max-width:360px}
+.po-req-add .drawer-btn{flex:none;width:auto}

@@ -50,6 +50,7 @@ import RolesPage from "./pages/RolesPage";
 import CompanyProfilePage from "./pages/CompanyProfilePage";
 import RoleDetailPage from "./pages/RoleDetailPage";
 import ApprovalSettingsPage from "./pages/ApprovalSettingsPage";
+import ApprovalWorkflowPage from "./pages/ApprovalWorkflowPage";
 import InvoiceTemplatesSettingsPage from "./pages/InvoiceTemplatesSettingsPage";
 import AccountingPreferencesPage from "./pages/AccountingPreferencesPage";
 import JournalTemplatesPage from "./pages/JournalTemplatesPage";
@@ -59,6 +60,7 @@ import TaxSettingsPage from "./pages/TaxSettingsPage";
 import { InvoicesProvider } from "./state/InvoicesContext";
 import { BillsProvider } from "./state/BillsContext";
 import { PurchaseOrdersProvider } from "./state/PurchaseOrdersContext";
+import { ApprovalWorkflowsProvider } from "./state/ApprovalWorkflowsContext";
 import PurchaseOrdersPage from "./pages/PurchaseOrdersPage";
 import PurchaseOrderFormPage from "./pages/PurchaseOrderFormPage";
 import PurchaseOrderDetailPage from "./pages/PurchaseOrderDetailPage";
@@ -143,6 +145,7 @@ export default function App() {
     <RolesProvider>
     <CurrentUserProvider>
     <SettingsAuditProvider>
+    <ApprovalWorkflowsProvider>
     <InvoicesProvider>
       <BillsProvider>
       <PurchaseOrdersProvider>
@@ -242,6 +245,7 @@ export default function App() {
                 <Route path="/roles/:key" element={<RoleDetailPage />} />
                 <Route path="/access-policy" element={<Navigate to="/roles" replace />} />
                 <Route path="/approval" element={<ApprovalSettingsPage />} />
+                <Route path="/approval/:module" element={<ApprovalWorkflowPage />} />
                 <Route path="/tax" element={<TaxSettingsPage />} />
                 <Route path="/journal-templates" element={<JournalTemplatesPage />} />
                 <Route path="/cash-flow-structure" element={<CashFlowStructurePage />} />
@@ -281,6 +285,7 @@ export default function App() {
       </PurchaseOrdersProvider>
       </BillsProvider>
     </InvoicesProvider>
+    </ApprovalWorkflowsProvider>
     </SettingsAuditProvider>
     </CurrentUserProvider>
     </RolesProvider>

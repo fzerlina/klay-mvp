@@ -3,17 +3,16 @@
 // Decisions (8 Dec 2026, docs/research/purchase-order §6):
 //   • A PO is raised directly from the PO list. "From request" is a stub until
 //     Purchase & Expense Request ships.
-//   • A PO has its OWN approval, worked out by the same engine as payments
-//     (lib/approvalPolicy.js): an amount band sets the base, add-only rules
-//     can raise it, capped at MAX_APPROVALS. Its bands are its own table — a
-//     PO commits spend, a payment releases cash.
+//   • A PO has its OWN approval: Settings → Approval Workflow → Purchase
+//     Orders (lib/approvalWorkflow.js) — named approvers per amount
+//     threshold, in order or in any order (9 Dec 2026, replacing the bands).
 //   • Two status dimensions, never merged: the RECORD status (who has acted)
 //     and BILLING (how much has been invoiced against it). Only an approved
 //     bill counts as billed — a draft bill does not (Xero's top complaint).
 //   • Editing an approved PO goes back to approval only when the edit can
 //     commit more money: a higher total, a different vendor, or new lines.
 
-import { bandFor, MAX_APPROVALS } from "./approvalPolicy";
+import { evaluate, isSetUp } from "./approvalWorkflow";
 import { computeTax } from "./invoiceTax";
 
 // ── Record status ───────────────────────────────────────────────────────────
@@ -95,64 +94,31 @@ export function closedReason(po, billing) {
   return null;
 }
 
-// ── Approval policy (POs) ───────────────────────────────────────────────────
-export const DEFAULT_PO_BANDS = [
-  { id: "pb1", from: 0, approvals: 0 },
-  { id: "pb2", from: 10000000, approvals: 1 },
-  { id: "pb3", from: 500000000, approvals: 2 },
-];
-
-// Facts Klay already knows when a PO is submitted. Rules only ever ADD.
-export const PO_ADD_RULES = [
-  {
-    key: "first_po",
-    label: "First PO to this vendor",
-    hint: "No earlier PO to this vendor has been approved.",
-    why: "There is no history to compare the price against, so a second person reading the vendor and the quote is the only check available.",
-    defaultOn: true,
-  },
-  {
-    key: "vendor_unapproved",
-    label: "Vendor not yet approved",
-    hint: "The vendor record is still a draft.",
-    why: "Committing spend to a vendor nobody has vetted is how fictitious suppliers get paid. One more pair of eyes until the vendor is approved.",
-    defaultOn: true,
-  },
-  {
-    key: "no_quote",
-    label: "No vendor quote attached",
-    hint: "Nothing attached to the PO.",
-    why: "Without the vendor's quote the approver is approving a number with nothing behind it.",
-    defaultOn: false,
-  },
-];
-
-export function defaultPoPolicy() {
+// ── Approval (POs) ──────────────────────────────────────────────────────────
+// Who approves a PO comes from Settings → Approval Workflow → Purchase Orders:
+// the threshold its total (PPN included) falls in names the approvers and
+// whether they sign in order or in any order. With no workflow set up, a PO
+// is approved when it's submitted.
+//   ctx is kept for the callers' shape; the workflow has no extra rules.
+export function requiredPoApprovals(amount, ctx = {}, workflow = null) {
+  const r = workflow && isSetUp(workflow) ? evaluate(workflow, amount) : null;
+  if (!r) {
+    return {
+      count: 0, uncapped: 0, capped: false, approvers: [], order: "in",
+      reasons: [{ key: "none", text: "No approval workflow set up for purchase orders — approved when submitted" }],
+    };
+  }
+  const names = r.approvers.map((p) => p.name);
+  const many = names.length > 1;
+  const where = r.range === "Any amount" ? "Any amount" : `Total falls in ${r.range}`;
   return {
-    bands: DEFAULT_PO_BANDS.map((b) => ({ ...b })),
-    rules: Object.fromEntries(PO_ADD_RULES.map((r) => [r.key, r.defaultOn])),
+    count: names.length, uncapped: names.length, capped: false,
+    approvers: r.approvers, order: r.order, range: r.range,
+    reasons: [{
+      key: "range",
+      text: `${where} — ${names.join(r.order === "in" ? " → " : ", ")}${many ? (r.order === "in" ? " (in order)" : " (any order)") : ""}`,
+    }],
   };
-}
-
-// What this PO needs, and why — the same shape as requiredApprovals().
-//   ctx: { isFirstPo, vendorUnapproved, hasAttachment }
-export function requiredPoApprovals(amount, ctx = {}, policy = defaultPoPolicy()) {
-  const band = bandFor(policy.bands, amount);
-  const base = band?.approvals ?? 0;
-  const reasons = [{
-    key: "band",
-    delta: base,
-    text: base === 0
-      ? "No approval needed at this amount — approved when submitted"
-      : `Base ${base} — the total falls in the ${base === 1 ? "single" : "dual"}-approval band`,
-  }];
-  const add = (key, text) => { if (policy.rules?.[key]) reasons.push({ key, delta: 1, text }); };
-  if (ctx.isFirstPo) add("first_po", "+1 — first PO to this vendor");
-  if (ctx.vendorUnapproved) add("vendor_unapproved", "+1 — the vendor record isn't approved yet");
-  if (!ctx.hasAttachment) add("no_quote", "+1 — no vendor quote attached");
-  const uncapped = reasons.reduce((s, r) => s + r.delta, 0);
-  const count = Math.min(uncapped, MAX_APPROVALS);
-  return { count, uncapped, capped: uncapped > count, reasons };
 }
 
 export function approvalContext(po, pos, vendor) {
@@ -167,14 +133,27 @@ export function approvalContext(po, pos, vendor) {
   };
 }
 
-// Whether this person can sign the PO now: they hold Approve PO, didn't raise
-// it, and haven't already signed this round.
+// Whether this person can sign the PO now. They didn't raise it (or edit it
+// after approval) and haven't signed this round. When the PO carries the
+// workflow's approvers: in order, it must be their turn; in any order, they
+// must be on the list. Older POs without a list fall back to Approve PO.
 export function canSignPo(po, user, hasCapability) {
-  if (po.status !== "pending" || !hasCapability("purchasing.approve")) return false;
+  if (po.status !== "pending") return false;
   if (po.createdBy === user.name) return false;
-  // Whoever edited an approved PO doesn't approve their own change.
   if (po.previous && po.editedBy === user.name) return false;
-  return !(po.approvals || []).some((a) => a.round === po.round && a.by === user.name);
+  const signed = (po.approvals || []).filter((a) => a.round === po.round).map((a) => a.by);
+  if (signed.includes(user.name)) return false;
+  if ((po.approverNames || []).length) {
+    const left = po.approverNames.filter((n) => !signed.includes(n));
+    return po.approvalOrder === "any" ? left.includes(user.name) : left[0] === user.name;
+  }
+  return hasCapability("purchasing.approve");
+}
+
+// Who still has to sign this round (in order: the next one first).
+export function poApproversLeft(po) {
+  const signed = (po.approvals || []).filter((a) => a.round === po.round).map((a) => a.by);
+  return (po.approverNames || []).filter((n) => !signed.includes(n));
 }
 
 // ── Edits after approval ────────────────────────────────────────────────────

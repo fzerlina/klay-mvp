@@ -1,12 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { PURCHASE_ORDERS } from "../data/seed/purchaseOrders";
 import { TODAY } from "../lib/clock";
+import { useApprovalWorkflows } from "./ApprovalWorkflowsContext";
 import {
-  DEFAULT_PO_REQUIREMENT, defaultPoPolicy, isoLocal, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
+  DEFAULT_PO_REQUIREMENT, isoLocal, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
 } from "../lib/purchaseOrders";
 
-// Purchase orders, the PO approval policy and the "PO required" rule for
-// bills (Settings → Approval → Purchase orders). Prototype: in memory.
+// Purchase orders and the "PO required" rule for bills (Settings → General
+// Settings → Purchase orders). Who approves a PO is read from Settings →
+// Approval Workflow → Purchase Orders. Prototype: in memory.
 //
 // Every transition writes its own audit event, so the detail page's trail is
 // the record's history rather than something reconstructed from fields.
@@ -17,7 +19,8 @@ const ev = (type, action, by, note) => ({ type, action, by, at: today(), ...(not
 
 export function PurchaseOrdersProvider({ children }) {
   const [pos, setPos] = useState(() => PURCHASE_ORDERS);
-  const [policy, setPolicy] = useState(defaultPoPolicy);
+  // The saved PO workflow — what a PO submitted now is held to.
+  const policy = useApprovalWorkflows().workflows.purchase_order;
   const [requirement, setRequirement] = useState(DEFAULT_PO_REQUIREMENT);
 
   const patch = useCallback((id, fn) => setPos((prev) => prev.map((p) => (p.id === id ? fn(p) : p))), []);
@@ -31,13 +34,22 @@ export function PurchaseOrdersProvider({ children }) {
     const round = (po.round || 0) + 1;
     if (req.count === 0) {
       return {
-        ...po, status: "open", required: 0, requiredReasons: req.reasons, approvals: [], round, approvedAt: today(), rejection: null,
-        audit: [...(po.audit || []), ev("approved", "Approved on submit — below the approval band", by)],
+        ...po, status: "open", required: 0, requiredReasons: req.reasons, approverNames: [], approvals: [], round, approvedAt: today(), rejection: null,
+        audit: [...(po.audit || []), ev("approved", "Approved on submit — no approval workflow for POs", by)],
       };
     }
+    // Whoever raised the PO never signs it, even when the workflow names them
+    // — they're skipped, and the reasons say so. (Whoever edited an approved
+    // PO is kept out of that round by canSignPo.)
+    const names = req.approvers.map((p) => p.name);
+    const approverNames = names.filter((n) => n !== po.createdBy);
+    const reasons = approverNames.length < names.length
+      ? [...req.reasons, { key: "self", text: `${names.filter((n) => !approverNames.includes(n)).join(", ")} raised it, so they don't approve it` }]
+      : req.reasons;
     return {
-      ...po, status: "pending", required: req.count, requiredReasons: req.reasons, approvals: [], round, rejection: null,
-      audit: [...(po.audit || []), ev("submitted", `Submitted for approval — needs ${req.count}`, by)],
+      ...po, status: "pending", required: Math.max(1, approverNames.length), requiredReasons: reasons,
+      approverNames, approvalOrder: req.order, approvals: [], round, rejection: null,
+      audit: [...(po.audit || []), ev("submitted", `Submitted for approval — ${approverNames.length ? approverNames.join(req.order === "in" ? " → " : ", ") : "anyone who can approve POs"}`, by)],
     };
   }, [policy]);
 
@@ -89,11 +101,12 @@ export function PurchaseOrdersProvider({ children }) {
   const approvePo = useCallback((id, by) => patch(id, (po) => {
     const approvals = [...(po.approvals || []), { by, at: today(), round: po.round }];
     const done = approvals.filter((a) => a.round === po.round).length >= (po.required || 0);
+    const left = (po.approverNames || []).filter((n) => !approvals.some((a) => a.round === po.round && a.by === n));
     return {
       ...po,
       approvals,
       ...(done ? { status: "open", approvedAt: today(), previous: undefined } : {}),
-      audit: [...(po.audit || []), ev("approved", done ? "Approved" : `Approved (${approvals.filter((a) => a.round === po.round).length} of ${po.required})`, by)],
+      audit: [...(po.audit || []), ev("approved", done ? "Approved" : `Approved (${approvals.filter((a) => a.round === po.round).length} of ${po.required})${po.approvalOrder === "in" && left[0] ? ` — next: ${left[0]}` : ""}`, by)],
     };
   }), [patch]);
 
@@ -124,7 +137,7 @@ export function PurchaseOrdersProvider({ children }) {
 
   const value = useMemo(() => ({
     pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo,
-    policy, setPolicy, requirement, setRequirement,
+    policy, requirement, setRequirement,
   }), [pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, policy, requirement]);
 
   return <PurchaseOrdersContext.Provider value={value}>{children}</PurchaseOrdersContext.Provider>;
