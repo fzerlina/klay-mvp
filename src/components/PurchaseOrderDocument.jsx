@@ -53,7 +53,7 @@ export default function PurchaseOrderDocument({ po, vendor, status, lang = "id" 
   const hasDisc = (po.lines || []).some((l) => Number(l.discount) > 0);
 
   return (
-    <div className="a4-doc">
+    <div className="a4-doc po-doc">
       <div className="a4-head2">
         <div className="a4-brand">
           <div className="a4-brand-name">{COMPANY.legalName}</div>

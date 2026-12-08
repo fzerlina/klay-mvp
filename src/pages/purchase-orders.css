@@ -114,3 +114,26 @@
 .bc-po-note{display:block;margin-top:4px;font-size:12px;line-height:18px;color:var(--color-text-tertiary)}
 .bc-po-note.warn{color:var(--warning-text)}
 .bc-po-note.block{color:var(--color-danger-text)}
+
+/* Form on the New Invoice layout (bd-create + itf-*) — PO-only pieces */
+.pof-page .bd-form-body .pod-callout,.pof-page .bd-form-body .pof-reapproval{font-size:12px;line-height:20px}
+.pof-page .itf-row-body select.pof-invalid,.pof-page .itf-row-body input.pof-invalid,
+.pof-items input.pof-invalid,.pof-items select.pof-invalid{border-color:var(--color-danger-text)}
+.pof-items table{table-layout:fixed}
+.pof-items tbody tr.pof-tr-main td{border-bottom:none;padding-bottom:2px}
+.pof-items tbody tr.pof-tr-mid td{border-bottom:none;padding-top:2px;padding-bottom:2px}
+.pof-items tbody tr.pof-tr-sub td{padding-top:4px;padding-bottom:10px}
+.pof-line-book{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pof-book-field{flex:1;min-width:240px;max-width:380px}
+.pof-items .pof-kind button{height:auto;width:auto;border:none}
+.pof-items .btn-del-row[disabled]{opacity:.35;cursor:not-allowed}
+.pof-hint-tight{margin:0}
+.pof-page .attach-name a{color:inherit;text-decoration:none}
+.pof-page .attach-name a:hover{text-decoration:underline}
+.pof-page .a4-download-btn[disabled]{opacity:.55;cursor:not-allowed}
+/* Qty · Unit · Unit price · Disc · Tax under the description: the form column is
+   too narrow for them as table columns. */
+.pof-qty-grid{display:grid;grid-template-columns:52px 60px minmax(0,1.2fr) 52px minmax(0,1.5fr);gap:6px}
+.pof-mini{display:flex;flex-direction:column;gap:2px;font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-tertiary);min-width:0}
+/* The DRAF watermark sits on the sheet, not the page around it */
+.po-doc{position:relative;overflow:hidden}
