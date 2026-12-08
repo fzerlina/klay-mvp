@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
+import PoApprovalSettings from "./PoApprovalSettings";
 import {
   ADD_RULES, MAX_APPROVALS, approverSeats, bandCeiling, defaultPolicy,
   policyGaps, requiredApprovals,
@@ -39,6 +41,10 @@ function bandLabel(bands, i) {
 }
 
 export default function ApprovalSettingsPage() {
+  // Two policies on one page (8 Dec 2026): payments, and purchase orders —
+  // its own bands and rules, plus whether a bill needs a PO.
+  const loc = useLocation();
+  const poTab = new URLSearchParams(loc.search).get("tab") === "po";
   const [policy, setPolicy] = useState(defaultPolicy);
   const [seats, setSeats] = useState(approverSeats);
   const [delegation, setDelegation] = useState({ on: false, from: "Sari Dewanti", to: "Lutfi Hakim", until: "2026-10-10" });
@@ -108,8 +114,16 @@ export default function ApprovalSettingsPage() {
       <div className="lg-scroll-container">
         <SettingsHeader
           title="Approval"
-          intro="How many people must approve a payment before the money leaves, and who those people can be. The requirement is worked out per payment rather than fixed as a ladder, so a small recurring bill and a Rp 2 miliar transfer do not cost the same attention."
+          intro={poTab
+            ? "How many people must approve a purchase order before it commits spend, and whether a bill needs a PO at all. Same engine as payments, with its own bands: a PO commits money, a payment releases it."
+            : "How many people must approve a payment before the money leaves, and who those people can be. The requirement is worked out per payment rather than fixed as a ladder, so a small recurring bill and a Rp 2 miliar transfer do not cost the same attention."}
+          tabs={[
+            { label: "Payments", to: "/approval", match: (l) => new URLSearchParams(l.search).get("tab") !== "po" },
+            { label: "Purchase orders", to: "/approval?tab=po", match: (l) => new URLSearchParams(l.search).get("tab") === "po" },
+          ]}
         />
+
+        {poTab ? <PoApprovalSettings record={record} showToast={showToast} /> : (<>
 
         <div className="apv-principle">
           <span className="apv-principle-k">Rules only ever add approvals.</span>
@@ -364,6 +378,7 @@ export default function ApprovalSettingsPage() {
             ))}
           </div>
         </section>
+        </>)}
       </div>
 
       {toast && <div className="apv-toast">{toast}</div>}

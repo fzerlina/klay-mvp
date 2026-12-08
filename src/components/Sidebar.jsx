@@ -38,6 +38,7 @@ const NAV_GROUPS = [
     { label: "Reports", to: "/reports", module: "reports", icon: I.reports },
   ] },
   { label: "Payables", items: [
+    { label: "Purchase orders", to: "/purchase-orders", module: "purchasing", icon: I.doc },
     { label: "Bills", to: "/bills", module: "ap", icon: I.bills },
     { label: "Payment", to: "/payments", module: "ap", icon: I.payment },
     { label: "Vendors", to: "/vendors", module: "ap", icon: I.people },

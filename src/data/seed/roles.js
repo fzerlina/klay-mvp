@@ -237,6 +237,8 @@ export const ROLE_CAPS = {
     ar: ["view", "transact", "approve", "post", "ar.customer.approve", "ar.customer.edit"],
     bank: ["bank.account.create", "bank.account.manage", "bank.quick_draft"], // gap
     gl: ["view", "transact", "approve", "post", "gl.je.reverse", "gl.reclassify", "gl.export", "gl.posting.dry_run", "gl.recommendations.dismiss"],
+    // Purchase orders (8 Dec 2026): raises and approves POs.
+    purchasing: ["view", "transact", "approve"],
     inventory: ["transact", "inventory.adjust"],
     masterdata: [
       "masterdata.counterparty.manage", "masterdata.counterparty.delete", "masterdata.fixed_asset.create",
@@ -258,6 +260,7 @@ export const ROLE_CAPS = {
   },
   ia: {
     ap: ["view"],
+    purchasing: ["view"],
     ar: ["view"],
     bank: ["bank.account.create"],
     gl: ["view", "gl.export", "gl.posting.dry_run", "gl.recommendations.dismiss"],
@@ -279,6 +282,7 @@ export const ROLE_CAPS = {
   },
   cfo: {
     ap: ["view", "approve", "post", "ap.reverse", "ap.vendor.approve"],
+    purchasing: ["view", "approve"],
     ar: ["view", "approve", "post", "ar.customer.approve"],
     gl: ["view", "gl.recommendations.dismiss"],
     migration: ["view", "migration.file.confirm", "migration.opening_balance.approve", "migration.signoff.view", "migration.cashback.dismiss"],
@@ -287,6 +291,7 @@ export const ROLE_CAPS = {
   },
   ap_staff: {
     ap: ["view", "transact", "ap.vendor.create", "ap.vendor.edit", "ap.vendor.edit_bank"],
+    purchasing: ["view", "transact"],
     gl: ["view", "transact", "gl.posting.dry_run", "gl.recommendations.dismiss"],
     inventory: ["transact", "inventory.adjust"],
     masterdata: ["masterdata.counterparty.manage", "masterdata.product.manage"],
@@ -306,6 +311,7 @@ export const ROLE_CAPS = {
   },
   view_only: {
     ap: ["view"],
+    purchasing: ["view"],
     ar: ["view"],
     gl: ["view", "gl.recommendations.dismiss"],
     migration: ["view", "migration.cashback.dismiss"],
@@ -320,6 +326,7 @@ export const ROLE_CAPS = {
     other: ["identity.directory.view"],
   },
   purchasing_staff: {
+    purchasing: ["view", "transact"],
     gl: ["view", "gl.recommendations.dismiss"],
     migration: ["view", "migration.cashback.dismiss"],
     reports: ["view"], // gap

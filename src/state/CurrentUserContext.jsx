@@ -85,6 +85,7 @@ const DEFAULT_USER_ID = "U002";
 // Route prefix → module it belongs to. A route not listed here is ungated
 // (always reachable). Order matters: first matching prefix wins.
 const ROUTE_MODULE = [
+  ["/purchase-orders", "purchasing"],
   ["/bills", "ap"],
   ["/payments", "ap"],
   ["/ap/close", "ap"],

@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
+import { effectiveStatus, lineNet as poLineNet, poBilling, poCheckForBill } from "../lib/purchaseOrders";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems, isUsableInBills } from "../state/ItemsContext";
@@ -14,6 +16,7 @@ import { useModuleSettings } from "../state/ModuleSettingsContext";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
+import "./purchase-orders.css";
 
 // Demo CoA used by the line-item account picker. In production this would
 // come from the entity's chart of accounts API. The accounts here match what
@@ -461,6 +464,10 @@ export default function BillCreatePage() {
   const [items, setItems] = useState([]); // {desc,qty,price,acct}
   const [pphChoice, setPphChoice] = useState("none");
   const [attachments, setAttachments] = useState([]);
+  // Purchase orders (8 Dec 2026): the PO picker, "Record a bill" from a PO
+  // (?po=…), and the company's rule for bills without a PO.
+  const { pos, poByNo, requirement: poRule } = usePurchaseOrders();
+  const [searchParams] = useSearchParams();
 
   // Exception engine state: per-field OCR confidence (from the scan), the set
   // of review/advisory exceptions the user has resolved, and the no-document
@@ -591,6 +598,44 @@ export default function BillCreatePage() {
   const pph = Math.round(dpp * pphRate);
   const total = dpp;
   const netPayable = total - pph;
+
+  // ── Purchase order link ─────────────────────────────────────────────────
+  const openPosForVendor = useMemo(
+    () => pos.filter((p) => p.vendor === vendorId && effectiveStatus(p, poBilling(p, bills)) === "open"),
+    [pos, vendorId, bills],
+  );
+  const linkedPo = poNo ? poByNo(poNo) : null;
+  const linkedBilling = linkedPo ? poBilling(linkedPo, bills) : null;
+  // Only a PO that exists in Klay counts — a number read off the invoice that
+  // matches nothing does not satisfy the rule.
+  const poCheck = poCheckForBill({ vendor: vendorId, dpp, poNo: linkedPo ? poNo : "" }, poRule);
+  const poBlocks = !!vendorId && poCheck.applies && poCheck.blocks;
+  const poWarns = !!vendorId && poCheck.applies && poCheck.mode === "warn";
+
+  // "Record a bill" on a PO lands here with ?po=… — vendor, PO and lines
+  // come from the PO; the user checks them against the vendor's invoice.
+  useEffect(() => {
+    const po = poByNo(searchParams.get("po") || "");
+    if (!po) return;
+    setUploadGateOpen(false);
+    setVendorId(po.vendor);
+    setPoNo(po.poNo);
+    // Nothing billed yet → the PO's lines. Part-billed → one line for the
+    // balance; which lines it covers is PO–Invoice Matching's job (next module).
+    const b = poBilling(po, bills);
+    if (b.billed > 0) {
+      setItems([{ desc: `Balance of ${po.poNo}`, qty: 1, price: b.remaining, acct: po.lines[0]?.account || defaultNewRowAcct }]);
+    } else {
+      setItems(po.lines.map((l) => ({
+        desc: l.desc,
+        qty: Number(l.qty) || 1,
+        price: Math.round(poLineNet(l) / (Number(l.qty) || 1)),
+        acct: l.account || defaultNewRowAcct,
+      })));
+      if (po.lines.length > 1) setEntryMode("detailed");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Duplicate detection (PRD Zone 8) ────────────────────────────────────
   // Cheap subset: same vendor + exact invoice number. Falls back to same
@@ -851,6 +896,7 @@ export default function BillCreatePage() {
 
   function onSubmitForReview() {
     if (activeExceptions.length > 0) { showToast("Resolve the exceptions above first"); return; }
+    if (poBlocks) { showToast("Link a purchase order first"); return; }
     finalizeSubmit("review");
   }
 
@@ -872,7 +918,7 @@ export default function BillCreatePage() {
   }
 
   const canSaveDraft = vendor && items.length > 0 && total > 0;   // drafts allow open exceptions
-  const canSubmit = canSaveDraft && activeExceptions.length === 0; // review requires all resolved
+  const canSubmit = canSaveDraft && activeExceptions.length === 0 && !poBlocks; // review requires all resolved, and a PO when the policy says so
 
   // Simple-mode bindings (single row) + its account suggestion.
   const simpleItem = items[0] || { desc: "", qty: 1, price: 0, acct: defaultNewRowAcct };
@@ -1023,8 +1069,28 @@ export default function BillCreatePage() {
                 <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
               </div>
               <div className="form-fld">
-                <label>PO No.</label>
-                <input type="text" value={poNo} onChange={(e) => setPoNo(e.target.value)} placeholder="PO-…" style={{ fontFamily: "var(--font-mono)" }} />
+                <label>Purchase order</label>
+                <select value={poNo} onChange={(e) => setPoNo(e.target.value)} disabled={!vendorId} style={{ fontFamily: poNo ? "var(--font-mono)" : undefined }}
+                  title={vendorId ? "The vendor's open POs" : "Pick a vendor first"}>
+                  <option value="">{vendorId ? (openPosForVendor.length ? "No PO" : "No open PO for this vendor") : "Pick a vendor first"}</option>
+                  {openPosForVendor.map((p) => {
+                    const b = poBilling(p, bills);
+                    return <option key={p.id} value={p.poNo}>{p.poNo} · Rp {b.remaining.toLocaleString("id-ID")} left</option>;
+                  })}
+                  {poNo && !openPosForVendor.some((p) => p.poNo === poNo) && (
+                    <option value={poNo}>{poNo}{linkedPo ? "" : " — not found in Klay"}</option>
+                  )}
+                </select>
+                {linkedPo && linkedBilling && (
+                  <span className={`bc-po-note${dpp > linkedBilling.remaining ? " warn" : ""}`}>
+                    {dpp > linkedBilling.remaining
+                      ? `Over the PO by Rp ${(dpp - linkedBilling.remaining).toLocaleString("id-ID")} — only Rp ${linkedBilling.remaining.toLocaleString("id-ID")} is left to bill.`
+                      : `Rp ${linkedBilling.remaining.toLocaleString("id-ID")} left to bill on ${linkedPo.poNo}.`}
+                  </span>
+                )}
+                {poNo && !linkedPo && <span className="bc-po-note warn">Read from the invoice, but no PO with this number is in Klay.</span>}
+                {poBlocks && <span className="bc-po-note block">A PO is required for bills from Rp {poRule.threshold.toLocaleString("id-ID")}. Link one to submit — a draft can still be saved.</span>}
+                {poWarns && <span className="bc-po-note warn">No PO — company policy expects one from Rp {poRule.threshold.toLocaleString("id-ID")}. The reviewer will see a “No PO” flag.</span>}
               </div>
             </div>
           </div>
@@ -1476,6 +1542,8 @@ export default function BillCreatePage() {
         <div className="bd-actionbar-note">
           {!canSaveDraft
             ? "Pick a vendor and add at least one item to continue"
+            : poBlocks
+              ? "Link a purchase order to submit — company policy requires one for this bill"
             : activeExceptions.length > 0
               ? `${activeExceptions.length} exception${activeExceptions.length === 1 ? "" : "s"} to resolve before submitting`
               : "All exceptions resolved — ready to submit"}

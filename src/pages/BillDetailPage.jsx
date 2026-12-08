@@ -35,6 +35,9 @@ import { paymentJournalLines } from "../lib/paymentJournal";
 import { reconOf, billReconOf } from "../lib/bankRecon";
 import { useBankRecon } from "../state/BankReconContext";
 import { TODAY } from "../lib/clock";
+import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
+import { poCheckForBill } from "../lib/purchaseOrders";
+import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
@@ -882,6 +885,11 @@ function SourceInvoice({ bill, vendor }) {
 
 // ── Purchase Order ────────────────────────────────────────────────────────
 function SourcePO({ bill, vendor }) {
+  // A PO raised in Klay prints as itself (8 Dec 2026); older bills that only
+  // carry a PO number keep the reconstructed mock below.
+  const { poByNo } = usePurchaseOrders();
+  const po = poByNo(bill.poNo);
+  if (po) return <PurchaseOrderDocument po={po} vendor={vendor} status={po.status} lang="en" />;
   return (
     <div className="a4-doc">
       <div className="a4-head2">
@@ -1328,6 +1336,7 @@ export default function BillDetailPage() {
   const { closedThrough, autoAssignLateBills, nextOpenPeriod } = useClosePeriod();
   const { hasLevel, hasCapability, level, user } = useCurrentUser();
   const { vendorById, versionsOf } = useVendors();
+  const { requirement: poRule } = usePurchaseOrders();
   // ?tab=payment opens straight on a tab (the task hub links there).
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => searchParams.get("tab") || "detail");
@@ -1490,7 +1499,28 @@ export default function BillDetailPage() {
   if (wsState === "ON_HOLD") {
     statusItems.push({ id: "status:hold", source: "status", severity: SEVERITY.REVIEW, label: "On hold", message: ovState.onHold?.reason ? `On hold — ${ovState.onHold.reason}` : statusCause(bill), status: "open" });
   }
-  const attentionItems = [...statusItems, ...flags.map((f) => ({ ...f, source: "rule" })), ...fieldItems];
+  // Bills without a PO (Settings → Approval → Purchase orders, 8 Dec 2026).
+  // Warn → a review item someone confirms; Required → blocking, so the bill
+  // can't be submitted or posted until a PO is linked or someone overrides it
+  // with a reason. Only while the bill is still in review.
+  const poItems = [];
+  const poCheck = poCheckForBill(bill, poRule);
+  if (poCheck.applies && bill.approval !== "approved" && !bill.je_number) {
+    const id = "po:missing";
+    const overridden = (bill.review_overrides || []).find((o) => o.id === id);
+    const reviewed = (bill.review_ack || []).includes(id);
+    poItems.push({
+      id, key: "po_missing", source: "rule", category: "Purchase order",
+      label: "No PO",
+      message: poCheck.blocks
+        ? `Company policy requires a PO for bills from Rp ${poRule.threshold.toLocaleString("id-ID")}. Link one in References, or override with a reason.`
+        : `Company policy expects a PO for bills from Rp ${poRule.threshold.toLocaleString("id-ID")}. Confirm this bill is fine without one.`,
+      severity: poCheck.blocks ? SEVERITY.BLOCKING : SEVERITY.REVIEW,
+      overridable: true,
+      status: overridden ? "overridden" : reviewed ? "reviewed" : "open",
+    });
+  }
+  const attentionItems = [...statusItems, ...poItems, ...flags.map((f) => ({ ...f, source: "rule" })), ...fieldItems];
 
   // Post gate: any OPEN blocking item (rule or field). Overridden rule flags drop
   // out; RED field items clear when their value is fixed in the Detail form.
@@ -1514,13 +1544,19 @@ export default function BillDetailPage() {
     showToast(`Marked "${f.label}" as reviewed`);
   }
   function onOverrideFlag(f) {
+    // A missing PO is overridden with a reason, logged on the bill.
+    let poReason = null;
+    if (f.id === "po:missing") {
+      poReason = window.prompt("Why is this bill fine without a PO? (logged on the bill)");
+      if (!poReason || !poReason.trim()) return;
+    }
     const overrides = [...(bill.review_overrides || [])];
     if (!overrides.some((o) => o.id === f.id)) {
-      overrides.push({ id: f.id, reason: f.label === "Tax Omitted" ? "SKB on file — FM override" : "FM override", by: user?.name || "Finance Manager", at: nowAuditStamp().date });
+      overrides.push({ id: f.id, reason: poReason ? poReason.trim() : f.label === "Tax Omitted" ? "SKB on file — FM override" : "FM override", by: user?.name || "Finance Manager", at: nowAuditStamp().date });
     }
     updateBill(bill.id, { review_overrides: overrides }, {
       type:   "override",
-      action: `Overrode blocking flag: ${f.label}`,
+      action: poReason ? `Overrode "No PO": ${poReason.trim()}` : `Overrode blocking flag: ${f.label}`,
       by:     user?.name || "Finance Manager",
       ...nowAuditStamp(),
     });

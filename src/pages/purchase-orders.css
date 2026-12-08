@@ -1,0 +1,116 @@
+/* Purchase orders — list, form and detail (pages/PurchaseOrder*.jsx). Builds
+   on invoices-ledger.css (lg-*), the JE form (jef-*) and JE detail (jed-*). */
+
+/* ── List ─────────────────────────────────────────────────────────────── */
+.lg-card.lg-table-po .lg-row,
+.lg-card.lg-table-po .lg-col-header{grid-template-columns:128px minmax(180px,1fr) 92px 92px 128px 170px 140px;column-gap:12px}
+/* Narrow screens: drop Delivery (it is on the PO) so the vendor keeps its room */
+@media (max-width:1180px){
+  .lg-card.lg-table-po .lg-row,
+  .lg-card.lg-table-po .lg-col-header{grid-template-columns:120px minmax(160px,1fr) 88px 120px 150px 128px}
+  .lg-card.lg-table-po .lg-row > :nth-child(4),
+  .lg-card.lg-table-po .lg-col-header > :nth-child(4){display:none}
+}
+.lg-card.lg-table-po .lg-col-header > :nth-child(5),
+.lg-card.lg-table-po .lg-cell-total{padding-right:8px}
+.po-vendor-cell{min-width:0}
+.po-vendor-name{font-size:14px;line-height:22px;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.po-vendor-memo{font-size:12px;line-height:20px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.po-bill-cell{display:flex;flex-direction:column;gap:4px;min-width:0}
+.po-bar{height:6px;border-radius:999px;background:var(--color-surface-sunken);overflow:hidden}
+.po-bar-fill{display:block;height:100%;border-radius:999px;background:var(--color-action)}
+.po-bar-fill.full{background:var(--success-text,#1B7A46)}
+.po-bar-fill.over{background:var(--color-danger-text)}
+.po-bill-meta{display:flex;flex-direction:column;font-size:12px;line-height:18px;color:var(--color-text-secondary)}
+.po-bill-await{color:var(--warning-text);font-size:11px}
+.po-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.po-sub{font-size:11px;line-height:16px;color:var(--color-text-tertiary)}
+.po-sub.mine{color:var(--color-action);font-weight:600}
+.po-sub.warn{color:var(--color-danger-text)}
+.po-mine{margin-left:2px;padding:0 7px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;line-height:18px;font-weight:600}
+.po-new-pop{min-width:260px}
+.po-new-stub{flex-direction:column;align-items:flex-start !important;gap:2px}
+.po-soon{font-size:11px;color:var(--color-text-tertiary)}
+
+/* ── Form ─────────────────────────────────────────────────────────────── */
+.pof-grid{display:grid;grid-template-columns:minmax(0,1.6fr) 150px 150px 150px;gap:12px;align-items:start}
+.pof-grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.pof-vendor-meta{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-top:2px}
+.pof-row{display:grid;grid-template-columns:24px minmax(220px,2.2fr) 84px 70px 130px 64px 150px 120px 28px;gap:8px;align-items:center}
+.pof-row-head{font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-tertiary);padding-bottom:4px}
+.pof-row .num,.pof-row input.num{text-align:right}
+.pof-line{padding:6px 0;border-bottom:1px dashed var(--color-border-default)}
+.pof-line:last-child{border-bottom:none}
+.pof-line-sub{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;margin-top:6px}
+.pof-line-sub > div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pof-kind{display:inline-flex;border:1px solid var(--color-border-default);border-radius:999px;overflow:hidden}
+.pof-kind button{border:none;background:transparent;font-family:var(--font-sans);font-size:11px;line-height:18px;padding:2px 10px;color:var(--color-text-tertiary);cursor:pointer}
+.pof-kind button.on{background:var(--color-action-wash);color:var(--color-action);font-weight:600}
+.pof-sel{font-family:var(--font-sans);font-size:12px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:4px 8px;background:var(--color-surface-raised);color:var(--color-text-primary);min-width:220px}
+.pof-amount{font-family:var(--font-mono);font-size:12px;text-align:right;color:var(--color-text-primary)}
+.pof-totals{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-top:12px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.pof-totals div{display:flex;gap:24px;min-width:300px;justify-content:space-between}
+.pof-totals strong{font-family:var(--font-mono);color:var(--color-text-primary)}
+.pof-totals .muted{color:var(--color-text-tertiary)}
+.pof-totals .grand{font-size:14px;border-top:1px solid var(--color-border-default);padding-top:4px;margin-top:2px}
+.pof-approval{margin-top:2px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.pof-approval strong{color:var(--color-text-primary)}
+.pof-approval ul{margin:4px 0 0;padding-left:18px;color:var(--color-text-tertiary)}
+.pof-reapproval{margin-bottom:14px;padding:10px 14px;border-radius:var(--radius-md);background:var(--warning-surface);border:1px solid var(--warning-border);color:var(--warning-text);font-size:12px;line-height:20px}
+.pof-reapproval.ok{background:var(--color-surface-sunken);border-color:var(--color-border-default);color:var(--color-text-secondary)}
+.pof-locked{font-size:12px;color:var(--color-text-tertiary)}
+
+/* ── Detail ───────────────────────────────────────────────────────────── */
+.pod-callout{margin:0 0 14px;padding:12px 16px;border-radius:var(--radius-md);border:1px solid var(--color-border-default);background:var(--color-surface-raised);font-size:14px;line-height:22px;color:var(--color-text-secondary)}
+.pod-callout strong{color:var(--color-text-primary)}
+.pod-callout.warn{background:var(--warning-surface);border-color:var(--warning-border);color:var(--warning-text)}
+.pod-callout.danger{background:var(--color-danger-surface);border-color:var(--color-danger-text);color:var(--color-danger-text)}
+.pod-callout.action{background:var(--color-action-wash);border-color:var(--color-action-subtle);color:var(--color-text-primary)}
+.pod-callout-note{display:block;margin-top:4px;font-style:italic}
+.pod-tabs{display:flex;gap:4px;margin-bottom:12px}
+.pod-tab{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--color-border-default);background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);cursor:pointer}
+.pod-tab.on{background:var(--color-action-wash);border-color:var(--color-action-subtle);color:var(--color-action);font-weight:600}
+.pod-billing-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;line-height:20px;color:var(--color-text-secondary);margin-bottom:6px}
+.pod-billing-top strong{font-family:var(--font-mono);font-size:14px;color:var(--color-text-primary)}
+.pod-bill-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--color-border-default);font-size:12px;line-height:20px}
+.pod-bill-row:first-of-type{border-top:none}
+.pod-bill-row .mono{font-family:var(--font-mono)}
+.pod-bill-amt{display:flex;flex-direction:column;align-items:flex-end}
+.pod-appr-req{font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.pod-appr-req div{padding-left:10px;border-left:2px solid var(--color-border-default);margin:2px 0}
+.pod-appr-req div.add{border-left-color:var(--color-action)}
+.pod-signers{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.pod-signer{display:flex;align-items:center;gap:8px;font-size:12px;line-height:20px}
+.pod-signer-dot{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;border:1px solid var(--color-border-default);color:var(--color-text-tertiary);flex-shrink:0}
+.pod-signer.done .pod-signer-dot{background:var(--success-surface);border-color:var(--success-border);color:var(--success-text)}
+.pod-signer-when{color:var(--color-text-tertiary)}
+.pod-doc-wrap{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:18px;display:flex;justify-content:center;overflow:auto}
+.pod-doc-wrap .a4-doc{max-width:720px;width:100%}
+.pod-doc-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;font-size:12px;color:var(--color-text-tertiary)}
+.pod-lang{display:inline-flex;border:1px solid var(--color-border-default);border-radius:999px;overflow:hidden}
+.pod-lang button{border:none;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;padding:3px 12px;cursor:pointer;color:var(--color-text-secondary)}
+.pod-lang button.on{background:var(--color-action-wash);color:var(--color-action);font-weight:600}
+.pod-prev{font-size:12px;color:var(--color-text-tertiary);text-decoration:line-through}
+
+/* Reason dialog (reject / close / cancel) */
+.pod-dialog-back{position:fixed;inset:0;background:rgba(8,7,6,.32);display:flex;align-items:center;justify-content:center;z-index:200}
+.pod-dialog{width:460px;max-width:calc(100vw - 32px);background:var(--color-surface-raised);border-radius:var(--radius-lg);box-shadow:0 20px 48px rgba(8,7,6,.22);padding:20px 22px}
+.pod-dialog h3{margin:0 0 6px;font-family:var(--font-heading);font-weight:400;font-size:20px;line-height:28px;color:var(--color-text-primary)}
+.pod-dialog p{margin:0 0 12px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.pod-dialog textarea{width:100%;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:8px 10px;resize:vertical}
+.pod-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+/* Printable PO — signature block (tanda tangan & cap) */
+.a4-sign-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding:16px 36px 8px}
+.a4-sign{display:flex;flex-direction:column;font-size:9px;line-height:13px;color:#444}
+.a4-sign-lbl{font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#777}
+.a4-sign-space{height:46px;border-bottom:1px solid #999;margin:6px 0 4px;position:relative}
+.a4-sign-stamp{position:absolute;right:6px;bottom:6px;font-size:8px;color:#aaa;border:1px dashed #ccc;border-radius:50%;width:38px;height:38px;display:flex;align-items:center;justify-content:center;text-align:center}
+.a4-sign-name{font-weight:600;color:#222}
+.a4-sign-when{color:#777}
+.pod-doc-bar .drawer-btn{flex:none;width:auto}
+
+/* Bill form — PO link notes (pages/BillCreatePage.jsx) */
+.bc-po-note{display:block;margin-top:4px;font-size:12px;line-height:18px;color:var(--color-text-tertiary)}
+.bc-po-note.warn{color:var(--warning-text)}
+.bc-po-note.block{color:var(--color-danger-text)}

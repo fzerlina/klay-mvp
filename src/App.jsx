@@ -58,6 +58,10 @@ import { SettingsAuditProvider } from "./state/SettingsAuditContext";
 import TaxSettingsPage from "./pages/TaxSettingsPage";
 import { InvoicesProvider } from "./state/InvoicesContext";
 import { BillsProvider } from "./state/BillsContext";
+import { PurchaseOrdersProvider } from "./state/PurchaseOrdersContext";
+import PurchaseOrdersPage from "./pages/PurchaseOrdersPage";
+import PurchaseOrderFormPage from "./pages/PurchaseOrderFormPage";
+import PurchaseOrderDetailPage from "./pages/PurchaseOrderDetailPage";
 import { PaymentsProvider } from "./state/PaymentsContext";
 import { BankReconProvider } from "./state/BankReconContext";
 import { NonBankReconProvider } from "./state/NonBankReconContext";
@@ -141,6 +145,7 @@ export default function App() {
     <SettingsAuditProvider>
     <InvoicesProvider>
       <BillsProvider>
+      <PurchaseOrdersProvider>
         <VendorsProvider>
           <CustomersProvider>
           {/* The sub-ledger wraps Item Master, not the other way round: the
@@ -180,6 +185,10 @@ export default function App() {
                 <Route path="/chart-of-accounts" element={<ChartOfAccountsPage />} />
                 <Route path="/dimensions" element={<DimensionsPage />} />
                 <Route path="/locations" element={<LocationsPage />} />
+                <Route path="/purchase-orders" element={<PurchaseOrdersPage />} />
+                <Route path="/purchase-orders/new" element={<RequireLevel module="purchasing" level="transact" action="raise purchase orders"><PurchaseOrderFormPage /></RequireLevel>} />
+                <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
+                <Route path="/purchase-orders/:id/edit" element={<RequireLevel module="purchasing" level="transact" action="edit purchase orders"><PurchaseOrderFormPage /></RequireLevel>} />
                 <Route path="/bills" element={<BillsPage />} />
                 <Route path="/bills/new" element={<RequireLevel module="ap" level="transact" action="create bills"><BillCreatePage /></RequireLevel>} />
                 <Route path="/bills/:id" element={<BillDetailPage />} />
@@ -269,6 +278,7 @@ export default function App() {
           </InventorySubledgerProvider>
           </CustomersProvider>
         </VendorsProvider>
+      </PurchaseOrdersProvider>
       </BillsProvider>
     </InvoicesProvider>
     </SettingsAuditProvider>
