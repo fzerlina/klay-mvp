@@ -7,6 +7,7 @@ import { TODAY, daysSince } from "../lib/clock";
 import { formatRupiah, formatDateEn, initials } from "../lib/format";
 import AiChatDrawer from "./AiChatDrawer";
 import { makeInvoicesAiContext } from "./ai-invoices-context";
+import { INVOICE_TEMPLATES, DEFAULT_TEMPLATE_ID } from "../data/seed/invoiceTemplates";
 import "./modules.css";
 import "./invoice-create.css";
 import "./invoices-ledger.css";
@@ -1654,32 +1655,42 @@ export default function InvoicesPage() {
         </>
       )}
 
-      {/* ── Choice modal (Create Invoice entry point) ─────────────────── */}
+      {/* ── Create Invoice: the one step before the form ──────────────
+          Upload a PDF made outside Klay (Klay reads it and records it), or
+          create the PDF here from a KLAY template — picked right here, so
+          the form opens with no further popups. */}
       {choiceOpen && (
         <div className="modal-overlay open" onClick={() => setChoiceOpen(false)}>
-          <div className="choice-box" onClick={(e) => e.stopPropagation()}>
+          <div className="choice-box ic-choice" role="dialog" aria-modal="true" aria-labelledby="ic-choice-title" onClick={(e) => e.stopPropagation()}>
             <div className="choice-head">
-              <div className="choice-title">New Invoice</div>
-              <button className="choice-close" onClick={() => setChoiceOpen(false)}>
+              <div className="choice-title" id="ic-choice-title">Create Invoice</div>
+              <button className="choice-close" onClick={() => setChoiceOpen(false)} aria-label="Close">
                 <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
             <div className="method-cards">
-              <div className="method-card" onClick={() => { setChoiceOpen(false); navigate("/invoices/new?mode=upload"); }}>
+              <button type="button" className="method-card" onClick={() => { setChoiceOpen(false); navigate("/invoices/new?mode=upload"); }}>
                 <div className="method-icon upload">
                   <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 </div>
-                <div className="method-title">Upload PO Customer</div>
-                <div className="method-sub">Upload the PO document and Klay extracts the data automatically.</div>
-                <span className="method-tag ai"><AISvg />AI Ekstrak Automatic</span>
-              </div>
-              <div className="method-card" onClick={() => { setChoiceOpen(false); navigate("/invoices/new?mode=manual"); }}>
+                <div className="method-title">Upload existing PDF</div>
+                <div className="method-sub">Already made the invoice elsewhere? Upload the PDF. Klay reads it and records it with the next invoice number.</div>
+                <span className="method-tag ai"><AISvg />Read by Klay AI</span>
+              </button>
+              <div className="method-card ic-tpl-card">
                 <div className="method-icon manual">
-                  <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
                 </div>
-                <div className="method-title">From Templates</div>
-                <div className="method-sub">Pick a KLAY invoice template, then fill in the details.</div>
-                <span className="method-tag man">Goods · Services · Simple</span>
+                <div className="method-title">Create PDF from a template</div>
+                <div className="method-sub">Fill in the details and Klay makes the PDF. Pick a template:</div>
+                <div className="ic-tpl-list" role="group" aria-label="Invoice templates">
+                  {INVOICE_TEMPLATES.map((t) => (
+                    <button type="button" key={t.id} className="ic-tpl-opt" onClick={() => { setChoiceOpen(false); navigate(`/invoices/new?mode=template&template=${t.id}`); }}>
+                      <span className="ic-tpl-name">{t.name}{t.id === DEFAULT_TEMPLATE_ID && <span className="ic-tpl-default">Default</span>}</span>
+                      <span className="ic-tpl-desc">{t.description}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

@@ -27,7 +27,15 @@ import "./invoice-template.css";
 // Create Invoice — Manual PDF Invoice Creation (Linear P-TRA-29, MVP scope
 // as of 7 Dec 2026).
 //
-// 1. The user picks a KLAY-built template first (gate modal).
+// Entry (9 Dec 2026): one popup on the Invoices list — "Upload existing PDF"
+// or "Create PDF from a template" (the template is picked in that popup).
+// No gate modals here.
+//
+// Upload (?mode=upload): the invoice was made outside Klay. Klay reads the
+//    PDF, fills the fields, and "Record Invoice" numbers it in the Klay series
+//    and posts it. The number printed on the PDF is kept as a reference.
+// Template (?mode=template&template=goods|services|simple):
+// 1. The template comes from the popup ("Change template" switches it).
 // 2. Then the Bill-style page: fields on the left, the A4 PDF preview on the
 //    right. Which fields show and what they're called come from that
 //    template's setup in Settings → Invoice templates; the invoice itself
@@ -255,7 +263,8 @@ function TemplateThumb({ template, setup }) {
 export default function InvoiceCreatePage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const mode = params.get("mode") === "upload" ? "upload" : "manual";
+  const isUpload = params.get("mode") === "upload";
+  const tplParam = params.get("template");
   const { invoices, addInvoice } = useInvoices();
   const setups = useTemplateSetups();
 
@@ -267,16 +276,14 @@ export default function InvoiceCreatePage() {
   const stage = record ? "issued" : "draft";
   const locked = stage !== "draft";
 
-  // Entry gates: pick a template first (skipped when KLAY ships only one),
-  // then — for "Upload PO Customer" — the upload gate.
-  const firstGate = INVOICE_TEMPLATES.length > 1 ? "template" : mode === "upload" ? "upload" : null;
-  const [gate, setGate] = useState(firstGate);
-  const [gateChoice, setGateChoice] = useState(DEFAULT_TEMPLATE_ID);
-  // Until a template is chosen, closing the picker leaves the page; after
-  // that ("Change template"), closing just returns to the invoice.
-  const [templateChosen, setTemplateChosen] = useState(firstGate !== "template");
-
-  const [templateId, setTemplateId] = useState(DEFAULT_TEMPLATE_ID);
+  // The only popup left: "Change template", opened from the form.
+  const [gate, setGate] = useState(null);
+  const [templateId, setTemplateId] = useState(INVOICE_TEMPLATES.some((t) => t.id === tplParam) ? tplParam : DEFAULT_TEMPLATE_ID);
+  const [gateChoice, setGateChoice] = useState(templateId);
+  // Upload mode: the PDF that was read, and the number printed on it.
+  const [uploaded, setUploaded] = useState(null); // { name, size }
+  const [pdfNo, setPdfNo] = useState("");
+  const [scanKind, setScanKind] = useState("invoice");
   const template = getTemplate(templateId);
   // The template's saved setup decides the fields and their labels.
   const setup = setups[templateId];
@@ -347,18 +354,11 @@ export default function InvoiceCreatePage() {
 
   // ── Template ──────────────────────────────────────────────────────
   function confirmGateTemplate(id = gateChoice) {
-    if (!templateChosen) {
-      setTemplateId(id);
-      setTemplateChosen(true);
-      setGate(mode === "upload" ? "upload" : null);
-      return;
-    }
     setGate(null);
     switchTemplate(id);
   }
   function closeTemplateGate() {
-    if (templateChosen) setGate(null);
-    else navigate("/invoices");
+    setGate(null);
   }
   // Values typed so far stay; only the fields shown change.
   function switchTemplate(id) {
@@ -367,9 +367,11 @@ export default function InvoiceCreatePage() {
     showToast(`Switched to the ${getTemplate(id).name} template`);
   }
 
-  // ── Upload customer PO → AI prefill ──────────────────────────────
-  function simulateScan() {
-    setGate(null);
+  // ── Upload → AI prefill ─────────────────────────────────────────
+  // Upload mode reads the invoice PDF itself; template mode can still
+  // auto-fill from the customer's PO. Both run inline — no popup.
+  function simulateScan(kind = isUpload ? "invoice" : "po") {
+    setScanKind(kind);
     setScanning(true);
     setScanPhase(0);
     setTimeout(() => setScanPhase(1), 1300);
@@ -384,7 +386,13 @@ export default function InvoiceCreatePage() {
       setDeliveryDate("2025-04-24");
       setMemo("Regular Q2 order — thank you for your business.");
       setItems([{ desc: "Division A — Standard Retail Pack", sku: "DIV-A-STD", qty: 20, unit: "pack", price: 2200000, discount: 0 }]);
-      setAttachments([{ name: "PO-HMS-2025-007.pdf", size: "PDF · 2.4 MB", fromPO: true }]);
+      if (kind === "invoice") {
+        setPdfNo("INV/HMS/2025/0412");
+        setUploaded({ name: "INV-HMS-2025-0412.pdf", size: "PDF · 1.8 MB" });
+        setAttachments([{ name: "INV-HMS-2025-0412.pdf", size: "PDF · 1.8 MB", fromPdf: true }]);
+      } else {
+        setAttachments([{ name: "PO-HMS-2025-007.pdf", size: "PDF · 2.4 MB", fromPO: true }]);
+      }
       setAiFilled(true);
       setScanning(false);
     }, 3300);
@@ -478,7 +486,18 @@ export default function InvoiceCreatePage() {
     showToast(`Issued as ${rec.invNo} — ${rec.invNo}.pdf downloaded`);
   }
 
-  const canSubmit = !!customer && filledItems.length > 0 && totals.total > 0;
+  // Upload mode: record the invoice in the Klay number series; the number
+  // printed on the PDF is kept as a reference.
+  function onRecord() {
+    if (record) { navigate("/invoices"); return; }
+    if (!checkReady()) return;
+    const d = buildDraft(true);
+    const rec = addInvoice({ ...d, source: "upload", pdf: { ...d.pdf, uploadedFile: uploaded?.name, uploadedNo: pdfNo.trim() || undefined } });
+    setRecordId(rec.id);
+    showToast(`Recorded as ${rec.invNo}`);
+  }
+
+  const canSubmit = !!customer && filledItems.length > 0 && totals.total > 0 && (!isUpload || !!uploaded);
   // The form speaks the app's language, using the setup's English labels;
   // the PDF follows `lang`.
   const L = (key) => setupLabel(setup, key, "en");
@@ -487,12 +506,22 @@ export default function InvoiceCreatePage() {
   function control(key) {
     switch (key) {
       case "invNo":
-        return record ? (
-          <div className="itf-static itf-mono itf-strong">{invNo}</div>
-        ) : (
-          <div className="itf-static">
-            <span className="itf-mono">{draftId}</span>
-            <span className="itf-static-note">Numbered when you download · next {nextNo}</span>
+        return (
+          <div>
+            {record ? (
+              <div className="itf-static itf-mono itf-strong">{invNo}</div>
+            ) : (
+              <div className="itf-static">
+                <span className="itf-mono">{draftId}</span>
+                <span className="itf-static-note">Numbered when you {isUpload ? "record it" : "download"} · next {nextNo}</span>
+              </div>
+            )}
+            {isUpload && uploaded && (
+              <div className="itf-static itf-pdfno">
+                <span className="itf-static-note">Printed on the PDF</span>
+                <input type="text" className="itf-mono" value={pdfNo} onChange={(e) => setPdfNo(e.target.value)} placeholder="Number on the uploaded PDF" disabled={!!record} aria-label="Number printed on the PDF" />
+              </div>
+            )}
           </div>
         );
       case "date":
@@ -689,7 +718,7 @@ export default function InvoiceCreatePage() {
   };
 
   return (
-    <div className={`bd-page bd-create${gate ? " gate-only" : ""}`}>
+    <div className="bd-page bd-create">
       {/* ── Header (mirrors New Bill) ─────────────────────────────── */}
       <div className="bd-head">
         <button className="bd-back" onClick={() => navigate("/invoices")}>← Invoices</button>
@@ -718,60 +747,98 @@ export default function InvoiceCreatePage() {
           <div className="bd-form-body">
             {stage === "issued" && (
               <div className="itf-stage issued" role="status">
-                <div className="itf-stage-title">Issued · {invNo}</div>
+                <div className="itf-stage-title">{isUpload ? "Recorded" : "Issued"} · {invNo}</div>
                 <div className="itf-stage-sub">
-                  The PDF is downloaded and the invoice is posted under this number. Any change now needs a credit note.
+                  {isUpload ? `Recorded from the uploaded PDF and posted under this number${record?.pdf?.uploadedNo ? ` (printed on the PDF as ${record.pdf.uploadedNo})` : ""}.` : "The PDF is downloaded and the invoice is posted under this number."} Any change now needs a credit note.
                 </div>
               </div>
             )}
             <fieldset className="itf-lockable" disabled={locked}>
-            <div className="itf-tplbar">
-              <div className="itf-tplbar-main">
-                <span className="itf-tplbar-lbl">Template</span>
-                <span className="itf-tplbar-name">{template.name}</span>
-              </div>
-              <div className="itf-tplbar-actions">
-                <button type="button" className="itf-link" onClick={() => { setGateChoice(templateId); setGate("template"); }}>Change template</button>
-              </div>
-              <div className="itf-lang" role="radiogroup" aria-label="PDF language">
-                <span className="itf-tplbar-lbl">PDF language</span>
-                <div className="itf-seg">
-                  {INVOICE_LANGUAGES.map((l) => (
-                    <button
-                      key={l.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={lang === l.key}
-                      className={lang === l.key ? "active" : ""}
-                      onClick={() => setLang(l.key)}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
+            {isUpload ? (
+              uploaded ? (
+                <>
+                  <div className="itf-tplbar">
+                    <div className="itf-tplbar-main">
+                      <span className="itf-tplbar-lbl">Uploaded PDF</span>
+                      <span className="itf-tplbar-name itf-mono">{uploaded.name}</span>
+                      <span className="itf-tplbar-lbl">· {uploaded.size}</span>
+                    </div>
+                    {!record && (
+                      <div className="itf-tplbar-actions">
+                        <button type="button" className="itf-link" onClick={() => simulateScan("invoice")}>Replace file</button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="ai-fill-banner">
+                    <div className="ai-fill-banner-title">
+                      <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: "currentColor" }}><path d="M12 2L2 7l10 5 10-5-10-5z" /></svg>
+                      Read from the uploaded PDF
+                    </div>
+                    <div className="ai-fill-banner-sub">Check each field against the PDF before you record it. The PDF itself is the copy on record, so nothing here changes it.</div>
+                  </div>
+                </>
+              ) : (
+                <div className="upload-gate-drop itf-upload" onClick={() => simulateScan("invoice")} role="button" tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); simulateScan("invoice"); } }}>
+                  <div className="upload-zone-icon"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg></div>
+                  <div className="upload-zone-title">Upload the invoice PDF</div>
+                  <div className="upload-zone-sub">The invoice you already made and sent. Klay reads it and fills in the fields below. PDF, PNG, JPG or HEIC up to 20 MB.</div>
+                  <div style={{ marginTop: 14 }}>
+                    <button type="button" className="upload-zone-cta" onClick={(e) => { e.stopPropagation(); simulateScan("invoice"); }}>Choose file</button>
+                  </div>
                 </div>
-              </div>
-            </div>
-            <div className="itf-hint">
-              Fields and labels come from the {template.name} template setup.{" "}
-              <Link className="itf-hint-link" to={`${TEMPLATE_SETTINGS_PATH}?template=${templateId}`} target="_blank" rel="noopener">
-                Edit in Settings
-              </Link>
-            </div>
+              )
+            ) : (
+              <>
+                <div className="itf-tplbar">
+                  <div className="itf-tplbar-main">
+                    <span className="itf-tplbar-lbl">Template</span>
+                    <span className="itf-tplbar-name">{template.name}</span>
+                  </div>
+                  <div className="itf-tplbar-actions">
+                    <button type="button" className="itf-link" onClick={() => { setGateChoice(templateId); setGate("template"); }}>Change template</button>
+                  </div>
+                  <div className="itf-lang" role="radiogroup" aria-label="PDF language">
+                    <span className="itf-tplbar-lbl">PDF language</span>
+                    <div className="itf-seg">
+                      {INVOICE_LANGUAGES.map((l) => (
+                        <button
+                          key={l.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={lang === l.key}
+                          className={lang === l.key ? "active" : ""}
+                          onClick={() => setLang(l.key)}
+                        >
+                          {l.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="itf-hint">
+                  Fields and labels come from the {template.name} template setup.{" "}
+                  <Link className="itf-hint-link" to={`${TEMPLATE_SETTINGS_PATH}?template=${templateId}`} target="_blank" rel="noopener">
+                    Edit in Settings
+                  </Link>
+                </div>
 
-            {!aiFilled && (
-              <button type="button" className="upload-reopen" onClick={() => setGate("upload")}>
-                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                Upload a customer PO to auto-fill fields
-              </button>
-            )}
-            {aiFilled && (
-              <div className="ai-fill-banner">
-                <div className="ai-fill-banner-title">
-                  <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: "currentColor" }}><path d="M12 2L2 7l10 5 10-5-10-5z" /></svg>
-                  Auto-filled from the customer PO
-                </div>
-                <div className="ai-fill-banner-sub">Check each field before you download.</div>
-              </div>
+                {!aiFilled && (
+                  <button type="button" className="upload-reopen" onClick={() => simulateScan("po")}>
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                    Auto-fill from a customer PO
+                  </button>
+                )}
+                {aiFilled && (
+                  <div className="ai-fill-banner">
+                    <div className="ai-fill-banner-title">
+                      <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: "currentColor" }}><path d="M12 2L2 7l10 5 10-5-10-5z" /></svg>
+                      Auto-filled from the customer PO
+                    </div>
+                    <div className="ai-fill-banner-sub">Check each field before you download.</div>
+                  </div>
+                )}
+              </>
             )}
 
             {INVOICE_SECTIONS.filter((s) => layout[s.key].length > 0).map(renderSection)}
@@ -785,7 +852,7 @@ export default function InvoiceCreatePage() {
                       <div className="attach-icon"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /></svg></div>
                       <div style={{ flex: 1 }}>
                         <div className="attach-name">{a.name}</div>
-                        <div className="attach-size">{a.size}{a.fromPO ? " · from PO upload" : ""}</div>
+                        <div className="attach-size">{a.size}{a.fromPO ? " · from PO upload" : a.fromPdf ? " · the invoice PDF" : ""}</div>
                       </div>
                       <button className="attach-rm" onClick={() => delAttach(i)}><XSvg /></button>
                     </div>
@@ -840,28 +907,49 @@ export default function InvoiceCreatePage() {
         {/* PDF preview (right) */}
         <div className="bd-source">
           <div className="ap-doc-host">
-            <div className="ap-prev-bar">
-              <div className="ap-prev-lbl">
-                <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /></svg>
-                Invoice preview (A4)
-              </div>
-              <label className="itf-prev-tpl">
-                <span>Template</span>
-                <select value={templateId} onChange={(e) => switchTemplate(e.target.value)} disabled={locked}>
-                  {INVOICE_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              </label>
-              <button
-                className="a4-download-btn"
-                disabled={!record && !canSubmit}
-                title={record ? "Download the issued PDF again" : `Issues the invoice as ${nextNo} and downloads the PDF`}
-                onClick={onDownload}
-              >
-                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-                Download PDF
-              </button>
-            </div>
-            <InvoiceDocument template={template} layout={layout} setup={setup} data={docData} lang={lang} highlight={hoverField} />
+            {isUpload ? (
+              <>
+                <div className="ap-prev-bar">
+                  <div className="ap-prev-lbl">
+                    <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+                    {uploaded ? uploaded.name : "Uploaded PDF"}
+                  </div>
+                </div>
+                {uploaded
+                  ? <InvoiceDocument template={template} layout={layout} setup={setup} data={{ ...docData, status: "issued" }} lang={lang} highlight={hoverField} />
+                  : (
+                    <div className="itf-prev-empty">
+                      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                      <div>The invoice PDF shows here once it's uploaded.</div>
+                    </div>
+                  )}
+              </>
+            ) : (
+              <>
+                <div className="ap-prev-bar">
+                  <div className="ap-prev-lbl">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /></svg>
+                    Invoice preview (A4)
+                  </div>
+                  <label className="itf-prev-tpl">
+                    <span>Template</span>
+                    <select value={templateId} onChange={(e) => switchTemplate(e.target.value)} disabled={locked}>
+                      {INVOICE_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </label>
+                  <button
+                    className="a4-download-btn"
+                    disabled={!record && !canSubmit}
+                    title={record ? "Download the issued PDF again" : `Issues the invoice as ${nextNo} and downloads the PDF`}
+                    onClick={onDownload}
+                  >
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                    Download PDF
+                  </button>
+                </div>
+                <InvoiceDocument template={template} layout={layout} setup={setup} data={docData} lang={lang} highlight={hoverField} />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -871,16 +959,16 @@ export default function InvoiceCreatePage() {
         <div className="scan-overlay">
           <div className="scan-loading-card">
             <div className="scan-spinner" />
-            <div className="scan-loading-title">Reading the customer PO</div>
+            <div className="scan-loading-title">{scanKind === "invoice" ? "Reading the invoice PDF" : "Reading the customer PO"}</div>
             <div className="scan-loading-status">
               {scanPhase === 0 && "Checking the file is safe…"}
-              {scanPhase === 1 && "Extracting order details…"}
+              {scanPhase === 1 && (scanKind === "invoice" ? "Extracting invoice details…" : "Extracting order details…")}
               {scanPhase >= 2 && "Matching customer & items…"}
             </div>
             <div className="scan-progress">
               <div className="scan-progress-fill" style={{ width: scanPhase === 0 ? "33%" : scanPhase === 1 ? "70%" : "100%" }} />
             </div>
-            <div className="scan-loading-file">PO-HMS-2025-007.pdf · 2.4 MB</div>
+            <div className="scan-loading-file">{scanKind === "invoice" ? "INV-HMS-2025-0412.pdf · 1.8 MB" : "PO-HMS-2025-007.pdf · 2.4 MB"}</div>
           </div>
         </div>
       )}
@@ -888,10 +976,14 @@ export default function InvoiceCreatePage() {
       {/* ── Action bar ────────────────────────────────────────────── */}
       <div className="bd-actionbar">
         <div className="bd-actionbar-note">
-          {stage === "draft" && (canSubmit
-            ? `${template.name} template · downloading issues it as ${nextNo} and posts it`
-            : "Pick a customer and add at least one item to continue")}
-          {stage === "issued" && `Issued · ${invNo}`}
+          {stage === "draft" && (isUpload
+            ? (!uploaded ? "Upload the invoice PDF to continue"
+              : canSubmit ? `Records it as ${nextNo} and posts it. The PDF's own number stays as a reference`
+              : "Pick a customer and add at least one item to continue")
+            : canSubmit
+              ? `${template.name} template · downloading issues it as ${nextNo} and posts it`
+              : "Pick a customer and add at least one item to continue")}
+          {stage === "issued" && (isUpload ? `Recorded · ${invNo}` : `Issued · ${invNo}`)}
         </div>
         <div className="bd-actionbar-buttons">
           {stage === "draft" ? (
@@ -901,21 +993,28 @@ export default function InvoiceCreatePage() {
                 <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v14a2 2 0 01-2 2z" /></svg>
                 Save Draft
               </button>
-              <button className="drawer-btn primary" onClick={onDownload} disabled={!canSubmit}>
-                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-                Download PDF
-              </button>
+              {isUpload ? (
+                <button className="drawer-btn primary" onClick={onRecord} disabled={!canSubmit}>
+                  <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
+                  Record Invoice
+                </button>
+              ) : (
+                <button className="drawer-btn primary" onClick={onDownload} disabled={!canSubmit}>
+                  <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                  Download PDF
+                </button>
+              )}
             </>
           ) : (
             <>
-              <button className="drawer-btn ghost" onClick={onDownload}>Download again</button>
+              {!isUpload && <button className="drawer-btn ghost" onClick={onDownload}>Download again</button>}
               <button className="drawer-btn primary" onClick={() => navigate("/invoices")}>Back to invoices</button>
             </>
           )}
         </div>
       </div>
 
-      {/* ── Gate 1: pick a template ──────────────────────────────── */}
+      {/* ── Change template (opened from the form only) ──────────── */}
       {gate === "template" && (
         <>
           <div className="bd-overlay" />
@@ -955,35 +1054,6 @@ export default function InvoiceCreatePage() {
             <div className="bd-modal-foot">
               <button className="bd-modal-btn ghost" onClick={closeTemplateGate}>Cancel</button>
               <button className="bd-modal-btn primary" onClick={() => confirmGateTemplate()}>Use {getTemplate(gateChoice).name}</button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ── Gate 2: upload the customer PO (Upload mode) ────────────── */}
-      {gate === "upload" && (
-        <>
-          <div className="bd-overlay" onClick={() => setGate(null)} />
-          <div className="bd-modal upload-gate-modal">
-            <div className="bd-modal-head">
-              <div>
-                <div className="bd-modal-title">Upload the customer PO</div>
-                <div className="bd-modal-sub">We'll read the PO and fill in the invoice for you. You review every field before downloading.</div>
-              </div>
-              <button className="bd-modal-close" onClick={() => setGate(null)} aria-label="Close"><XSvg /></button>
-            </div>
-            <div className="bd-modal-body">
-              <div className="upload-gate-drop" onClick={simulateScan}>
-                <div className="upload-zone-icon">
-                  <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-                </div>
-                <div className="upload-zone-title">Drag &amp; drop or click to upload</div>
-                <div className="upload-zone-sub">PDF, PNG, JPG, HEIC up to 20 MB</div>
-                <div style={{ marginTop: 14 }}>
-                  <button type="button" className="upload-zone-cta" onClick={(e) => { e.stopPropagation(); simulateScan(); }}>Choose file</button>
-                </div>
-              </div>
-              <button type="button" className="upload-gate-skip" onClick={() => setGate(null)}>Fill in manually →</button>
             </div>
           </div>
         </>

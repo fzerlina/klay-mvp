@@ -38,9 +38,12 @@ export function InvoicesProvider({ children }) {
     // Downloading the PDF issues the invoice: it gets its ADR-046 number
     // (Document Engine) and posts. A saved draft keeps its DRAFT-XXXX id.
     const issuing = draft.approval === "issued";
+    // An uploaded PDF also takes the next Klay number (user, 9 Dec 2026); the
+    // number printed on it stays on the record as pdf.uploadedNo.
+    const uploaded = draft.source === "upload";
     const invNo = issuing ? nextInvoiceNumber(invoices, draft.date) : draft.invNo || "—";
     if (issuing) {
-      audit.push({ type: "issued", action: `Issued as ${invNo} — PDF downloaded`, by: "Sarah Wijaya", date, time });
+      audit.push({ type: "issued", action: uploaded ? `Recorded as ${invNo} from the uploaded PDF${draft.pdf?.uploadedNo ? ` (printed no. ${draft.pdf.uploadedNo})` : ""}` : `Issued as ${invNo} — PDF downloaded`, by: "Sarah Wijaya", date, time });
     }
     const record = {
       id,
@@ -63,6 +66,7 @@ export function InvoicesProvider({ children }) {
       isAI: !!draft.fromAI,
       items: draft.items,
       memo: draft.memo || "",
+      ...(draft.source ? { source: draft.source } : {}),
       // The PDF this invoice prints with: the KLAY template and the setup
       // (fields + labels) saved for it when the invoice was made. Absent on
       // seed invoices, which predate templates.

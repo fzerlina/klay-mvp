@@ -485,3 +485,21 @@
 .send-success-icon svg{width:20px;height:20px;stroke:var(--success-text);fill:none;stroke-width:2.5}
 .send-success-title{font-size:20px;line-height:28px;color:var(--color-text-primary);font-family:var(--font-heading);font-weight:400;letter-spacing:0}
 .send-success-sub{font-size:14px;line-height:22px;color:var(--color-text-tertiary)}
+
+/* Create Invoice choice (9 Dec 2026): upload an existing PDF, or create one
+   from a template picked in the same popup. */
+.ic-choice{width:620px;max-width:calc(100vw - 32px)}
+.ic-choice .method-cards{align-items:stretch}
+button.method-card{font-family:var(--font-sans);display:flex;flex-direction:column;align-items:center}
+.ic-tpl-card{cursor:default;display:flex;flex-direction:column;align-items:center}
+.ic-tpl-card:hover{border-color:var(--color-border-default);box-shadow:none}
+.ic-tpl-list{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left}
+.ic-tpl-opt{display:flex;flex-direction:column;gap:2px;width:100%;padding:8px 10px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-surface-raised);font-family:var(--font-sans);text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
+.ic-tpl-opt:hover{border-color:var(--color-action);background:var(--color-action-wash)}
+.ic-tpl-name{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--color-text-primary)}
+.ic-tpl-default{height:16px;padding:0 6px;border-radius:999px;background:var(--color-surface-sunken-dark);font-size:10px;line-height:16px;font-weight:500;color:var(--color-text-secondary)}
+.ic-tpl-desc{font-size:11px;line-height:16px;color:var(--color-text-tertiary)}
+.itf-upload{margin-bottom:16px}
+.itf-prev-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:420px;border:2px dashed var(--color-border-default);border-radius:var(--radius-lg);background:var(--color-surface-raised);font-size:13px;color:var(--color-text-tertiary);text-align:center;padding:24px}
+.itf-prev-empty svg{width:28px;height:28px;fill:none;stroke:var(--color-text-tertiary);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.itf-pdfno{margin-top:8px;display:flex;flex-direction:column;align-items:stretch;gap:4px}
