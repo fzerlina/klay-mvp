@@ -41,10 +41,15 @@ import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
+import "./bill-detail-prod.css";
 
 // ─── Labels ─────────────────────────────────────────────────────────────────
 
 const GRN_LABEL      = { matched: "Matched", pending: "Pending", mismatch: "Mismatch" };
+// Production amounts: IDR with two decimals ("91.963.500,00").
+const fmt2 = (n) => Number(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Payment / request tones → production pill tones.
+const PAY_PILL = { muted: "draft", unpaid: "draft", partial: "review", warn: "review", success: "posted", paid: "posted", info: "approved", approved: "approved", action: "approved" };
 const PAY_LABEL      = { paid: "Paid", unpaid: "Unpaid", overdue: "Overdue" };
 
 // Payment request status — the workflow axis (posted bills only). Distinct from
@@ -408,24 +413,6 @@ function ReviewBrief({ brief }) {
 // see the reason, just no Review button. MVP dropped the per-field confidence
 // dot + hover tooltip — the tint + inline reason carry the signal.
 
-function FieldRow({ label, value, confidence, mono, rawValue, inputType, parser, onSave, canEdit = true }) {
-  return (
-    <div className={`drawer-row${confidenceRowClass(confidence)}`}>
-      <div className="drawer-label">{label}</div>
-      <div className={`drawer-value${mono ? " mono" : ""}`}>
-        {value}
-        <FlaggedNote
-          confidence={confidence}
-          rawValue={rawValue}
-          inputType={inputType}
-          parser={parser}
-          onSave={canEdit ? onSave : undefined}
-        />
-      </div>
-    </div>
-  );
-}
-
 // Row-class helper: tints a row YELLOW/RED when its field carries a flagged
 // confidence state. GREEN/BLUE/manual add no class.
 function confidenceRowClass(confidence) {
@@ -472,7 +459,7 @@ function FlaggedNote({ confidence, rawValue, inputType, parser, onSave }) {
         <div className="bd-field-actions">
           <button type="button" className="bd-field-action edit" onClick={startReview}>
             <svg viewBox="0 0 12 12" aria-hidden><path d="M2 10h2l5.5-5.5-2-2L2 8v2zM8.5 2L10 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            Review
+            Edit
           </button>
         </div>
       ))}
@@ -491,148 +478,56 @@ function FlaggedNote({ confidence, rawValue, inputType, parser, onSave }) {
 function JournalEntryPreview({ bill, vendor, onViewPostedJe }) {
   const { lines, totalDr, totalCr, balanced, anyFlag } = previewJournalLines(bill, vendor);
   const isPosted = !!bill.je_number;
+  const amt = (n) => (n ? fmt2(n) : "-");
   return (
-    <div className="bd-je-tab">
-      <div className="bd-je-tab-head">
+    <section className="bdx-card">
+      <div className="bdx-card-head">
         <div>
-          <div className="bd-je-tab-title">
-            {isPosted ? "Posted to General Ledger" : "GL Journal Entry Preview"}
-          </div>
-          <div className="bd-je-tab-sub">
-            {isPosted ? (
-              <>
-                <span className="bd-mono">{bill.je_number}</span>
-                {bill.je_posted_date && (
-                  <>
-                    <span className="bd-sub-sep"> · </span>
-                    posted {formatDateEn(bill.je_posted_date)}
-                  </>
-                )}
-              </>
-            ) : (
-              "What will write to the General Ledger when this bill is posted. Read-only — edit the bill fields to change."
-            )}
-          </div>
+          <h2 className="bdx-card-title">{isPosted ? "Posted to General Ledger" : "Journal Entry Preview"}</h2>
+          {isPosted && (
+            <div className="bdx-card-sub">
+              <span className="bd-mono">{bill.je_number}</span>
+              {bill.je_posted_date && <> · posted {formatDateEn(bill.je_posted_date)}</>}
+            </div>
+          )}
         </div>
-        <div className="bd-je-tab-actions">
-          {!isPosted && (
-            <span className={`bd-je-status${balanced ? " ok" : " err"}`}>
-              {balanced ? "Balanced" : "Out of balance"}
-            </span>
-          )}
-          {anyFlag && !isPosted && (
-            <span className="bd-je-flag" title="One or more lines were generated with low confidence" aria-hidden>
-              ⚠
-            </span>
-          )}
-          {isPosted && onViewPostedJe && (
-            <button type="button" className="drawer-btn ghost" onClick={onViewPostedJe}>
-              View in GL →
-            </button>
-          )}
+        <div className="bdx-card-head-acts">
+          {anyFlag && !isPosted && <span className="bdx-pill review" title="One or more lines were generated with low confidence">Check lines</span>}
+          {!isPosted && <span className={`bdx-pill ${balanced ? "posted" : "hold"} lg`}>{balanced ? "Balanced" : "Out of balance"}</span>}
+          {isPosted && onViewPostedJe && <button type="button" className="bdx-btn outline sm" onClick={onViewPostedJe}>View in GL</button>}
         </div>
       </div>
-      <table className="bd-je-table">
-        <thead>
-          <tr>
-            <th>Account</th>
-            <th className="r">Debit</th>
-            <th className="r">Credit</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((line, i) => (
-            <tr key={i} className={line.flag ? `bd-je-row-${line.flag.toLowerCase()}` : ""}>
-              <td>
-                <div className="bd-je-line-acct">
-                  <span className="bd-mono bd-je-acct-code">{line.account_code}</span>
-                  <span className="bd-je-acct-name">{line.account_name}</span>
-                </div>
-                <div className="bd-rule-note">{line.rule}</div>
-              </td>
-              <td className="r mono">{line.side === "DR" ? line.amount.toLocaleString("id-ID") : ""}</td>
-              <td className="r mono">{line.side === "CR" ? line.amount.toLocaleString("id-ID") : ""}</td>
+      <div className="bdx-table-box">
+        <table className="bdx-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th className="r">Debit (IDR)</th>
+              <th className="r">Credit (IDR)</th>
             </tr>
-          ))}
-          <tr className="bd-je-total-row">
-            <td>Total</td>
-            <td className="r mono">{totalDr.toLocaleString("id-ID")}</td>
-            <td className="r mono">{totalCr.toLocaleString("id-ID")}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ─── Vendor Context Panel ───────────────────────────────────────────────────
-// PRD: a collapsible panel that surfaces deterministic vendor data — PKP
-// status, NPWP, payment terms, bank (last 4 digits + bank name), PPh default.
-// Read-only in MVP. Surfaces what the FM would otherwise have to switch to
-// the Vendor Master to look up.
-
-function pphLabel(pph) {
-  if (pph === "pph23_2")    return "PPh 23 · 2% (service / sewa)";
-  if (pph === "pph23_15")   return "PPh 23 · 15% (dividen / bunga)";
-  if (pph === "pph4_final") return "PPh 4(2) Final · 2% (konstruksi)";
-  return "None";
-}
-
-function VendorContextPanel({ vendor }) {
-  if (!vendor) return null;
-  const bank = vendor.banks && vendor.banks[0];
-  const lastFour = bank ? bank.acc.replace(/\D/g, "").slice(-4) : null;
-  const npwpMissing = vendor.pkp === "PKP" && !vendor.tax_id;
-  const termsMissing = !vendor.payment_terms;
-  return (
-    <div className="drawer-section bd-vendor-section">
-      <div className="drawer-section-title">Vendor Context</div>
-      <div className="drawer-row">
-        <div className="drawer-label">PKP Status</div>
-        <div className="drawer-value">
-          <span className={`bd-vendor-pill bd-vendor-pill-${vendor.pkp === "PKP" ? "pkp" : "nonpkp"}`}>
-            {vendor.pkp === "PKP" ? "PKP (Pengusaha Kena Pajak)" : "Non-PKP"}
-          </span>
-        </div>
+          </thead>
+          <tbody>
+            {lines.map((line, i) => (
+              <tr key={i} className={line.flag ? `bdx-je-flag-${line.flag.toLowerCase()}` : ""} title={line.rule || undefined}>
+                <td>
+                  <span className="mono">{line.account_code}</span>
+                  <span className="bdx-je-dot" aria-hidden>•</span>
+                  {line.account_name}
+                  {line.flag && <div className="bd-rule-note">{line.rule}</div>}
+                </td>
+                <td className="r mono">{line.side === "DR" ? amt(line.amount) : "-"}</td>
+                <td className="r mono">{line.side === "CR" ? amt(line.amount) : "-"}</td>
+              </tr>
+            ))}
+            <tr className="bdx-table-total">
+              <td>TOTAL</td>
+              <td className="r mono">{fmt2(totalDr)}</td>
+              <td className="r mono">{fmt2(totalCr)}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      {!npwpMissing && (
-        <div className="drawer-row">
-          <div className="drawer-label">NPWP</div>
-          <div className="drawer-value mono">{vendor.tax_id || "—"}</div>
-        </div>
-      )}
-      {npwpMissing && (
-        <div className="drawer-row bd-field-red">
-          <div className="drawer-label">NPWP</div>
-          <div className="drawer-value">
-            —
-            <div className="bd-rule-note">Required for PKP vendor — set in Vendor Master before posting</div>
-          </div>
-        </div>
-      )}
-      <div className={`drawer-row${termsMissing ? " bd-field-yellow" : ""}`}>
-        <div className="drawer-label">Payment Terms</div>
-        <div className="drawer-value">
-          {vendor.payment_terms || "not set"}
-          {termsMissing && (
-            <div className="bd-rule-note">No payment terms configured — set in Vendor Master to enable discount tracking</div>
-          )}
-        </div>
-      </div>
-      {bank && (
-        <div className="drawer-row">
-          <div className="drawer-label">Bank Account</div>
-          <div className="drawer-value">
-            <div>{bank.name} · ····<span className="mono">{lastFour}</span></div>
-            <div className="bd-rule-note">a/n {bank.holder}</div>
-          </div>
-        </div>
-      )}
-      <div className="drawer-row">
-        <div className="drawer-label">PPh Default</div>
-        <div className="drawer-value">{pphLabel(vendor.pph)}</div>
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -645,7 +540,7 @@ function VendorContextPanel({ vendor }) {
 // "What needs your attention" list. Returned (REVIEW) and Period-locked
 // (BLOCKING) are exceptions in that list, not lifecycle steps.
 
-function StatusStepper({ bill, paymentStage = "unpaid", requestStage = "notyet" }) {
+function StatusStepper({ bill, paymentStage = "unpaid", requestStage = "notyet", reviewOnly = false }) {
   const ws = workflowStatus(bill);
 
   // ON_HOLD is the one non-lifecycle status the stepper handles: it maps to the
@@ -655,7 +550,8 @@ function StatusStepper({ bill, paymentStage = "unpaid", requestStage = "notyet" 
   // Two lifecycles. The pre-posting stepper (Draft → Pending Review → Approved
   // → Posted) stays in view through APPROVED ("ready to post") and only flips
   // to the payment stepper once the bill is actually posted to the GL.
-  const isPostApproval = ws === "POSTED" || ws === "PAID";
+  const isPostApproval = !reviewOnly && (ws === "POSTED" || ws === "PAID");
+  const allDone = reviewOnly && (ws === "POSTED" || ws === "PAID");
 
   let steps;
   let activeKey;
@@ -690,7 +586,7 @@ function StatusStepper({ bill, paymentStage = "unpaid", requestStage = "notyet" 
     activeKey = isBranchState ? (approvalToStep[bill.approval] || "DRAFT") : ws;
   }
 
-  const activeIdx = steps.findIndex((s) => s.key === activeKey);
+  const activeIdx = allDone ? steps.length : steps.findIndex((s) => s.key === activeKey);
 
   return (
     <div className="bd-stepper-wrap">
@@ -732,8 +628,8 @@ const KLAY_ADDRESS = "Jl. Sudirman Kav. 52, Jakarta 12190";
 // their reference numbers still show as read-only rows, but the rendered
 // document views aren't part of the MVP cut.
 const DOC_DEFS = [
-  { key: "invoice",  label: "Vendor Invoice" },
-  { key: "po",       label: "Purchase Order" },
+  { key: "invoice",  label: "Vendor Invoice", file: "invoice.pdf" },
+  { key: "po",       label: "Purchase Order", file: "purchase-order.pdf" },
 ];
 
 // Which source documents exist for this bill — drives both the switcher and
@@ -746,42 +642,52 @@ function availableDocs(bill) {
   return DOC_DEFS.filter((d) => has[d.key]);
 }
 
-function SourcePanel({ bill, vendor, docView, setDocView, onDownload }) {
+// Production Document Preview: title, a ⋮ menu (Download), close, and one tab
+// per file (invoice.pdf / purchase-order.pdf).
+function SourcePanel({ bill, vendor, docView, setDocView, onDownload, onClose }) {
   const docs = availableDocs(bill);
   const active = docs.some((d) => d.key === docView) ? docView : "invoice";
-  const activeLabel = (docs.find((d) => d.key === active) || docs[0])?.label || "Document";
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
-    <div className="ap-doc-host">
-      {/* Preview bar (mirrors Create Bill): switcher tabs left, Download right */}
-      <div className="ap-prev-bar">
-        {docs.length > 1 ? (
-          <div className="bd-doc-switch" role="tablist">
-            {docs.map((d) => (
-              <button
-                key={d.key}
-                type="button"
-                role="tab"
-                aria-selected={active === d.key}
-                className={`bd-doc-switch-tab${active === d.key ? " active" : ""}`}
-                onClick={() => setDocView(d.key)}
-              >
-                {d.label}
-              </button>
-            ))}
+    <div className="bdx-preview-inner">
+      <div className="bdx-preview-head">
+        <h2 className="bdx-preview-title">Document Preview</h2>
+        <div className="bdx-preview-tools">
+          <div className="bdx-preview-menu-wrap">
+            <button type="button" className="bdx-icon-btn" aria-label="Document actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+              <svg viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>
+            </button>
+            {menuOpen && (
+              <div className="bdx-preview-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onDownload(); }}>Download PDF</button>
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="ap-prev-lbl">
-            <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
-            {activeLabel} (A4)
-          </div>
-        )}
-        <button className="a4-download-btn" onClick={onDownload}>
-          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download PDF
-        </button>
+          {onClose && (
+            <button type="button" className="bdx-icon-btn" aria-label="Close document preview" onClick={onClose}>
+              <svg viewBox="0 0 16 16" aria-hidden><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+          )}
+        </div>
       </div>
-      {active === "invoice"  && <SourceInvoice  bill={bill} vendor={vendor} />}
-      {active === "po"       && <SourcePO       bill={bill} vendor={vendor} />}
+      <div className="bdx-preview-tabs" role="tablist">
+        {docs.map((d) => (
+          <button
+            key={d.key}
+            type="button"
+            role="tab"
+            aria-selected={active === d.key}
+            className={`bdx-preview-tab${active === d.key ? " active" : ""}`}
+            onClick={() => setDocView(d.key)}
+          >
+            {d.file}
+          </button>
+        ))}
+      </div>
+      <div className="ap-doc-host bdx-preview-doc">
+        {active === "invoice" && <SourceInvoice bill={bill} vendor={vendor} />}
+        {active === "po"      && <SourcePO      bill={bill} vendor={vendor} />}
+      </div>
     </div>
   );
 }
@@ -974,26 +880,17 @@ function SourcePO({ bill, vendor }) {
 // it on period-lock status. SoD enforcement is deferred — see the
 // "demo: SoD not enforced" note on the left of the bar.
 
-function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lockedPeriodLabel, onReassign, perm, note, paymentAction, paymentBlocked }) {
+function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lockedPeriodLabel, onReassign, perm, note, createdBy, paymentAction, paymentBlocked }) {
   if (!bill) return null;
   const ws = workflowStatus(bill);
-  // Gate the workflow-progressing primary action (Submit / Approve / Edit &
-  // resubmit) when there are unresolved YELLOW/RED fields. Per PRD: "Post is
-  // active when all RED filled and all YELLOW confirmed/corrected." Other
-  // primaries (Record payment, Release hold, etc.) are not gated.
-  // APPROVED is included because Post (the GL commit) lives there now — per
-  // PRD "Post is active when all RED filled and all YELLOW confirmed/corrected."
+  // Gate the workflow-progressing primary action (Submit / Approve / Post)
+  // while open Blocking items remain. Per PRD: "Post is active when all RED
+  // filled and all YELLOW confirmed/corrected." Other primaries aren't gated.
   const gateableStates = ws === "DRAFT" || ws === "PENDING_REVIEW" || ws === "RETURNED" || ws === "APPROVED";
   const gated = !!gateReason && gateableStates;
-  // Period-lock gate: when the bill's accounting period is closed, all client
-  // users (FM included) are blocked from posting via normal flow. Per PRD,
-  // the Post button is disabled with a Reassign affordance — the FM either
-  // reassigns the bill to the current open period or reopens the closed
-  // period via Settings → Period Locking (not surfaced here).
-  //
-  // The banner appears whenever the period is locked (any workflow state) so
-  // the FM always sees the reason. The primary-action disable only kicks in
-  // for workflow states where posting is the next step.
+  // Period-lock gate: a closed accounting period blocks posting for everyone;
+  // the banner offers Reassign. The banner shows in any state so the reason
+  // is always visible; the disable applies where posting is the next step.
   const periodActionGated = !!periodLocked && gateableStates;
   const periodGateReason = periodActionGated
     ? `${lockedPeriodLabel || "Period"} is closed — reassign to current open period to post`
@@ -1002,31 +899,30 @@ function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lock
   let primary = null;
   let secondaries = [];
   switch (ws) {
-    case "DRAFT":          primary = "Submit for review"; secondaries = ["Edit", "Delete"]; break;
-    case "PENDING_REVIEW": primary = "Approve";            secondaries = ["Put on hold", "Edit"]; break;
-    case "ON_HOLD":        primary = "Release hold";       secondaries = ["Edit", "Cancel bill"]; break;
+    case "DRAFT":          primary = "Submit for review"; secondaries = ["Delete", "Edit"]; break;
+    case "PENDING_REVIEW": primary = "Approve";            secondaries = ["Put on hold", "Return to AP", "Edit"]; break;
+    case "ON_HOLD":        primary = "Release hold";       secondaries = ["Cancel bill", "Edit"]; break;
     case "APPROVED":       primary = "Post";               secondaries = ["Revert to review", "Edit"]; break;
     // Posted bills hand over to the payment pipeline: the same primary and
     // secondary the Payment list offers this persona at this stage.
     case "POSTED":         primary = paymentAction?.label || null;
-                           secondaries = [paymentAction?.secondary, "View GL entry"].filter(Boolean); break;
-    case "PAID":           primary = null;                 secondaries = ["View receipt", "Revert to unpaid"]; break;
+                           secondaries = ["View GL entry", paymentAction?.secondary].filter(Boolean); break;
+    case "PAID":           primary = null;                 secondaries = ["Revert to unpaid", "View receipt"]; break;
     default:               primary = "Edit";               secondaries = [];
   }
 
-  // Role-based permission gate: the active persona's AP level may not allow
-  // the primary action at all (e.g. AP Staff can't Approve). When blocked,
-  // this wins the tooltip — it's a more fundamental "no" than the flag/period
-  // gates, which only matter once you're allowed to act in the first place.
-  const permCheck = (label) => (perm ? perm(label) : { allowed: true });
   // Permission-blocked actions are HIDDEN (a role that can never do this
-  // shouldn't see a dead button). State blocks — unresolved flags or a closed
-  // period — stay visible-but-disabled, since they're informative ("you could
-  // do this, just not yet") and apply to everyone regardless of role.
+  // shouldn't see a dead button). State blocks — open Blocking items or a
+  // closed period — stay visible-but-disabled with the reason on the left.
+  const permCheck = (label) => (perm ? perm(label) : { allowed: true });
   const visibleSecondaries = secondaries.filter((label) => permCheck(label).allowed);
-  const primaryPerm = primary ? permCheck(primary) : { allowed: true };
-  const showPrimary = !!primary && primaryPerm.allowed;
+  const showPrimary = !!primary && permCheck(primary).allowed;
   const anyDisabled = gated || periodActionGated || !!paymentBlocked;
+  const blockMsg = !showPrimary ? null
+    : paymentBlocked ? "A release check is blocking this payment — see Payment checks"
+    : periodActionGated ? periodGateReason
+    : gated ? `Resolve blocking exceptions to ${ws === "DRAFT" ? "submit for review" : ws === "APPROVED" ? "post" : "approve"}`
+    : null;
 
   return (
     <>
@@ -1045,38 +941,127 @@ function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lock
           )}
         </div>
       )}
-      <div className="bd-actionbar">
-        <div className="bd-actionbar-note">{note || "demo: SoD not enforced"}</div>
-        <div className="bd-actionbar-buttons">
+      <div className="bdx-bar">
+        <div className="bdx-bar-left">
+          <span title={note}>Created by {createdBy || "—"}</span>
+          {blockMsg && (
+            <span className="bdx-bar-block">
+              <svg viewBox="0 0 16 16" aria-hidden><path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v2.8M8 11.4v.1"/></svg>
+              {blockMsg}
+            </span>
+          )}
+        </div>
+        <div className="bdx-bar-right">
           {visibleSecondaries.map((label) => (
             <button
               key={label}
               type="button"
-              className="drawer-btn ghost"
+              className={`bdx-btn outline${label === "Delete" || label === "Cancel bill" ? " danger" : ""}`}
               onClick={() => onSecondary(label)}
             >
-              {label}
+              {ACTION_ICON[label]}
+              {ACTION_TEXT[label] || label}
             </button>
           ))}
           {showPrimary && (
             <button
               type="button"
-              className={`drawer-btn primary${anyDisabled ? " disabled" : ""}`}
+              className="bdx-btn primary"
               disabled={anyDisabled}
-              title={paymentBlocked
-                ? "A release check is blocking this payment — see Payment checks below"
-                : periodActionGated ? periodGateReason : (gated ? gateReason : undefined)}
+              title={blockMsg || undefined}
               onClick={() => !anyDisabled && onAction(primary)}
             >
-              {primary}
-              {paymentBlocked && <span className="bd-actionbar-gate"> · blocked by a release check</span>}
-              {!paymentBlocked && periodActionGated && <span className="bd-actionbar-gate"> · period closed</span>}
-              {!paymentBlocked && !periodActionGated && gated && <span className="bd-actionbar-gate"> · resolve flags first</span>}
+              {ACTION_ICON[primary] || ACTION_ICON._primary}
+              {ACTION_TEXT[primary] || primary}
             </button>
           )}
         </div>
       </div>
     </>
+  );
+}
+
+// Production button wording; the handlers still key on the original labels.
+const ACTION_TEXT = {
+  "Submit for review": "Submit for Review",
+  "Put on hold":       "Put on Hold",
+  "Return to AP":      "Return",
+  "Release hold":      "Release Hold",
+  "Revert to review":  "Revert to Review",
+  "Revert to unpaid":  "Revert to Unpaid",
+  "Cancel bill":       "Cancel Bill",
+  "View GL entry":     "View on General Ledger",
+  "View receipt":      "View Receipt",
+  "Request payment":   "Request Payment",
+  "Approve payment":   "Approve Payment",
+  "Record payment":    "Record Payment",
+};
+const ico = (d) => <svg viewBox="0 0 16 16" aria-hidden>{d}</svg>;
+const ACTION_ICON = {
+  "Delete":            ico(<><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/><path d="M7 7v4M9 7v4"/></>),
+  "Cancel bill":       ico(<><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></>),
+  "Edit":              ico(<><path d="M3 13h2.5L12.5 6 10 3.5 3 10.5z"/><path d="M8.8 4.7l2.5 2.5"/></>),
+  "Put on hold":       ico(<><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></>),
+  "Return to AP":      ico(<path d="M6 4L3 7l3 3M3 7h6.5a3.5 3.5 0 010 7H8"/>),
+  "Revert to review":  ico(<path d="M6 4L3 7l3 3M3 7h6.5a3.5 3.5 0 010 7H8"/>),
+  "Revert to unpaid":  ico(<path d="M6 4L3 7l3 3M3 7h6.5a3.5 3.5 0 010 7H8"/>),
+  "View GL entry":     ico(<><path d="M2.5 3.5h4a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 00-1.5-1.5h-4z"/><path d="M13.5 3.5h-4A1.5 1.5 0 008 5v8a1.5 1.5 0 011.5-1.5h4z"/></>),
+  "Submit for review": ico(<path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"/>),
+  "Request payment":   ico(<><circle cx="8" cy="8" r="5.5"/><path d="M8 5v6M6 9.5c.3.7 1 1 2 1s1.8-.5 1.8-1.3S9 8 8 8s-1.8-.4-1.8-1.2S7 5.5 8 5.5s1.6.3 1.9 1"/></>),
+  _primary:            ico(<path d="M3.5 8.5l3 3 6-7"/>),
+};
+
+// ─── Vendor card ─────────────────────────────────────────────────────────────
+// Deterministic vendor data the reviewer would otherwise open Vendor Master
+// for — PKP status, NPWP, terms, PPh default, bank. Read-only; missing NPWP on
+// a PKP vendor and missing terms are flagged in place.
+function pphLabel(pph) {
+  if (pph === "pph23_2")    return "PPh 23 · 2% (service / sewa)";
+  if (pph === "pph23_15")   return "PPh 23 · 15% (dividen / bunga)";
+  if (pph === "pph4_final") return "PPh 4(2) Final · 2% (konstruksi)";
+  return "None";
+}
+
+function VendorCard({ vendor, versionCount, onOpenVendor }) {
+  if (!vendor) return null;
+  const bank = vendor.banks && vendor.banks[0];
+  const lastFour = bank ? bank.acc.replace(/\D/g, "").slice(-4) : null;
+  const npwpMissing = vendor.pkp === "PKP" && !vendor.tax_id;
+  const termsMissing = !vendor.payment_terms;
+  return (
+    <section className="bdx-card" data-fx="vendor">
+      <h2 className="bdx-card-title">Vendor</h2>
+      <div className="bdx-kv-grid">
+        <div>
+          <KvRow label="Legal Name" value={vendor.legal_name || vendor.name} />
+          <KvRow
+            label="Vendor Version"
+            value={<button type="button" className="bd-ref-link" onClick={onOpenVendor}>v{versionCount || 1}</button>}
+            mono
+          />
+          <KvRow label="PKP Status" value={<span className="bdx-pill draft">{vendor.pkp === "PKP" ? "PKP" : "Non-PKP"}</span>} />
+          <KvRow
+            label="NPWP/NIK"
+            value={vendor.tax_id || "-"}
+            mono
+            className={npwpMissing ? "bd-field-red" : ""}
+            flag={npwpMissing ? <div className="bd-field-flag"><div className="bd-rule-note">Required for a PKP vendor — set it in Vendor Master before posting</div></div> : null}
+          />
+          <KvRow
+            label="Payment Terms"
+            value={vendor.payment_terms || "-"}
+            className={termsMissing ? "bd-field-yellow" : ""}
+            flag={termsMissing ? <div className="bd-field-flag"><div className="bd-rule-note">No payment terms — set them in Vendor Master to track discounts</div></div> : null}
+          />
+          <KvRow label="PPh Default" value={pphLabel(vendor.pph)} />
+        </div>
+        <div>
+          <KvRow label="Bank" value={bank ? bank.name : "-"} />
+          <KvRow label="Account Number" value={lastFour ? `····${lastFour}` : "-"} mono />
+          <KvRow label="Account Holder" value={bank ? bank.holder : "-"} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -1092,151 +1077,159 @@ function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lock
 // severity. CTAs preserve Bill Detail's semantics: Override (FM, overridable
 // blocking) / This is correct (acknowledge or confirm) / Fix (jump to the
 // Detail tab) / Acknowledge (advisory).
+// ─── Needs Your Attention ────────────────────────────────────────────────────
+// Production attention list: one card per exception, Blocking → Need Review →
+// Advisory, each with its severity pill, what's wrong, and the way out:
+//   Resolve   — "this is correct" for a Need Review / Advisory item
+//   Override  — FM-only, for an overridable Blocking rule (e.g. Tax Omitted)
+//   Locate    — scrolls to the field or card the item is about
+// Items are the merged rules-engine flags + field-confidence gaps + the
+// ON_HOLD status item; the post gate still counts open Blocking items.
 const FX_TIERS = [
   { key: SEVERITY.BLOCKING, cls: "blocking", label: "Blocking" },
   { key: SEVERITY.REVIEW,   cls: "review",   label: "Need Review" },
   { key: SEVERITY.ADVISORY, cls: "advisory", label: "Advisory" },
 ];
-function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed, onOverride, onConfirmField, onFixField }) {
-  const [folded, setFolded] = useState({ [SEVERITY.BLOCKING]: false, [SEVERITY.REVIEW]: false, [SEVERITY.ADVISORY]: true });
-  const toggle = (k) => setFolded((f) => ({ ...f, [k]: !f[k] }));
+const TIER_OF = Object.fromEntries(FX_TIERS.map((t) => [t.key, t]));
+// Where a rule flag points on the page, by its category.
+const FX_TARGET = { Vendor: "vendor", Tax: "items", "Transaction risk": "items", Workflow: "info", Documents: "attachments", "Purchase order": "poNo" };
 
-  const all = items || [];
-  const open = all.filter((f) => f.status === "open");
-  const openActionable = open.filter((f) => f.severity !== SEVERITY.ADVISORY).length;
-  const blockingCount = open.filter((f) => f.severity === SEVERITY.BLOCKING).length;
+function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed, onOverride, onConfirmField, onLocate }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const all = [...(items || [])].sort((a, b) => FX_TIERS.findIndex((t) => t.key === a.severity) - FX_TIERS.findIndex((t) => t.key === b.severity));
 
   if (all.length === 0) {
     if (!okMessage) return null;
     return (
-      <div className="fx-panel fx-panel-ok">
-        <span className="fx-ok-ico" aria-hidden>
-          <svg viewBox="0 0 12 12"><polyline points="2.5 6 5 8.5 9.5 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
-        </span>
+      <div className="bdx-attn-ok">
+        <svg viewBox="0 0 12 12" aria-hidden><polyline points="2.5 6 5 8.5 9.5 4" /></svg>
         {okMessage}
       </div>
     );
   }
 
+  const targetOf = (f) => (f.fields && f.fields[0]) || (f.source === "status" ? "info" : FX_TARGET[f.category]) || null;
+  const resolveBtn = (onClick) => (
+    <button type="button" className="bdx-btn outline sm" onClick={onClick}>
+      <svg viewBox="0 0 16 16" aria-hidden><path d="M3.5 8.5l3 3 6-7"/></svg>Resolve
+    </button>
+  );
   const actions = (f) => {
     if (f.status && f.status !== "open") {
-      return <span className="fx-done">{f.status === "overridden" ? "Overridden" : "Reviewed ✓"}</span>;
+      return <span className="bdx-attn-done">{f.status === "overridden" ? "Overridden" : "Resolved"}</span>;
     }
-    // ON_HOLD (and any status-sourced item) is settled from the action bar.
-    if (f.source === "status") return <span className="fx-info">Resolve below</span>;
-
+    if (f.source === "status") return null;
     if (f.severity === SEVERITY.BLOCKING) {
-      if (f.source === "field") {
-        return <button type="button" className="fx-btn primary" onClick={() => onFixField(f)}>Fix</button>;
+      if (f.overridable && canOverride && f.source !== "field") {
+        return <button type="button" className="bdx-btn outline sm" onClick={() => onOverride(f)}>Override</button>;
       }
-      if (f.overridable && canOverride) {
-        return <button type="button" className="fx-btn override" onClick={() => onOverride(f)}>Override</button>;
-      }
-      return <span className="fx-info">Fix to clear</span>;
+      return null;
     }
-    if (f.severity === SEVERITY.REVIEW) {
-      if (f.source === "field") {
-        return (
-          <>
-            {canReview && <button type="button" className="fx-btn" onClick={() => onConfirmField(f.fields)}>This is correct</button>}
-            <button type="button" className="fx-btn primary" onClick={() => onFixField(f)}>Fix</button>
-          </>
-        );
-      }
-      return canReview ? <button type="button" className="fx-btn" onClick={() => onReviewed(f)}>This is correct</button> : null;
-    }
-    // ADVISORY
-    return canReview ? <button type="button" className="fx-btn" onClick={() => onReviewed(f)}>Acknowledge</button> : <span className="fx-info">FYI</span>;
+    if (!canReview) return null;
+    if (f.source === "field") return resolveBtn(() => onConfirmField(f.fields));
+    return resolveBtn(() => onReviewed(f));
   };
 
+  const openCount = all.filter((f) => f.status === "open").length;
   return (
-    <div className="fx-panel">
-      <div className="fx-panel-head">
-        <span className="fx-panel-count">
-          {openActionable === 0 ? "All clear" : `${openActionable} exception${openActionable === 1 ? "" : "s"} to resolve`}
-        </span>
-        {blockingCount > 0 && <span className="fx-panel-blocking">{blockingCount} blocking</span>}
-      </div>
-      {FX_TIERS.map((tier) => {
-        const rows = all.filter((f) => f.severity === tier.key);
-        if (rows.length === 0) return null;
-        const isFolded = folded[tier.key];
-        return (
-          <div className="fx-tier" key={tier.key}>
-            <button type="button" className="fx-tier-head" onClick={() => toggle(tier.key)} aria-expanded={!isFolded}>
-              <span className={`fx-dot ${tier.cls}`} aria-hidden />
-              <span className="fx-tier-label">{tier.label}</span>
-              <span className="fx-tier-count">{rows.length}</span>
-              <svg className={`fx-tier-chev${isFolded ? " folded" : ""}`} viewBox="0 0 24 24" aria-hidden><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            {!isFolded && rows.map((f) => {
-              const resolved = f.status && f.status !== "open";
-              return (
-                <div key={f.id} className={`fx-row${resolved ? " resolved" : ""}`}>
-                  <div className="fx-body">
-                    <div className="fx-title">{f.label}</div>
-                    <div className="fx-detail">{f.message}</div>
+    <section className="bdx-attn" aria-label="Needs your attention">
+      <button type="button" className="bdx-attn-head" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+        <svg className="bdx-attn-ico" viewBox="0 0 20 20" aria-hidden><path d="M10 3l7.5 13h-15z"/><path d="M10 8.5v3.5M10 14.3v.2"/></svg>
+        <span className="bdx-attn-title">Needs Your Attention</span>
+        <span className="bdx-attn-count">{openCount} open</span>
+        <svg className={`bdx-attn-chev${collapsed ? " folded" : ""}`} viewBox="0 0 16 16" aria-hidden><path d="M4 10l4-4 4 4"/></svg>
+      </button>
+      {!collapsed && (
+        <div className="bdx-attn-list">
+          {all.map((f) => {
+            const tier = TIER_OF[f.severity] || FX_TIERS[1];
+            const resolved = f.status && f.status !== "open";
+            const target = targetOf(f);
+            return (
+              <div key={f.id} className={`bdx-attn-item ${tier.cls}${resolved ? " resolved" : ""}`}>
+                <div className="bdx-attn-body">
+                  <div className="bdx-attn-line">
+                    <span className={`bdx-sev ${tier.cls}`}>{tier.label}</span>
+                    <span className="bdx-attn-label">{f.label}</span>
                   </div>
-                  <div className="fx-actions">{actions(f)}</div>
+                  <div className="bdx-attn-msg">{f.message}</div>
                 </div>
-              );
-            })}
-          </div>
-        );
-      })}
-    </div>
+                <div className="bdx-attn-acts">
+                  {actions(f)}
+                  {target && !resolved && (
+                    <button type="button" className="bdx-locate" onClick={() => onLocate(target)} aria-label={`Show ${f.label} on the page`} title="Show on the page">
+                      <svg viewBox="0 0 16 16" aria-hidden><circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2L13 13"/></svg>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
 // ─── Detail-tab row helpers ─────────────────────────────────────────────────
+// Production key/value row: label left, value right, and — when the field is
+// flagged — a tinted row with the reason underneath and an "Edit" link
+// (FlaggedNote). `field` tags the row so the attention list can locate it.
 
-// A plain read-only label/value row (no confidence indicator).
-function PlainRow({ label, value, mono, confidence, rawValue, inputType, parser, onSave }) {
+function KvRow({ label, value, mono, confidence, field, flag, className = "" }) {
   return (
-    <div className={`drawer-row${confidenceRowClass(confidence)}`}>
-      <div className="drawer-label">{label}</div>
-      <div className={`drawer-value${mono ? " mono" : ""}`}>
-        {value}
-        <FlaggedNote confidence={confidence} rawValue={rawValue} inputType={inputType} parser={parser} onSave={onSave} />
-      </div>
+    <div className={`bdx-kv${confidenceRowClass(confidence)}${className ? " " + className : ""}`} data-fx={field}>
+      <div className="bdx-kv-lbl">{label}</div>
+      <div className={`bdx-kv-val${mono ? " mono" : ""}`}>{value}</div>
+      {flag}
     </div>
   );
 }
 
-// Indented sub-row, used for the items nested under Payment Status.
-function SubRow({ label, value }) {
+function FieldRow({ label, value, confidence, mono, rawValue, inputType, parser, onSave, canEdit = true, field }) {
   return (
-    <div className="drawer-row bd-subrow">
-      <div className="drawer-label">{label}</div>
-      <div className="drawer-value">{value}</div>
-    </div>
+    <KvRow
+      label={label} value={value} mono={mono} confidence={confidence} field={field}
+      flag={<FlaggedNote confidence={confidence} rawValue={rawValue} inputType={inputType} parser={parser} onSave={canEdit ? onSave : undefined} />}
+    />
+  );
+}
+
+// A plain read-only label/value row.
+function PlainRow({ label, value, mono, confidence, rawValue, inputType, parser, onSave, field }) {
+  return (
+    <KvRow
+      label={label} value={value} mono={mono} confidence={confidence} field={field}
+      flag={<FlaggedNote confidence={confidence} rawValue={rawValue} inputType={inputType} parser={parser} onSave={onSave} />}
+    />
   );
 }
 
 // A reference row whose value, when present, is a link that switches the
-// source document shown on the left.
-function RefRow({ label, value, onClick, confidence, rawValue, inputType, parser, onSave }) {
+// source document shown in the preview.
+function RefRow({ label, value, onClick, confidence, rawValue, inputType, parser, onSave, field, extra }) {
   const has = value && value !== "—";
   return (
-    <div className={`drawer-row bd-ref-row${confidenceRowClass(confidence)}`}>
-      <div className="drawer-label">{label}</div>
-      <div className="drawer-value mono">
-        {has ? (
-          onClick
-            ? <button type="button" className="bd-ref-link" onClick={onClick}>{value}</button>
-            : <span>{value}</span>
-        ) : (
-          <span className="bd-ref-empty">—</span>
-        )}
-        <FlaggedNote confidence={confidence} rawValue={rawValue} inputType={inputType} parser={parser} onSave={onSave} />
-      </div>
-    </div>
+    <KvRow
+      label={label}
+      mono
+      confidence={confidence}
+      field={field}
+      value={
+        <>
+          {has ? (onClick ? <button type="button" className="bd-ref-link" onClick={onClick}>{value}</button> : <span>{value}</span>) : <span className="bd-ref-empty">-</span>}
+          {extra}
+        </>
+      }
+      flag={<FlaggedNote confidence={confidence} rawValue={rawValue} inputType={inputType} parser={parser} onSave={onSave} />}
+    />
   );
 }
 
-// A tax-rate row: the rate is an editable chip (click → inline % input); the
-// computed amount sits beside it. Saving recomputes the downstream totals.
-function RateRow({ label, rate, amount, onSaveRate, canEdit = true, confidence, sign }) {
+// A tax row in the Item Details totals: "PPN (11%)" with the rate as an
+// editable chip; saving recomputes the downstream totals. PPN adds to the
+// Total (+), PPh is withheld from Net Payable (− (x)).
+function RateRow({ label, rate, amount, onSaveRate, canEdit = true, confidence, sign, field }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const pct = +((rate || 0) * 100).toFixed(2);
@@ -1248,15 +1241,16 @@ function RateRow({ label, rate, amount, onSaveRate, canEdit = true, confidence, 
     setEditing(false);
   }
   return (
-    <div className={`drawer-row bd-rate-row${confidenceRowClass(confidence)}`}>
-      <div className="drawer-label">{label}</div>
-      <div className="drawer-value bd-rate-value">
+    <div className={`bdx-tot${confidenceRowClass(confidence)}${sign === "-" ? " wht-row" : ""}`} data-fx={field}>
+      <div className="bdx-tot-lbl">
+        {label}{" "}
         {editing ? (
           <span className="bd-rate-edit">
             <input
               type="number"
               step="0.01"
               className="bd-rate-input"
+              aria-label={`${label} rate`}
               value={draft}
               autoFocus
               onChange={(e) => setDraft(e.target.value)}
@@ -1266,39 +1260,39 @@ function RateRow({ label, rate, amount, onSaveRate, canEdit = true, confidence, 
             <button type="button" className="bd-field-edit-btn save" onClick={commit}>Save</button>
             <button type="button" className="bd-field-edit-btn cancel" onClick={() => setEditing(false)}>Cancel</button>
           </span>
+        ) : canEdit ? (
+          <button type="button" className="bdx-rate-chip" onClick={start} title="Edit rate">({pct}%)</button>
         ) : (
-          <>
-            {canEdit ? (
-              <button type="button" className="bd-rate-chip" onClick={start} title="Edit rate">{pct}%</button>
-            ) : (
-              <span className="bd-rate-chip bd-rate-chip-static">{pct}%</span>
-            )}
-            <span className={`bd-rate-amt mono${sign === "-" ? " deduct" : ""}`}>
-              {sign ? `${sign === "-" ? "−" : "+"} ` : ""}{formatRupiah(amount)}
-            </span>
-          </>
+          <span>({pct}%)</span>
         )}
-        <FlaggedNote confidence={confidence} />
       </div>
+      <div className={`bdx-tot-val ${amount > 0 ? (sign === "-" ? "minus" : "plus") : ""}`}>
+        {amount > 0 ? (sign === "-" ? `− (${fmt2(amount)})` : `+ ${fmt2(amount)}`) : "-"}
+      </div>
+      <FlaggedNote confidence={confidence} />
     </div>
   );
 }
 
-// The tax charged on one invoice line. PPN and PPh 23 can both apply to the
-// same line (a service from a PKP vendor), so this is a list, not a value —
-// and a goods line quietly carries no PPh at all, which is exactly the thing
-// people get wrong when they withhold 2% off the whole invoice.
+// The taxes on one invoice line, each as amount + chip. PPN and a PPh can
+// both apply (a service from a PKP vendor); a goods line carries no PPh.
+const WHT_LABEL = { pph23: "PPh 23", pph05: "PPh 0.5% Final", pph42: "PPh 4(2)", pph21: "PPh 21" };
 function ItemTax({ item }) {
   const rows = [];
   if (item.ppn > 0) rows.push({ k: "ppn", lbl: `PPN ${pctOf(item.ppnRate, 0.11)}`, amt: item.ppn });
-  if (item.pph > 0) rows.push({ k: "pph", lbl: `PPh 23 ${pctOf(item.pphRate, 0.02)}`, amt: item.pph });
-  if (rows.length === 0) return <span className="bd-item-notax">—</span>;
+  if (item.pph > 0) {
+    const key = (item.taxes || []).find((t) => WHT_LABEL[t]) || "pph23";
+    const base = item.subtotal || 0;
+    const rate = item.pphRate != null ? item.pphRate : (base > 0 ? item.pph / base : 0.02);
+    rows.push({ k: "pph", lbl: key === "pph05" ? WHT_LABEL[key] : `${WHT_LABEL[key]} ${pctOf(rate, 0.02)}`, amt: item.pph });
+  }
+  if (rows.length === 0) return <span className="bd-item-notax">-</span>;
   return (
-    <span className="bd-item-tax-list">
+    <span className="bdx-taxes">
       {rows.map((r) => (
-        <span className="bd-item-tax-row" key={r.k}>
-          <span className="mono">{formatRupiah(r.amt)}</span>
-          <span className={`bd-item-tax-chip ${r.k}`}>{r.lbl}</span>
+        <span className="bdx-tax" key={r.k}>
+          <span className="mono">{fmt2(r.amt)}</span>
+          <span className={`bdx-tax-chip ${r.k}`}>{r.lbl}</span>
         </span>
       ))}
     </span>
@@ -1320,6 +1314,12 @@ function nowAuditStamp() {
 }
 
 const MONTH_LABEL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+function formatDateLong(input) {
+  if (!input) return "-";
+  const d = new Date(input);
+  if (isNaN(d.getTime())) return "-";
+  return `${String(d.getDate()).padStart(2, "0")} ${MONTH_LABEL[d.getMonth()]} ${d.getFullYear()}`;
+}
 function periodLabel(yyyymm) {
   if (!yyyymm) return "";
   const [y, m] = yyyymm.split("-").map((n) => parseInt(n, 10));
@@ -1339,8 +1339,12 @@ export default function BillDetailPage() {
   const { requirement: poRule } = usePurchaseOrders();
   // ?tab=payment opens straight on a tab (the task hub links there).
   const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState(() => searchParams.get("tab") || "detail");
+  const [tab, setTab] = useState(() => {
+    const t = searchParams.get("tab");
+    return ["detail", "posting", "payment", "audit"].includes(t) ? t : "detail";
+  });
   const [docView, setDocView] = useState("invoice");
+  const [previewOpen, setPreviewOpen] = useState(true);
   const [toast, setToast] = useState("");
   const [paying, setPaying] = useState(false);
   const toastTmr = useRef(null);
@@ -1792,257 +1796,299 @@ export default function BillDetailPage() {
   // tab next door. One axis, one source (lib/bankRecon.js).
   const billRecon = billReconOf(bill.id, payDetail?.history || [], reconResolutions);
 
+  // ── Production layout helpers ──────────────────────────────────────────
+  // Scroll the form to the field / card an attention item is about and flash it.
+  function locate(target) {
+    if (tab !== "detail") setTab("detail");
+    setTimeout(() => {
+      const el = document.querySelector(`.bdx-form [data-fx="${target}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("bdx-flash");
+      void el.offsetWidth;
+      el.classList.add("bdx-flash");
+    }, 30);
+  }
+  const createdBy = (bill.audit || []).find((a) => a.type === "created")?.by || (bill.audit || [])[0]?.by;
+  const periodClosed = isApPeriodLocked(billPeriod(bill), closedThrough);
+  const postingDate = bill.je_posted_date || bill.postingDate;
+  const discountTotal = (bill.items || []).reduce((s, it) => s + (it.discount || 0), 0);
+  const lastPayment = [...(payDetail?.history || [])].reverse().find((p) => p.amount != null);
+  const attachments = bill.attachments && bill.attachments.length
+    ? bill.attachments
+    : [
+        { type: "invoice", name: "invoice.pdf" },
+        ...(bill.poNo && bill.poNo !== "—" ? [{ type: "po", name: "purchase-order.pdf" }] : []),
+      ];
+  const ATTACH_GROUP = { invoice: "Invoice", faktur: "Faktur Pajak", po: "Purchase Order", grn: "Goods Receipt", contract: "Contract", others: "Others" };
+  const attachGroups = Object.keys(ATTACH_GROUP).map((k) => ({ k, label: ATTACH_GROUP[k], files: attachments.filter((a) => (a.type || "others") === k) })).filter((g) => g.files.length);
+  const openDoc = (type) => { if (type === "invoice" || type === "po") { setDocView(type); setPreviewOpen(true); } };
+  const TABS = [
+    ["detail",  "Details"],
+    ["posting", "Journal Posting"],
+    ...(billPosted ? [["payment", "Payments"]] : []),
+    ["audit",   "Audit Trail"],
+  ];
+  const auditNewestFirst = [...(bill.audit || [])].reverse();
+
   return (
-    <div className="bd-page">
-      {/* ── Header ────────────────────────────────────────────────── */}
-      <div className="bd-head">
-        <button className="bd-back" onClick={goBack}>← Back</button>
-        <div className="bd-head-main">
-          <div className="drawer-av bill">{bill.initials || initials(bill.vendorName)}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="bd-title">{bill.vendorName}</div>
-            <div className="bd-sub">
-              <span className="bd-mono">{bill.id}</span>
-              {bill.invNo && bill.invNo !== "—" && (
-                <>
-                  <span className="bd-sub-sep">·</span>
-                  <span className="bd-mono">{bill.invNo}</span>
-                </>
-              )}
-              <span className="bd-sub-sep">·</span>
-              <span>Issued {formatDateEn(bill.date)}</span>
-            </div>
+    <div className="bd-page bdx">
+      {/* ── Header: back, bill ID, vendor · amount, tabs + stepper ─────── */}
+      <div className="bdx-head">
+        <button type="button" className="bdx-back" onClick={goBack}>
+          <svg viewBox="0 0 16 16" aria-hidden><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+          Back to bills
+        </button>
+        <div className="bdx-id">{bill.id}</div>
+        <div className="bdx-title-row">
+          <h1 className="bdx-vendor">{bill.vendorName}</h1>
+          <span className="bdx-sep" aria-hidden />
+          <span className="bdx-amt">IDR {fmt2(netPayable)}</span>
+          {billPosted && remaining > 0 && remaining < netPayable && (
+            <span className="bdx-remaining">IDR {fmt2(remaining)} remaining</span>
+          )}
+        </div>
+        <div className="bdx-nav">
+          <div className="bdx-tabs" role="tablist">
+            {TABS.map(([t, label]) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={`bdx-tab${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="bd-head-total">
-            <div className="bd-head-total-lbl">Remaining balance</div>
-            <div className="bd-head-total-val">{remaining > 0 ? formatRupiah(remaining) : "Rp 0"}</div>
-            <div className="bd-head-total-sub">Total {formatRupiah(bill.total)}</div>
-          </div>
+          <StatusStepper bill={bill} reviewOnly />
         </div>
       </div>
 
-      {/* ── Status progress bar — pre-posting only. Once the bill is posted,
-           the payment lifecycle lives in the Payment tab, so the stepper is
-           dropped here. ─────────────────────────────────────────────────── */}
-      {!billPosted && (
-        <div className="bd-status-band">
-          <StatusStepper bill={bill} paymentStage={paymentStage} requestStage={requestStage} />
-        </div>
-      )}
-
-      {/* ── Two-panel body: form leads on the left, source document on the
-          right — consistent with Create New Bill. ─────────────────────── */}
-      <div className="bd-main">
-        {/* Left: tabbed form. Status lives in the band above; the "what needs
-            your attention" panel lives inside the Detail tab (below). */}
-        <div className="bd-form">
-          <div className="drawer-tabs bd-tabs">
-            {[
-              ["detail",  "Detail"],
-              ["posting", "Posting"],
-              ["payment", "Payment"],
-              ["vendor",  "Vendor"],
-              ["audit",   "Audit"],
-            ].map(([t, label]) => (
-              <div key={t} className={`drawer-tab${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
-                {label}
-                {t === "posting" && bill.je_number && (
-                  <span className="bd-tab-badge" aria-label="posted">✓</span>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="bd-form-body">
-            {tab === "detail" && (
-              <>
-                <ReviewChecklist
-                  items={attentionItems}
-                  okMessage={attentionOk}
-                  canReview={canReviewFlags}
-                  canOverride={canOverrideFlags}
-                  onReviewed={onMarkReviewed}
-                  onOverride={onOverrideFlag}
-                  onConfirmField={confirmFields}
-                  onFixField={() => setTab("detail")}
-                />
-                <div className="drawer-section">
-                  <div className="drawer-section-title">Bill Information</div>
-                  <div className="drawer-row">
-                    <div className="drawer-label">Bill ID</div>
-                    <div className="drawer-value">{bill.id}</div>
-                  </div>
-                  <FieldRow
-                    label="Vendor Invoice No."
-                    value={
-                      bill.invNo && bill.invNo !== "—" ? (
-                        <button type="button" className="bd-ref-link" onClick={() => setDocView("invoice")}>
-                          {bill.invNo}
-                        </button>
-                      ) : bill.invNo
-                    }
-                    confidence={fields.invNo}
-                    rawValue={bill.invNo === "—" ? "" : bill.invNo}
-                    inputType="text"
-                    parser={parseText}
-                    onSave={(v) => editField("invNo", v)}
-                    canEdit={canEditAp}
-                  />
-                  <FieldRow
-                    label="Invoice Date"
-                    value={formatDateEn(bill.date)}
-                    confidence={fields.date}
-                    rawValue={bill.date}
-                    inputType="date"
-                    parser={parseText}
-                    onSave={(v) => editField("date", v)}
-                    canEdit={canEditAp}
-                  />
-                  <PlainRow
-                    label="Accounting Period"
-                    value={(() => {
-                      const invMonth = (bill.date || "").slice(0, 7);
-                      const stored = billPeriod(bill);
-                      if (stored !== invMonth) {
-                        // Manually reassigned to a different period.
-                        return (
-                          <>
-                            {periodLabel(stored)}
-                            <span className="bd-period-reassigned"> · reassigned from {periodLabel(invMonth)}</span>
-                          </>
-                        );
-                      }
-                      if (autoAssignLateBills && !bill.je_number && isApPeriodLocked(invMonth, closedThrough)) {
-                        // Late bill — auto-posted to the current open period.
-                        return (
-                          <>
-                            {periodLabel(nextOpenPeriod)}
-                            <span className="bd-period-reassigned"> · auto-assigned from {periodLabel(invMonth)} (period closed)</span>
-                          </>
-                        );
-                      }
-                      return periodLabel(stored);
-                    })()}
-                  />
-                  <FieldRow label="Due Date" value={formatDateEn(bill.due)} confidence={fields.due} />
-                  <PlainRow label="Discount Due Date" value={bill.discountDueDate ? formatDateEn(bill.discountDueDate) : "—"} />
-                  <PlainRow label="GRN Status" value={GRN_LABEL[bill.grn] || "—"} />
-                  <PlainRow
-                    label="Payment Status"
-                    value={<span className={`bp-pay-badge ${PAYMENT_STATUS_META[payKey].tone}`}>{PAYMENT_STATUS_META[payKey].label}</span>}
-                  />
-                  {billPosted && (
-                    <PlainRow
-                      label="Payment Request Status"
-                      value={<span className={`bp-pay-badge ${REQ_META[reqKey]?.tone || "muted"}`}>{REQ_META[reqKey]?.label || "—"}</span>}
-                    />
-                  )}
-                  <SubRow
-                    label="Bank Reconciliation Status"
-                    value={<span title={billRecon.why}>{billRecon.label}</span>}
-                  />
-                  {bill.keterangan && (
-                    <div className="drawer-row">
-                      <div className="drawer-label">Description</div>
-                      <div className="drawer-value">{bill.keterangan}</div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="drawer-section">
-                  <div className="drawer-section-title">References</div>
-                  <RefRow label="PO #"           value={bill.poNo}       onClick={() => setDocView("po")} confidence={fields.poNo} rawValue={bill.poNo === "—" ? "" : bill.poNo} parser={parseText} onSave={(v) => editField("poNo", v)} />
-                  <RefRow label="GRN #"          value={bill.grnNo} />
-                  <RefRow label="Contract #"     value={bill.contractNo} />
-                </div>
-
-                <div className="drawer-section">
-                  <div className="drawer-section-title">Item Details</div>
-                  <table className="items-table">
-                    <thead>
-                      <tr>
-                        <th>Description</th>
-                        <th className="r">Qty</th>
-                        <th className="r">Unit price</th>
-                        <th className="r">DPP</th>
-                        <th className="r">Tax</th>
-                        <th className="r">Subtotal</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bill.items.map((item, i) => (
-                        <tr key={i}>
-                          <td>
-                            <div>{item.desc}</div>
-                            <div style={{ fontSize: 10, color: "var(--color-action)", fontFamily: "var(--font-mono)" }}>
-                              {item.acct} · {item.acctName}
-                            </div>
-                          </td>
-                          <td className="r">{item.qty.toLocaleString("id-ID")}</td>
-                          <td className="r">{formatRupiah(item.price)}</td>
-                          <td className="r">{formatRupiah(item.subtotal)}</td>
-                          <td className="r bd-item-tax"><ItemTax item={item} /></td>
-                          <td className="r">{formatRupiah(item.lineTotal != null ? item.lineTotal : item.subtotal)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="bd-amounts">
-                    <PlainRow label="Subtotal (DPP)" value={formatRupiah(bill.dpp)} mono confidence={fields.dpp} rawValue={String(bill.dpp)} inputType="number" parser={parseInt0} onSave={(v) => editField("dpp", v)} />
-                    <RateRow label="PPN" rate={ppnRate} amount={bill.ppn || 0} onSaveRate={setPpnRate} canEdit={canEditAp} confidence={fields.ppn} sign="+" />
-                    <div className={`drawer-row bd-amt-strong${confidenceRowClass(fields.total)}`}>
-                      <div className="drawer-label">Total (Invoice)</div>
-                      <div className="drawer-value mono">
-                        {formatRupiah(bill.total)}
-                        <FlaggedNote confidence={fields.total} rawValue={String(bill.total)} inputType="number" parser={parseInt0} onSave={(v) => editField("total", v)} />
-                      </div>
-                    </div>
-                    <RateRow label="PPh 23" rate={pphRate} amount={bill.pph23 || 0} onSaveRate={setPphRate} canEdit={canEditAp} confidence={fields.pph23} sign="-" />
-                    <PlainRow label="Net Payable" value={formatRupiah(netPayable)} mono />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {tab === "posting" && (
-              <JournalEntryPreview
-                bill={bill}
-                vendor={vendor}
-                onViewPostedJe={() => navigate("/journal-entry")}
+      <div className={`bdx-main${previewOpen ? "" : " no-preview"}`}>
+        <div className="bdx-form">
+          {tab === "detail" && (
+            <>
+              <ReviewChecklist
+                items={attentionItems}
+                okMessage={attentionOk}
+                canReview={canReviewFlags}
+                canOverride={canOverrideFlags}
+                onReviewed={onMarkReviewed}
+                onOverride={onOverrideFlag}
+                onConfirmField={confirmFields}
+                onLocate={locate}
               />
-            )}
 
-            {tab === "payment" && (
-              <PaymentTab bill={bill} detail={payDetail} />
-            )}
-
-            {tab === "vendor" && (
-              <VendorContextPanel vendor={vendor} />
-            )}
-
-            {tab === "audit" && (
-              <div className="drawer-section">
-                <div className="drawer-section-title">Audit History</div>
-                <div className="audit-list">
-                  {bill.audit.map((a, i) => (
-                    <div key={i} className="audit-item">
-                      <div className={`audit-dot ${a.type}`} />
-                      <div>
-                        <div className="audit-action">{a.action}</div>
-                        <div className="audit-by">{a.by} · {formatDateEn(a.date)} {a.time}</div>
-                      </div>
-                    </div>
-                  ))}
+              <section className="bdx-card" data-fx="info">
+                <h2 className="bdx-card-title">Bill Information</h2>
+                <div className="bdx-kv-grid">
+                  <div>
+                    <PlainRow label="Bill ID" value={bill.id} mono />
+                    <FieldRow
+                      label="Invoice Date"
+                      field="date"
+                      value={formatDateLong(bill.date)}
+                      confidence={fields.date}
+                      rawValue={bill.date}
+                      inputType="date"
+                      parser={parseText}
+                      onSave={(v) => editField("date", v)}
+                      canEdit={canEditAp}
+                    />
+                    <FieldRow label="Payment Due Date" field="due" value={formatDateLong(bill.due)} confidence={fields.due} />
+                    {bill.discountDueDate && <PlainRow label="Discount Due Date" value={formatDateLong(bill.discountDueDate)} />}
+                    <PlainRow label="Posting Date" value={postingDate ? formatDateLong(postingDate) : "-"} />
+                    <PlainRow label="Currency" value={bill.currency || "IDR"} />
+                    {bill.currency && bill.currency !== "IDR" && bill.fxRate && (
+                      <PlainRow label="Exchange Rate" value={`1 ${bill.currency} = IDR ${fmt2(bill.fxRate)}`} mono />
+                    )}
+                    <PlainRow
+                      label="Accounting Period"
+                      value={(() => {
+                        const invMonth = (bill.date || "").slice(0, 7);
+                        const stored = billPeriod(bill);
+                        const pill = <span className={`bdx-pill ${periodClosed ? "hold" : "posted"}`}>{periodClosed ? "Closed" : "Open"}</span>;
+                        if (stored !== invMonth) {
+                          return <><span>{periodLabel(stored)}</span>{pill}<div className="bdx-kv-note">reassigned from {periodLabel(invMonth)}</div></>;
+                        }
+                        if (autoAssignLateBills && !bill.je_number && isApPeriodLocked(invMonth, closedThrough)) {
+                          return <><span>{periodLabel(nextOpenPeriod)}</span><span className="bdx-pill posted">Open</span><div className="bdx-kv-note">auto-assigned from {periodLabel(invMonth)} (period closed)</div></>;
+                        }
+                        return <><span>{periodLabel(stored)}</span>{pill}</>;
+                      })()}
+                    />
+                  </div>
+                  <div>
+                    <FieldRow
+                      label="Vendor Invoice"
+                      field="invNo"
+                      mono
+                      value={bill.invNo && bill.invNo !== "—"
+                        ? <button type="button" className="bd-ref-link" onClick={() => openDoc("invoice")}>{bill.invNo}</button>
+                        : "-"}
+                      confidence={fields.invNo}
+                      rawValue={bill.invNo === "—" ? "" : bill.invNo}
+                      inputType="text"
+                      parser={parseText}
+                      onSave={(v) => editField("invNo", v)}
+                      canEdit={canEditAp}
+                    />
+                    <RefRow label="Purchase Order" field="poNo" value={bill.poNo} onClick={() => openDoc("po")} confidence={fields.poNo} rawValue={bill.poNo === "—" ? "" : bill.poNo} parser={parseText} onSave={(v) => editField("poNo", v)} />
+                    <RefRow
+                      label="Goods Receipt"
+                      value={bill.grnNo}
+                      extra={bill.grn && bill.grn !== "matched" ? <span className={`bdx-pill ${bill.grn === "mismatch" ? "hold" : "review"}`}>{GRN_LABEL[bill.grn]}</span> : null}
+                    />
+                    <RefRow label="Contract" value={bill.contractNo} />
+                    <RefRow label="Faktur Pajak" value={bill.fakturNo} />
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              </section>
+
+              <section className="bdx-card" data-fx="items">
+                <h2 className="bdx-card-title">Item Details</h2>
+                <div className="bdx-table-box">
+                  <div className="bdx-table-scroll">
+                    <table className="bdx-table bdx-items">
+                      <thead>
+                        <tr>
+                          <th>Description</th>
+                          <th className="r">Qty</th>
+                          <th className="r">Unit Price (IDR)</th>
+                          <th className="r">Discount (IDR)</th>
+                          <th className="r">DPP (IDR)</th>
+                          <th className="r">Tax (IDR)</th>
+                          <th className="r">Subtotal (IDR)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bill.items.map((item, i) => (
+                          <tr key={i}>
+                            <td className="bdx-item-desc">
+                              <div className="bdx-item-name" title={item.desc}>{item.desc}</div>
+                              <div className="bdx-item-sub">{item.acctName ? `${item.acct} · ${item.acctName}` : item.acct}</div>
+                            </td>
+                            <td className="r">{item.qty.toLocaleString("id-ID")}</td>
+                            <td className="r mono">{fmt2(item.price)}</td>
+                            <td className={`r mono${item.discount > 0 ? " bdx-minus" : ""}`}>{item.discount > 0 ? `-(${fmt2(item.discount)})` : "-"}</td>
+                            <td className="r mono">{fmt2(item.subtotal)}</td>
+                            <td className="r"><ItemTax item={item} /></td>
+                            <td className="r mono">{fmt2(item.lineTotal != null ? item.lineTotal : item.subtotal)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="bdx-totals">
+                    <div className={`bdx-tot${confidenceRowClass(fields.dpp)}`} data-fx="dpp">
+                      <div className="bdx-tot-lbl">Subtotal (Tax Base / DPP)</div>
+                      <div className="bdx-tot-val">{fmt2(bill.dpp)}</div>
+                      <FlaggedNote confidence={fields.dpp} rawValue={String(bill.dpp)} inputType="number" parser={parseInt0} onSave={(v) => editField("dpp", v)} />
+                    </div>
+                    <div className="bdx-tot">
+                      <div className="bdx-tot-lbl">Discount</div>
+                      <div className={`bdx-tot-val${discountTotal > 0 ? " minus" : ""}`}>{discountTotal > 0 ? `− (${fmt2(discountTotal)})` : "-"}</div>
+                    </div>
+                    <RateRow label="PPN" field="ppn" rate={ppnRate} amount={bill.ppn || 0} onSaveRate={setPpnRate} canEdit={canEditAp} confidence={fields.ppn} sign="+" />
+                    <div className={`bdx-tot strong${confidenceRowClass(fields.total)}`} data-fx="total">
+                      <div className="bdx-tot-lbl">Total (Invoice)</div>
+                      <div className="bdx-tot-val">{fmt2(bill.total)}</div>
+                      <FlaggedNote confidence={fields.total} rawValue={String(bill.total)} inputType="number" parser={parseInt0} onSave={(v) => editField("total", v)} />
+                    </div>
+                    <div className="bdx-tot-group">
+                      <RateRow label="PPh 23" field="pph23" rate={pphRate} amount={bill.pph23 || 0} onSaveRate={setPphRate} canEdit={canEditAp} confidence={fields.pph23} sign="-" />
+                    </div>
+                    <div className="bdx-tot strong net">
+                      <div className="bdx-tot-lbl">Net Payable (IDR)</div>
+                      <div className="bdx-tot-val">{fmt2(netPayable)}</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <VendorCard vendor={vendor} versionCount={(versionsOf(bill.vendor) || []).length} onOpenVendor={() => navigate(`/vendors/${bill.vendor}`)} />
+
+              <section className="bdx-card">
+                <h2 className="bdx-card-title">Tax &amp; Payment</h2>
+                <div className="bdx-kv-grid">
+                  <div>
+                    <PlainRow label="Tax Reporting Period" value={periodLabel(billPeriod(bill))} />
+                    <PlainRow label="Tax Reporting Status" value={<span className={`bdx-pill ${bill.taxReported ? "posted" : "review"}`}>{bill.taxReported ? "Reported" : "Pending"}</span>} />
+                  </div>
+                  <div>
+                    <PlainRow label="Payment Status" value={<span className={`bdx-pill ${PAY_PILL[payKey] || "draft"}`}>{payKey === "partial" ? "Partial Paid" : PAYMENT_STATUS_META[payKey].label}</span>} />
+                    {billPosted && (
+                      <PlainRow label="Payment Request" value={<span className={`bdx-pill ${PAY_PILL[REQ_META[reqKey]?.tone] || "draft"}`}>{REQ_META[reqKey]?.label || "-"}</span>} />
+                    )}
+                    <PlainRow label="Bank Reconciliation Status" value={billPosted ? <span title={billRecon.why}>{billRecon.label}</span> : "-"} />
+                    <PlainRow label="Payment Date & Time" value={lastPayment ? `${formatDateLong(lastPayment.at)}${lastPayment.time ? ` (${lastPayment.time})` : ""}` : "-"} />
+                  </div>
+                </div>
+              </section>
+
+              <section className="bdx-card" data-fx="attachments">
+                <h2 className="bdx-card-title">Attachment</h2>
+                {attachGroups.map((g) => (
+                  <div key={g.k} className="bdx-attach-group">
+                    <div className="bdx-attach-lbl">{g.label}</div>
+                    {g.files.map((a, i) => (
+                      <button type="button" key={i} className="bdx-attach" onClick={() => openDoc(g.k)}>
+                        <svg viewBox="0 0 16 16" aria-hidden><path d="M9.5 2H4.5A1.5 1.5 0 003 3.5v9A1.5 1.5 0 004.5 14h7a1.5 1.5 0 001.5-1.5V5.5z"/><path d="M9.5 2v3.5H13M6 8.5h4M6 11h4"/></svg>
+                        <span className="bdx-attach-name">{a.name}</span>
+                        {a.size ? <span className="bdx-attach-size">• {a.size >= 1e6 ? `${Math.round(a.size / 1e6)} MB` : `${Math.max(1, Math.round(a.size / 1e3))} KB`}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </section>
+
+              <section className="bdx-card">
+                <h2 className="bdx-card-title">Note</h2>
+                <div className="bdx-note">{bill.keterangan || "-"}</div>
+              </section>
+            </>
+          )}
+
+          {tab === "posting" && (
+            <JournalEntryPreview bill={bill} vendor={vendor} onViewPostedJe={() => navigate("/journal-entry")} />
+          )}
+
+          {tab === "payment" && (
+            <section className="bdx-card">
+              <h2 className="bdx-card-title">Payments</h2>
+              <PaymentTab bill={bill} detail={payDetail} />
+            </section>
+          )}
+
+          {tab === "audit" && (
+            <section className="bdx-card">
+              <h2 className="bdx-card-title">Audit Trail</h2>
+              <ol className="bdx-audit">
+                {auditNewestFirst.map((a, i) => (
+                  <li key={i} className="bdx-audit-item">
+                    <div className="bdx-audit-action">{a.field && a.before !== undefined && a.after !== undefined ? "Edited bill detail" : a.action}</div>
+                    {a.note && <div className="bdx-audit-note"><span>Note:</span> {a.note}</div>}
+                    {a.before !== undefined && a.after !== undefined && a.field && (
+                      <div className="bdx-audit-diff">
+                        <s>{FIELD_LABELS[a.field] || a.field}: {fieldAuditValue(a.field, a.before)}</s>
+                        <svg viewBox="0 0 16 16" aria-hidden><path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/></svg>
+                        <span>{FIELD_LABELS[a.field] || a.field}: {fieldAuditValue(a.field, a.after)}</span>
+                      </div>
+                    )}
+                    <div className="bdx-audit-meta">by {a.by || "—"}<span aria-hidden> • </span>{formatDateLong(a.date)}{a.time ? ` (${a.time})` : ""}</div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </div>
 
-        {/* Right: source document (switchable A4 preview) */}
-        <div className="bd-source">
-          <SourcePanel bill={bill} vendor={vendor} docView={docView} setDocView={setDocView} onDownload={() => showToast("Preparing PDF…")} />
-        </div>
+        {previewOpen ? (
+          <aside className="bdx-preview">
+            <SourcePanel bill={bill} vendor={vendor} docView={docView} setDocView={setDocView} onDownload={() => showToast("Preparing PDF…")} onClose={() => setPreviewOpen(false)} />
+          </aside>
+        ) : (
+          <button type="button" className="bdx-preview-open" onClick={() => setPreviewOpen(true)}>
+            <svg viewBox="0 0 16 16" aria-hidden><path d="M9.5 2H4.5A1.5 1.5 0 003 3.5v9A1.5 1.5 0 004.5 14h7a1.5 1.5 0 001.5-1.5V5.5z"/><path d="M9.5 2v3.5H13"/></svg>
+            Show document
+          </button>
+        )}
       </div>
 
       {/* ── Payment release checks ─────────────────────────────────── */}
@@ -2090,6 +2136,7 @@ export default function BillDetailPage() {
         paymentAction={paymentAction}
         paymentBlocked={paymentBlocked}
         note={`Viewing as ${user.name} · ${apLevelLabel} on AP`}
+        createdBy={createdBy}
       />
 
       {paying && (

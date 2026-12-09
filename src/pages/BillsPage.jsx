@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { VENDORS as vendors } from "../data/seed/vendors";
 import { TODAY, daysSince } from "../lib/clock";
-import { formatRupiah, formatDateEn as formatDate } from "../lib/format";
+import { formatDateEn } from "../lib/format";
 import {
   DEMO_OVERRIDES,
   STATUS_LABEL,
@@ -25,12 +25,25 @@ import AiChatDrawer, { SparkleIcon as DrawerSparkle } from "./AiChatDrawer";
 import { computeBillsInsights, makeBillsAiContext } from "./ai-bills-context";
 import "./modules.css";
 import "./invoices-ledger.css";
+import "./bills-list.css";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function fmtRp(n) {
   if (n == null) return "—";
   return n.toLocaleString("id-ID", { maximumFractionDigits: 0 });
+}
+
+// Production list format: IDR with two decimals ("3.420.500,00").
+function fmtIdr(n) {
+  if (n == null) return "—";
+  return Number(n).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// "03 Jun 2026" — the list pads the day so the date column lines up.
+function formatDate(input) {
+  const s = formatDateEn(input);
+  return /^\d\s/.test(s) ? "0" + s : s;
 }
 
 function toRow(b) {
@@ -135,129 +148,97 @@ function computePreviewStyle(preview) {
   return { left: left + "px", top: top + "px" };
 }
 
-function BpAnomalyDot({ anomalies }) {
-  if (!anomalies || anomalies.length === 0) {
-    return <span className="bp-anom-dot empty" aria-hidden />;
-  }
-  const order = { high: 3, medium: 2, low: 1 };
-  const top = anomalies.reduce((a, b) => (order[b.severity] > order[a.severity] ? b : a), anomalies[0]);
-  const title = anomalies.length === 1
-    ? top.description
-    : anomalies.map((a) => `• ${a.description}`).join("\n");
-  return <span className={`bp-anom-dot sev-${top.severity}`} title={title} aria-label={title} />;
-}
+// Journal-status pill tone (production Bills list): Draft grey, Pending Review
+// amber, Approved blue, On Hold red, Posted green. A paid bill reads "Posted" —
+// Paid is a payment fact and shows in Payment Status.
+const JOURNAL_TONE = {
+  DRAFT: "draft", RETURNED: "draft", PENDING_REVIEW: "review", APPROVED: "approved",
+  ON_HOLD: "hold", EXCEPTION: "hold", POSTED: "posted", PAID: "posted",
+};
+const PAY_LABEL = { unpaid: "Unpaid", partial: "Partial Paid", paid: "Paid" };
 
-// Exception chip — the rules-engine BLOCKING + REVIEW flags (reviewWorkflow.js)
-// counted together as "exceptions" and surfaced on the row. Advisories are FYI
-// and not shown here. Red when any blocking flag is open, amber otherwise.
-function BillFlagChips({ summary }) {
-  if (!summary) return null;
-  const n = summary.openBlocking + summary.openReview;
-  if (n === 0) return null;
-  const tone = summary.openBlocking > 0 ? "blocking" : "review";
+// Exception line under the journal pill — the highest open severity with its
+// count, plus "+n" for the other open flags. e.g. "• 2 Need Review +1".
+function ExceptionLine({ summary }) {
+  if (!summary || summary.open === 0) return null;
+  const lead = summary.openBlocking > 0 ? ["blocking", summary.openBlocking, "Blocking"]
+    : summary.openReview > 0 ? ["review", summary.openReview, "Need Review"]
+    : ["advisory", summary.openAdvisory, "Advisory"];
+  const rest = summary.open - lead[1];
   const title = summary.flags
-    .filter((f) => f.status === "open" && f.severity !== "ADVISORY")
+    .filter((f) => f.status === "open")
     .map((f) => `${f.severity}: ${f.label}`)
     .join("\n");
   return (
-    <span className="bp-flag-chips" title={title}>
-      <span className={`bp-exc-chip ${tone}`}>{n} exception{n === 1 ? "" : "s"}</span>
-    </span>
+    <div className={`bl-exc ${lead[0]}`} title={title}>
+      <span className="bl-exc-dot" aria-hidden />
+      {lead[1]} {lead[2]}
+      {rest > 0 && <span className="bl-exc-more">+{rest}</span>}
+    </div>
   );
 }
 
-function LedgerRow({ r, bucket, flags, isChecked, onCheck, onClick, onKebab, isSelected, isAlt, onIdHover, onIdLeave, onVendorHover, onVendorLeave, showAgingBar, showKebab = true, periodLocked = false }) {
+function LedgerRow({ r, bucket, flags, isChecked, onCheck, onClick, onKebab, onIdHover, onIdLeave, onVendorHover, onVendorLeave, showAgingBar, showKebab = true, periodLocked = false }) {
   const isOverdue = r.pay === "overdue" && r.daysOverdue > 0;
-  const isPaid = r.pay === "paid";
   const ws = workflowStatus(r.raw);
-  const causeText = statusCause(r.raw);
-  // Journal (workflow) status. "Paid" is a payment fact, not a journal stage —
-  // a paid bill reads as "Posted" here; its Paid state shows in Payment Status.
   const statusLabel = ws === "PAID" ? "Posted" : (STATUS_LABEL[ws] || ws);
-  // Payment status — the app-wide request lifecycle (PaymentsContext), same as
-  // Vendors & AP Aging: unpaid → requested → approved → paid.
   const payKey = paymentStatusOf(r);
   const payMeta = PAYMENT_STATUS_META[payKey] || PAYMENT_STATUS_META.unpaid;
   const pct = isOverdue && bucket
     ? Math.min(100, Math.max(8, ((r.daysOverdue - bucket.minDays) / ((bucket.maxDaysCap - bucket.minDays) || 30)) * 100))
     : 0;
-  const statusToneClass =
-    ws === "EXCEPTION" || ws === "RETURNED" ? "danger" :
-    ws === "ON_HOLD" ? "warn" :
-    ws === "APPROVED" ? "approved" :
-    ws === "DRAFT" ? "muted" :
-    "";
   return (
-    <div
-      className={`lg-row${isSelected ? " selected" : ""}${isAlt ? " alt" : ""}`}
-      onClick={onClick}
-    >
-      <div onClick={(e) => e.stopPropagation()}>
-        <input type="checkbox" className="lg-row-check" checked={isChecked} onChange={() => onCheck(r.id)} />
+    <div className={`bl-grid bl-row${isChecked ? " checked" : ""}`} onClick={onClick}>
+      <div className="bl-c-check" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" className="bl-check" checked={isChecked} onChange={() => onCheck(r.id)} aria-label={`Select ${r.id}`} />
       </div>
-      <div className="lg-cell-no">
+      <div className="bl-c-id">
         <SourceChannelIcon channel={sourceChannelFor(r.raw)} />
         <span
-          className="lg-cell-no-text bp-cell-no-trigger"
+          className="bl-id"
           onMouseEnter={(e) => onIdHover && onIdHover(r, e.clientX, e.clientY)}
           onMouseLeave={() => onIdLeave && onIdLeave()}
-        >{r.no}</span>
+        >{r.id}</span>
       </div>
-      <div className="lg-cell-date bp-cell-date">
-        <div>{r.tgl}</div>
-      </div>
-      <div className="lg-cell-customer">
+      <div className="bl-c-vendor">
         <span
-          className="bp-cell-vendor-name"
+          className="bl-vendor"
           onMouseEnter={(e) => onVendorHover && onVendorHover(r.raw, e.clientX, e.clientY)}
           onMouseLeave={() => onVendorLeave && onVendorLeave()}
-        >
-          {r.co}
-        </span>
+        >{r.co}</span>
       </div>
-      <div className="lg-cell-due bp-cell-date">
-        <div>{r.due}</div>
-        {isOverdue && <div className="bp-cell-date-late">{r.daysOverdue}d late</div>}
+      <div className="bl-c-date">{r.tgl}</div>
+      <div className="bl-c-date">
+        {r.due}
+        {isOverdue && <div className="bl-late">{r.daysOverdue} day{r.daysOverdue === 1 ? "" : "s"} late</div>}
       </div>
-      <div className="bp-status-cell">
-        <BpAnomalyDot anomalies={r.raw?.anomalies} />
-        <div className="bp-status-cell-body">
-          <div className="bp-status-label-row">
-            <div className={`bp-status-label${statusToneClass ? " " + statusToneClass : ""}`}>{statusLabel}</div>
-            {/* "Returned" is now a Review-tier EXCEPTION (reviewWorkflow.js), so it
-                flows through the unified exception chip + urgency sort like every
-                other flag — no bespoke pill (one attention model). */}
-            <BillFlagChips summary={flags} />
+      <div className="bl-c-date">{r.postingDate || "-"}</div>
+      <div className="bl-c-status">
+        <span className={`bl-pill ${JOURNAL_TONE[ws] || "draft"}`}>{statusLabel}</span>
+        <ExceptionLine summary={flags} />
+        {periodLocked && (
+          <div className="bl-lock" title="This bill's accounting period is closed — reassign it to the current open period before it can be posted.">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2.5" y="5.5" width="7" height="5" rx="0.8"/><path d="M4.2 5.5V3.8a1.8 1.8 0 0 1 3.6 0v1.7"/></svg>
+            Period locked
           </div>
-          {periodLocked && (
-            <div className="bp-period-lock-badge" title="This bill's accounting period is closed — reassign it to the current open period before it can be posted.">
-              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2.5" y="5.5" width="7" height="5" rx="0.8"/><path d="M4.2 5.5V3.8a1.8 1.8 0 0 1 3.6 0v1.7"/></svg>
-              Period locked
+        )}
+        {showAgingBar && isOverdue && bucket && (
+          <div className="bp-status-aging">
+            <div className="lg-cell-aging-track">
+              <div className={`lg-cell-aging-fill${bucket?.tone === "warn" ? " warn" : ""}`} style={{ width: pct + "%" }} />
             </div>
-          )}
-          {showAgingBar && isOverdue && bucket && (
-            <div className="bp-status-aging">
-              <div className="lg-cell-aging-track">
-                <div className={`lg-cell-aging-fill${bucket?.tone === "warn" ? " warn" : ""}`} style={{ width: pct + "%" }} />
-              </div>
-              <div className="lg-cell-aging-scale">{bucket.minDays} ←—— {bucket.maxDaysCap} days</div>
-            </div>
-          )}
-        </div>
+            <div className="lg-cell-aging-scale">{bucket.minDays} ←—— {bucket.maxDaysCap} days</div>
+          </div>
+        )}
       </div>
-      <div className="lg-cell-posting bp-cell-date">
-        {r.postingDate ? <div>{r.postingDate}</div> : <span className="lg-cell-posting-empty">—</span>}
+      <div className="bl-c-pay">
+        <span className={`bl-pay ${payMeta.tone}`}><span className="bl-pay-dot" aria-hidden />{PAY_LABEL[payKey] || payMeta.label}</span>
       </div>
-      <div className="lg-cell-pay">
-        <span className={`bp-pay-badge ${payMeta.tone}`}>{payMeta.label}</span>
-      </div>
-      <div className="lg-cell-total">
-        <span className="lg-cell-total-rp">Rp</span>{fmtRp(r.total)}
-      </div>
-      <div className="lg-cell-kebab" onClick={(e) => e.stopPropagation()}>
+      <div className="bl-c-total">{fmtIdr(r.total)}</div>
+      <div className="bl-c-action" onClick={(e) => e.stopPropagation()}>
         {showKebab && (
-          <button className="lg-kebab" onClick={() => onKebab(r.id)}>
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
+          <button type="button" className="bl-more" onClick={() => onKebab(r.id)} aria-label={`Actions for ${r.id}`}>
+            <svg viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
           </button>
         )}
       </div>
@@ -276,45 +257,24 @@ function RowMenu({ inv, onClose, onAction, canTransact = true, canApprove = true
   // Payment initiation lives on AP Aging, not here — Bills ends at Posted.
   const showApprove = (inv.approval === "review" || inv.approval === "draft") && canApprove;
   return (
-    <div className="row-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
-      {canTransact && (
-        <div className="row-menu-item" onClick={() => onAction("edit", inv)}>
-          <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          Edit
-        </div>
-      )}
-      {showApprove && (
-        <div className="row-menu-item" onClick={() => onAction("approve", inv)}>
-          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-          Approve
-        </div>
-      )}
-      {canTransact && (
-        <div className="row-menu-item" onClick={() => onAction("duplicate", inv)}>
-          <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Duplicate
-        </div>
-      )}
-      {canTransact && <div className="row-menu-sep" />}
-      {canTransact && (
-        <div className="row-menu-item danger" onClick={() => onAction("archive", inv)}>
-          <svg viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-          Archive
-        </div>
-      )}
+    <div className="bl-menu bl-row-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
+      {canTransact && <button type="button" className="bl-menu-item" onClick={() => onAction("edit", inv)}>Edit</button>}
+      {showApprove && <button type="button" className="bl-menu-item" onClick={() => onAction("approve", inv)}>Approve</button>}
+      {canTransact && <button type="button" className="bl-menu-item" onClick={() => onAction("duplicate", inv)}>Duplicate</button>}
+      {canTransact && <button type="button" className="bl-menu-item danger" onClick={() => onAction("archive", inv)}>Archive</button>}
     </div>
   );
 }
 
 const SORT_LABELS = {
-  "urgency-desc":  "Urgency ↓",
-  "days-late-desc": "Days Overdue ↓",
-  "date-desc":    "Newest date ↓",
-  "date-asc":     "Date oldest ↑",
-  "total-desc":      "Total highest ↓",
-  "total-asc":       "Total lowest ↑",
-  "vendor-asc":      "Vendor A-Z",
-  "vendor-desc":     "Vendor Z-A",
+  "urgency-desc":   "Most urgent first",
+  "days-late-desc": "Most overdue first",
+  "date-desc":      "Newest first",
+  "date-asc":       "Oldest first",
+  "total-desc":     "Highest amount",
+  "total-asc":      "Lowest amount",
+  "vendor-asc":     "Vendor A-Z",
+  "vendor-desc":    "Vendor Z-A",
 };
 
 function useClickOutside(ref, onClose) {
@@ -325,127 +285,152 @@ function useClickOutside(ref, onClose) {
   }, [ref, onClose]);
 }
 
-function SortPopover({ value, onPick, onClose }) {
+function SortPopover({ value, onPick, onReset, onClose }) {
   const ref = useRef(null);
   useClickOutside(ref, onClose);
   return (
-    <div className="lg-popover" ref={ref}>
-      <div className="lg-popover-list">
-        {Object.entries(SORT_LABELS).map(([k, lbl]) => (
-          <button key={k} className={`lg-popover-item${value === k ? " selected" : ""}`} onClick={() => onPick(k)}>
-            {lbl}
-            {value === k && <svg className="lg-popover-check" viewBox="0 0 12 12"><polyline points="2 6 5 9 10 3"/></svg>}
-          </button>
-        ))}
+    <div className="bl-menu bl-sort-menu" ref={ref} role="menu">
+      <div className="bl-menu-title">Sort By</div>
+      {Object.entries(SORT_LABELS).map(([k, lbl]) => (
+        <button type="button" role="menuitemradio" aria-checked={value === k} key={k} className={`bl-menu-item${value === k ? " selected" : ""}`} onClick={() => onPick(k)}>
+          {lbl}
+          {value === k && <svg className="bl-menu-check" viewBox="0 0 12 12" aria-hidden><polyline points="2 6 5 9 10 3"/></svg>}
+        </button>
+      ))}
+      <div className="bl-menu-foot">
+        <button type="button" className="bl-menu-reset" onClick={onReset}>Reset to default</button>
       </div>
     </div>
   );
 }
 
-function FilterPopover({ values, onChange, vendors: vendorList, exceptionOnly, onExceptionToggle, exceptionCount, onClose }) {
-  const ref = useRef(null);
-  useClickOutside(ref, onClose);
+const EMPTY_FILTERS = { vendors: new Set(), tier: new Set(), minAmount: "", maxAmount: "", dateField: "date", dateMode: "range", dateFrom: "", dateTo: "" };
+const isEmptyFilter = (f, exc) => !exc && f.vendors.size === 0 && f.tier.size === 0 && f.minAmount === "" && f.maxAmount === "" && f.dateFrom === "" && f.dateTo === "";
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// Right-side Filter drawer (production): exceptions toggle, vendor checklist,
+// relationship tier, amount range, date (Invoice / Due) with a mode select and
+// quick ranges. Edits a draft; nothing applies until "Apply Filter".
+function FilterDrawer({ values, onChange, vendors: vendorList, exceptionOnly, onExceptionToggle, exceptionCount, onClose }) {
   const [draft, setDraft] = useState(values);
   const [vendorSearch, setVendorSearch] = useState("");
   const [draftException, setDraftException] = useState(!!exceptionOnly);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
-  const toggleVendor = (id) => setDraft((d) => {
-    const next = new Set(d.vendors);
+  const toggleIn = (key, id) => setDraft((d) => {
+    const next = new Set(d[key]);
     next.has(id) ? next.delete(id) : next.add(id);
-    return { ...d, vendors: next };
+    return { ...d, [key]: next };
   });
-  const toggleTier = (k) => setDraft((d) => {
-    const next = new Set(d.tier || []);
-    next.has(k) ? next.delete(k) : next.add(k);
-    return { ...d, tier: next };
-  });
+  const quick = (days) => {
+    const from = new Date(TODAY); from.setDate(TODAY.getDate() - days);
+    update({ dateMode: "range", dateFrom: isoDay(days === 0 ? TODAY : from), dateTo: isoDay(TODAY) });
+  };
   const filteredV = vendorList.filter((v) => !vendorSearch || v.name.toLowerCase().includes(vendorSearch.toLowerCase()));
-  const reset = () => { setDraft({ vendors: new Set(), tier: new Set(), minAmount: "", maxAmount: "", dateFrom: "", dateTo: "", dateField: "date" }); setDraftException(false); };
+  const reset = () => { setDraft(EMPTY_FILTERS); setDraftException(false); };
   const apply = () => { onChange(draft); onExceptionToggle(draftException); onClose(); };
+  const canApply = !(isEmptyFilter(draft, draftException) && isEmptyFilter(values, exceptionOnly));
+  const single = draft.dateMode !== "range";
 
   return (
-    <div className="lg-popover lg-filter-pop" ref={ref}>
-      <div className="lg-filter-body">
-        <div className="lg-filter-fld">
-          <label className="bp-filter-anom-row">
-            <input type="checkbox" checked={draftException} onChange={(e) => setDraftException(e.target.checked)} />
-            <span className="bp-filter-anom-text">Only show bills with exceptions</span>
-            {exceptionCount > 0 && <span className="bp-filter-anom-count">{exceptionCount}</span>}
-          </label>
+    <>
+      <div className="bl-drawer-backdrop" onClick={onClose} aria-hidden />
+      <aside className="bl-drawer" role="dialog" aria-label="Filter bills">
+        <div className="bl-drawer-hd">
+          <span>Filter</span>
+          <button type="button" className="bl-drawer-x" onClick={onClose} aria-label="Close filter">
+            <svg viewBox="0 0 14 14" aria-hidden><path d="M3 3l8 8M11 3l-8 8"/></svg>
+          </button>
         </div>
-        <div className="lg-filter-fld">
-          <div className="lg-filter-fld-lbl">Vendor ({draft.vendors.size > 0 ? `${draft.vendors.size} selected` : "all"})</div>
-          <div className="lg-cust-multi">
-            <div className="lg-cust-search">
-              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="5" cy="5" r="3"/><path d="M7.5 7.5l3 3"/></svg>
-              <input value={vendorSearch} onChange={(e) => setVendorSearch(e.target.value)} placeholder="Search vendor…" />
+        <div className="bl-drawer-body">
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Exception Bills</div>
+            <label className="bl-fcheck">
+              <input type="checkbox" checked={draftException} onChange={(e) => setDraftException(e.target.checked)} />
+              <span>Only show bills with exceptions</span>
+              {exceptionCount > 0 && <span className="bl-fcount">{exceptionCount}</span>}
+            </label>
+          </section>
+
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Vendor</div>
+            <div className={`bl-fsearch${vendorSearch ? " filled" : ""}`}>
+              <svg viewBox="0 0 14 14" aria-hidden><circle cx="6" cy="6" r="4"/><path d="M9 9l3 3"/></svg>
+              <input value={vendorSearch} onChange={(e) => setVendorSearch(e.target.value)} placeholder="Search Vendor" aria-label="Search vendor" />
+              {vendorSearch && <button type="button" className="bl-fsearch-x" onClick={() => setVendorSearch("")} aria-label="Clear vendor search">×</button>}
             </div>
-            <div className="lg-cust-list">
-              {filteredV.length === 0 && <div className="lg-cust-empty">No vendors match</div>}
-              {filteredV.map((v) => (
-                <label key={v.id} className="lg-cust-item">
-                  <input type="checkbox" checked={draft.vendors.has(v.id)} onChange={() => toggleVendor(v.id)} />
-                  <span className="lg-cust-item-name">{v.name}</span>
-                  <span className="lg-cust-item-count">{v.count}</span>
-                </label>
+            {filteredV.length === 0 ? (
+              <div className="bl-fempty">
+                <div className="bl-fempty-t">No results for "{vendorSearch}"</div>
+                <div className="bl-fempty-s">No vendors match your search. Try different keywords.</div>
+              </div>
+            ) : (
+              <div className="bl-flist">
+                {filteredV.map((v) => (
+                  <label key={v.id} className="bl-fcheck">
+                    <input type="checkbox" checked={draft.vendors.has(v.id)} onChange={() => toggleIn("vendors", v.id)} />
+                    <span>{v.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Relationship Tier</div>
+            <div className="bl-chips">
+              {[["strategic", "Strategic"], ["standard", "Standard"], ["at_risk", "In Dispute"]].map(([k, lbl]) => (
+                <button type="button" key={k} aria-pressed={draft.tier.has(k)} className={`bl-chip${draft.tier.has(k) ? " on" : ""}`} onClick={() => toggleIn("tier", k)}>{lbl}</button>
               ))}
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div className="lg-filter-fld">
-          <div className="lg-filter-fld-lbl">Relationship ({(draft.tier && draft.tier.size) > 0 ? `${draft.tier.size} selected` : "all"})</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {[["strategic", "Strategic"], ["standard", "Standard"], ["at_risk", "In Dispute"]].map(([k, lbl]) => (
-              <button
-                type="button"
-                key={k}
-                onClick={() => toggleTier(k)}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 8, height: 35,
-                  padding: "7px 11px", borderRadius: 999, cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: 12, lineHeight: "20px", fontWeight: 500,
-                  border: (draft.tier && draft.tier.has(k)) ? "1px solid var(--color-action-subtle)" : "1px solid var(--color-border-default)",
-                  background: (draft.tier && draft.tier.has(k)) ? "var(--color-action-wash)" : "var(--color-surface-raised)",
-                  color: (draft.tier && draft.tier.has(k)) ? "var(--color-action)" : "var(--color-text-tertiary)",
-                }}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="lg-filter-fld">
-          <div className="lg-filter-fld-lbl">Amount range (Rp)</div>
-          <div className="lg-filter-row2">
-            <input type="number" className="lg-filter-input" placeholder="Min" value={draft.minAmount} onChange={(e) => update({ minAmount: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
-            <input type="number" className="lg-filter-input" placeholder="Max" value={draft.maxAmount} onChange={(e) => update({ maxAmount: e.target.value })} />
-          </div>
-        </div>
-
-        <div className="lg-filter-fld">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div className="lg-filter-fld-lbl">Date range</div>
-            <div className="lg-segmented">
-              <button className={`lg-seg${draft.dateField === "date" ? " on" : ""}`} onClick={() => update({ dateField: "date" })}>Bill Date</button>
-              <button className={`lg-seg${draft.dateField === "due" ? " on" : ""}`} onClick={() => update({ dateField: "due" })}>Due Date</button>
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Amount Range</div>
+            <div className="bl-frange">
+              <input type="number" className="bl-finput mono" placeholder="000" aria-label="Minimum amount" value={draft.minAmount} onChange={(e) => update({ minAmount: e.target.value })} />
+              <span>-</span>
+              <input type="number" className="bl-finput mono" placeholder="000" aria-label="Maximum amount" value={draft.maxAmount} onChange={(e) => update({ maxAmount: e.target.value })} />
             </div>
-          </div>
-          <div className="lg-filter-row2">
-            <input type="date" className="lg-filter-input" value={draft.dateFrom} onChange={(e) => update({ dateFrom: e.target.value })} />
-            <span style={{ color: "var(--color-text-tertiary)", fontSize: 12 }}>—</span>
-            <input type="date" className="lg-filter-input" value={draft.dateTo} onChange={(e) => update({ dateTo: e.target.value })} />
-          </div>
-        </div>
+          </section>
 
-      </div>
-      <div className="lg-filter-foot">
-        <button className="lg-filter-reset" onClick={reset}>Reset</button>
-        <button className="lg-filter-apply" onClick={apply}>Apply filter</button>
-      </div>
-    </div>
+          <section className="bl-fsec">
+            <div className="bl-fsec-row">
+              <div className="bl-fsec-lbl">Date</div>
+              <div className="bl-seg" role="group" aria-label="Date field">
+                <button type="button" className={draft.dateField === "date" ? "on" : ""} onClick={() => update({ dateField: "date" })}>Invoice Date</button>
+                <button type="button" className={draft.dateField === "due" ? "on" : ""} onClick={() => update({ dateField: "due" })}>Due Date</button>
+              </div>
+            </div>
+            <select className="bl-finput bl-fselect" aria-label="Date condition" value={draft.dateMode} onChange={(e) => update({ dateMode: e.target.value, dateTo: e.target.value === "range" ? draft.dateTo : "" })}>
+              <option value="range">range</option>
+              <option value="is">is</option>
+              <option value="before">before</option>
+              <option value="after">after</option>
+            </select>
+            <div className="bl-frange">
+              <input type="date" className="bl-finput" aria-label={single ? "Date" : "From date"} value={draft.dateFrom} onChange={(e) => update({ dateFrom: e.target.value })} />
+              {!single && <span>-</span>}
+              {!single && <input type="date" className="bl-finput" aria-label="To date" value={draft.dateTo} onChange={(e) => update({ dateTo: e.target.value })} />}
+            </div>
+            <div className="bl-chips sm">
+              <button type="button" className="bl-chip" onClick={() => quick(0)}>Today</button>
+              <button type="button" className="bl-chip" onClick={() => quick(7)}>Last 7 Days</button>
+              <button type="button" className="bl-chip" onClick={() => quick(30)}>Last 30 Days</button>
+            </div>
+          </section>
+        </div>
+        <div className="bl-drawer-ft">
+          <button type="button" className="bl-link" onClick={reset}>Reset filter</button>
+          <button type="button" className="bl-btn primary" disabled={!canApply} onClick={apply}>Apply Filter</button>
+        </div>
+      </aside>
+    </>
   );
 }
 
@@ -518,6 +503,7 @@ export default function BillsPage() {
   const canDraftBills = hasCapability("ap.transact");   // AP Staff
   const canApproveBills = hasCapability("ap.approve");   // Finance Manager
   const canPostBills = hasCapability("ap.post");         // CFO + FM
+  const isReviewer = canApproveBills && !canDraftBills;
   const { bills } = useBills();
   const { closedThrough, autoAssignLateBills } = useClosePeriod();
 
@@ -537,12 +523,14 @@ export default function BillsPage() {
 
   const { tierOf } = useVendors();  // live vendor relationship tier
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState({ kind: "tab", value: "semua" });
+  const [filter, setFilter] = useState(() => ({ kind: "tab", value: isReviewer ? "review" : "semua" }));
   const [exceptionFilter, setExceptionFilter] = useState(false);
   const [sortChoice, setSortChoice] = useState(null);
   const [groupChoice, setGroupChoice] = useState(null);
-  const emptyFilters = { vendors: new Set(), tier: new Set(), minAmount: "", maxAmount: "", dateFrom: "", dateTo: "", dateField: "date" };
-  const [filterValues, setFilterValues] = useState(emptyFilters);
+  const [filterValues, setFilterValues] = useState(EMPTY_FILTERS);
+  const [pageSize, setPageSize] = useState(20);
+  const [page, setPage] = useState(1);
+  const [rowsMenuOpen, setRowsMenuOpen] = useState(false);
 
   const [checked, setChecked] = useState(() => new Set());
   const [menuOpenFor, setMenuOpenFor] = useState(null);
@@ -728,7 +716,7 @@ export default function BillsPage() {
   // non-posted bill); Returned is a Draft carrying a flag. Exceptions get NO
   // tab — the urgency sort floats them to the top and the Bill ID hover lists
   // them; the Filter has an "only exceptions" toggle.
-  const tabs = [
+  const allTabs = [
     { k: "semua",      lbl: "All",             count: tabCounts.semua },
     { k: "review",     lbl: "Pending Review",  count: tabCounts.review },
     { k: "approved",   lbl: "Approved",        count: tabCounts.approved },
@@ -736,6 +724,7 @@ export default function BillsPage() {
     { k: "onhold",     lbl: "On Hold",         count: tabCounts.onhold },
     { k: "draft",      lbl: "Draft",           count: tabCounts.draft },
   ];
+  const tabs = isReviewer ? allTabs.filter((t) => t.k !== "semua" && t.k !== "draft") : allTabs;
 
   // ── Corpus ─────────────────────────────────────────────────────────────
   const corpus = useMemo(() => {
@@ -818,8 +807,15 @@ export default function BillsPage() {
     const max = filterValues.maxAmount === "" ? null : Number(filterValues.maxAmount);
     if (min != null && !isNaN(min)) list = list.filter((b) => b.total >= min);
     if (max != null && !isNaN(max)) list = list.filter((b) => b.total <= max);
-    if (filterValues.dateFrom) list = list.filter((b) => (b[filterValues.dateField] || "") >= filterValues.dateFrom);
-    if (filterValues.dateTo)   list = list.filter((b) => (b[filterValues.dateField] || "") <= filterValues.dateTo);
+    const fld = (b) => b[filterValues.dateField] || "";
+    const { dateMode = "range", dateFrom, dateTo } = filterValues;
+    if (dateFrom) {
+      if (dateMode === "is")          list = list.filter((b) => fld(b) === dateFrom);
+      else if (dateMode === "before") list = list.filter((b) => fld(b) && fld(b) < dateFrom);
+      else if (dateMode === "after")  list = list.filter((b) => fld(b) > dateFrom);
+      else                            list = list.filter((b) => fld(b) >= dateFrom);
+    }
+    if (dateTo && dateMode === "range") list = list.filter((b) => fld(b) <= dateTo);
     if (exceptionFilter) list = list.filter(hasException);
 
     // Search scope: bill/invoice ID, invoice no., vendor name, and line-item name.
@@ -903,13 +899,19 @@ export default function BillsPage() {
     }));
   }, [effectiveGroup, sortedRows]);
 
-  const pageTotal = filteredRows.reduce((s, r) => s + r.total, 0);
+  // ── Pagination (production: "20 Rows", page numbers, Previous / Next) ──
+  const pageCount = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = groups ? sortedRows : sortedRows.slice((curPage - 1) * pageSize, curPage * pageSize);
+  useEffect(() => { setPage(1); }, [filter, search, filterValues, exceptionFilter, effectiveSort, pageSize]);
+
+  const pageTotal = pageRows.reduce((s, r) => s + r.total, 0);
   // Footer subtotal split — SME feedback. When viewing the "All" tab AND
   // there are drafts in the current filtered set, show the headline number
   // as just the submitted bills and surface drafts as a "(+ Rp X draft
   // belum submitted)" suffix. Prevents misreading at closing time.
   const isAllTab = filter.kind === "tab" && filter.value === "semua";
-  const draftRows = isAllTab ? filteredRows.filter((r) => r.approval === "draft") : [];
+  const draftRows = isAllTab ? pageRows.filter((r) => r.approval === "draft") : [];
   const pageTotalDraft = draftRows.reduce((s, r) => s + r.total, 0);
   const pageTotalNonDraft = pageTotal - pageTotalDraft;
   const showDraftSplit = isAllTab && draftRows.length > 0 && checked.size === 0;
@@ -1005,18 +1007,19 @@ export default function BillsPage() {
   function resetAll() {
     setSortChoice(null);
     setGroupChoice(null);
-    setFilterValues(emptyFilters);
+    setFilterValues(EMPTY_FILTERS);
     setSearch("");
   }
 
   function exportCsv() {
-    const headers = ["Bill", "Vendor Invoice No.", "Date", "Vendor", "Address", "Overdue", "Days Overdue", "Total", "Approval", "Status Bayar"];
+    const headers = ["Bill ID", "Vendor Invoice No.", "Invoice Date", "Vendor", "Address", "Payment Due Date", "Days Overdue", "Total (IDR)", "Approval", "Payment Status"];
     const esc = (v) => {
       const s = String(v == null ? "" : v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [headers.join(",")];
-    for (const r of sortedRows) {
+    const rows = checked.size > 0 ? sortedRows.filter((r) => checked.has(r.id)) : pageRows;
+    for (const r of rows) {
       lines.push([r.id, r.raw.invNo || "", r.tgl, r.co, r.addr, r.due, r.daysOverdue, r.total, r.approval, r.pay].map(esc).join(","));
     }
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
@@ -1029,7 +1032,7 @@ export default function BillsPage() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast(`${sortedRows.length} bill exported to CSV`);
+    showToast(`${rows.length} bill${rows.length === 1 ? "" : "s"} exported to CSV`);
   }
 
   function onRowAction(action, b) {
@@ -1046,112 +1049,193 @@ export default function BillsPage() {
     clearChecks();
   }
 
+  const renderRow = (r, bucket) => (
+    <div key={r.id} className="bl-row-wrap">
+      <LedgerRow
+        r={r}
+        bucket={bucket}
+        flags={flagMap[r.id]}
+        isChecked={checked.has(r.id)}
+        onCheck={toggleRow}
+        onClick={() => navigate(`/bills/${r.id}`)}
+        onKebab={(id) => setMenuOpenFor(menuOpenFor === id ? null : id)}
+        onIdHover={onIdHover}
+        onIdLeave={onIdLeave}
+        onVendorHover={onVendorHover}
+        onVendorLeave={onVendorLeave}
+        showAgingBar={onJatuhTempo}
+        showKebab={canCreate || canApprove}
+        periodLocked={!autoAssignLateBills && isApPeriodLocked(billPeriod(r.raw), closedThrough) && ["PENDING_REVIEW", "RETURNED", "APPROVED"].includes(workflowStatus(r.raw))}
+      />
+      {menuOpenFor === r.id && (
+        <RowMenu inv={r.raw} onClose={() => setMenuOpenFor(null)} onAction={onRowAction} canTransact={canCreate} canApprove={canApprove} />
+      )}
+    </div>
+  );
+  const overdueBucket = (r) => (r.pay === "overdue" && r.daysOverdue > 0 ? {
+    minDays: r.daysOverdue >= 90 ? 90 : r.daysOverdue >= 60 ? 60 : r.daysOverdue >= 30 ? 30 : 0,
+    maxDaysCap: r.daysOverdue >= 90 ? 150 : r.daysOverdue >= 60 ? 90 : r.daysOverdue >= 30 ? 60 : 30,
+    tone: r.daysOverdue >= 60 ? "danger" : "warn",
+  } : null);
+
+  // Header checkbox selects / clears the rows on the current page.
+  const pageIds = pageRows.map((r) => r.id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => checked.has(id));
+  const someOnPage = pageIds.some((id) => checked.has(id));
+  function togglePage() {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (allOnPage) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
+  }
+
+  // Page buttons: 1 … 4 5 6 … 12
+  const pageNums = (() => {
+    if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);
+    const out = [1];
+    const lo = Math.max(2, curPage - 1), hi = Math.min(pageCount - 1, curPage + 1);
+    if (lo > 2) out.push("…a");
+    for (let i = lo; i <= hi; i++) out.push(i);
+    if (hi < pageCount - 1) out.push("…b");
+    out.push(pageCount);
+    return out;
+  })();
+
+  const filterCount = activeFilterCount + (exceptionFilter ? 1 : 0);
+  const q = search.trim();
+
   return (
-    <div className="lg-page">
+    <div className="lg-page bl-page">
       <div className="lg-scroll-container">
-        {/* ── Editorial header ──────────────────────────────────────── */}
-        <div className="lg-head lg-head-plain">
-          <div className="lg-head-top">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h1 className="lg-title">Bills</h1>
-            </div>
-            <div className="lg-head-actions">
-              <button
-                className="lg-btn-brand"
-                disabled={!canCreate}
-                title={canCreate ? undefined : "Your role can't create bills"}
-                onClick={() => canCreate && navigate("/bills/new")}
-              >
-                <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Create Bill
-              </button>
-            </div>
+        <div className="bl-head">
+          <div>
+            <h1 className="bl-title">Bills</h1>
+            <p className="bl-sub">
+              {isReviewer
+                ? "Bills awaiting your review. Approve or reject each one before it's posted."
+                : "Manage all your vendor bills and keep track of outstanding payables."}
+            </p>
           </div>
-          {/* Your Tasks moved to the dedicated /dashboard task hub; overdue-payables
-              Insights live on /insights. Bills focuses on the list itself. */}
+          {canCreate && (
+            <button type="button" className="bl-btn primary" onClick={() => navigate("/bills/new")}>
+              <svg viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10"/></svg>
+              Create Bill
+            </button>
+          )}
         </div>
 
-        {/* ── Table card ─────────────────────────────────────────────── */}
-        <div className="lg-table-wrap">
-          <div className="lg-card bp-card">
-            <div className="bp-tabs-row">
-              {tabs.map((t) => (
-                <button
-                  key={t.k}
-                  className={`bp-tab${isTabActive(t.k) ? " active" : ""}`}
-                  onClick={() => selectTab(t.k)}
-                >
-                  {t.lbl}
-                  <span className={`bp-tab-count${t.k === "jatuhtempo" && t.count > 0 ? " overdue" : ""}`}>{t.count}</span>
-                </button>
-              ))}
-            </div>
+        <div className="bl-tabs" role="tablist">
+          {tabs.map((t) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isTabActive(t.k)}
+              key={t.k}
+              className={`bl-tab${isTabActive(t.k) ? " active" : ""}`}
+              onClick={() => selectTab(t.k)}
+            >
+              {t.lbl}
+              <span className="bl-tab-count">{t.count}</span>
+            </button>
+          ))}
+        </div>
 
-            <div className="lg-filter-row">
-              <div className="lg-search">
-                <svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="3.5"/><path d="M9 9l3 3" strokeLinecap="round"/></svg>
-                <input
-                  placeholder="Search bill ID, invoice no., vendor, or item…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              <div className="lg-filter-meta">
-                <div className="lg-meta-btn-wrap">
-                  <button className={`lg-meta-btn${activeFilterCount + (exceptionFilter ? 1 : 0) > 0 ? " active" : ""}`} onClick={() => { setFilterPopOpen(!filterPopOpen); setSortPopOpen(false); }}>
-                    <svg viewBox="0 0 12 12"><path d="M2 3h8M3 6h6M4 9h4" strokeLinecap="round"/></svg>
-                    Filter
-                    {activeFilterCount + (exceptionFilter ? 1 : 0) > 0 && <span className="lg-filter-badge">{activeFilterCount + (exceptionFilter ? 1 : 0)}</span>}
-                  </button>
-                  {filterPopOpen && (
-                    <FilterPopover
-                      values={filterValues}
-                      onChange={setFilterValues}
-                      vendors={vendorsInCorpus}
-                      exceptionOnly={exceptionFilter}
-                      onExceptionToggle={setExceptionFilter}
-                      exceptionCount={exceptionCountInCorpus}
-                      onClose={() => setFilterPopOpen(false)}
-                    />
-                  )}
-                </div>
-                <div className="lg-meta-btn-wrap">
-                  <button className="lg-meta-btn" onClick={() => { setSortPopOpen(!sortPopOpen); setFilterPopOpen(false); }}>
-                    <span className="meta-lbl">Sort:</span>
-                    <span className="meta-val">{SORT_LABELS[effectiveSort]}</span>
-                  </button>
+        <div className="bl-body">
+          <div className="bl-toolbar">
+            <div className="bl-search">
+              <svg viewBox="0 0 14 14" aria-hidden><circle cx="6" cy="6" r="4"/><path d="M9 9l3 3"/></svg>
+              <input
+                placeholder="Search bill ID, invoice number, vendor code, vendor name, or item"
+                aria-label="Search bills"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && <button type="button" className="bl-search-x" onClick={() => setSearch("")} aria-label="Clear search">×</button>}
+            </div>
+            <div className="bl-toolbar-right">
+              {hasActiveFilters && <button type="button" className="bl-link" onClick={resetAll}>Reset all</button>}
+              <button type="button" className={`bl-btn outline${filterCount > 0 ? " active" : ""}`} onClick={() => { setFilterPopOpen(true); setSortPopOpen(false); }}>
+                <svg viewBox="0 0 16 16" aria-hidden><path d="M2.5 3h11l-4.2 5v4.5l-2.6 1V8z"/></svg>
+                Filter
+                {filterCount > 0 && <span className="bl-btn-badge">{filterCount}</span>}
+              </button>
+              <div className="bl-sort-wrap">
+                <button type="button" className="bl-btn outline" aria-haspopup="menu" aria-expanded={sortPopOpen} onClick={() => { setSortPopOpen(!sortPopOpen); setFilterPopOpen(false); }}>
+                  <svg viewBox="0 0 16 16" aria-hidden><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+                  Sort by: {SORT_LABELS[effectiveSort]}
                   {effectiveSort === "urgency-desc" && (
                     <span
-                      className="bp-meta-hint"
-                      title="Bills that need your attention today are shown first — based on overdue status, days until due, time in queue, anomalies, and review state."
+                      className="bl-hint"
+                      title="Bills that need your attention today are shown first — based on overdue status, days until due, time in queue, exceptions, and review state."
                       aria-label="How urgency sort works"
                     >?</span>
                   )}
-                  {sortPopOpen && (
-                    <SortPopover value={effectiveSort} onPick={(v) => { setSortChoice(v); setSortPopOpen(false); }} onClose={() => setSortPopOpen(false)} />
-                  )}
-                </div>
-                {hasActiveFilters && <button className="lg-reset-all" onClick={resetAll}>Reset all</button>}
+                  <svg className="bl-caret" viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
+                </button>
+                {sortPopOpen && (
+                  <SortPopover
+                    value={effectiveSort}
+                    onPick={(v) => { setSortChoice(v); setSortPopOpen(false); }}
+                    onReset={() => { setSortChoice(null); setSortPopOpen(false); }}
+                    onClose={() => setSortPopOpen(false)}
+                  />
+                )}
               </div>
             </div>
+          </div>
 
-            <BillsAiSearchPanel search={search} rows={filteredRows} />
+          <BillsAiSearchPanel search={search} rows={filteredRows} />
 
-            <div className="lg-col-header bp-col-header">
-              <div><input type="checkbox" className="lg-row-check" disabled /></div>
-              <div>Bill / Invoice</div>
-              <div>Invoice Date</div>
-              <div>Vendor</div>
-              <div>Due Date</div>
-              <div>Journal Status</div>
-              <div>Posting Date</div>
-              <div>Payment Status</div>
-              <div style={{ textAlign: "right" }}>Total · IDR</div>
-              <div />
-            </div>
+          <div className="bl-table-card">
+            <div className="bl-table-scroll">
+              <div className="bl-grid bl-thead" role="row">
+                <div className="bl-c-check">
+                  <input
+                    type="checkbox"
+                    className="bl-check"
+                    aria-label="Select all bills on this page"
+                    checked={allOnPage}
+                    ref={(el) => { if (el) el.indeterminate = someOnPage && !allOnPage; }}
+                    onChange={togglePage}
+                    disabled={pageIds.length === 0}
+                  />
+                </div>
+                <div>Bill ID</div>
+                <div>Vendor</div>
+                <div>Invoice Date</div>
+                <div>Payment Due Date</div>
+                <div>Posting Date</div>
+                <div>Journal Status</div>
+                <div>Payment Status</div>
+                <div className="bl-c-total">Total (IDR)</div>
+                <div className="bl-c-action">Action</div>
+              </div>
 
-            <div>
-              {groups ? (
+              {sortedRows.length === 0 ? (
+                <div className="bl-empty">
+                  {bills.length === 0 ? (
+                    <>
+                      <div className="bl-empty-t">No bills yet</div>
+                      <div className="bl-empty-s">Add your first bill to start tracking outstanding payables.</div>
+                    </>
+                  ) : q ? (
+                    <>
+                      <div className="bl-empty-t">No results for "{q}"</div>
+                      <div className="bl-empty-s">No bills match your search. Try different keywords.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="bl-empty-t">No bills match these filters</div>
+                      <div className="bl-empty-s">Try changing or resetting the filters.</div>
+                      {hasActiveFilters || exceptionFilter
+                        ? <button type="button" className="bl-btn outline sm" onClick={() => { resetAll(); setExceptionFilter(false); }}>Reset filter</button>
+                        : null}
+                    </>
+                  )}
+                </div>
+              ) : groups ? (
                 groups.map((g) => {
                   const isCollapsed = collapsedGroups.has(g.key);
                   const isAging = g.kind === "aging";
@@ -1165,125 +1249,97 @@ export default function BillsPage() {
                         </div>
                         <div className="lg-group-subtotal">
                           <span className="lg-group-subtotal-lbl">Subtotal</span>
-                          Rp {fmtRp(g.sum)}
+                          IDR {fmtIdr(g.sum)}
                         </div>
                       </div>
-                      {!isCollapsed && g.rows.map((r, i) => {
-                        const isOverdue = r.pay === "overdue" && r.daysOverdue > 0;
-                        const rowBucket = isAging ? g : (
-                          isOverdue ? {
-                            minDays: r.daysOverdue >= 90 ? 90 : r.daysOverdue >= 60 ? 60 : r.daysOverdue >= 30 ? 30 : 0,
-                            maxDaysCap: r.daysOverdue >= 90 ? 150 : r.daysOverdue >= 60 ? 90 : r.daysOverdue >= 30 ? 60 : 30,
-                            tone: r.daysOverdue >= 60 ? "danger" : "warn",
-                          } : null
-                        );
-                        return (
-                          <div key={r.id} style={{ position: "relative" }}>
-                            <LedgerRow
-                              r={r}
-                              bucket={rowBucket}
-                              flags={flagMap[r.id]}
-                              isChecked={checked.has(r.id)}
-                              onCheck={toggleRow}
-                              onClick={() => navigate(`/bills/${r.id}`)}
-                              onKebab={(id) => setMenuOpenFor(menuOpenFor === id ? null : id)}
-                              isAlt={i % 2 === 1}
-                              onIdHover={onIdHover}
-                              onIdLeave={onIdLeave}
-                              onVendorHover={onVendorHover}
-                              onVendorLeave={onVendorLeave}
-                              showAgingBar={onJatuhTempo}
-                              showKebab={canCreate}
-                              periodLocked={!autoAssignLateBills && isApPeriodLocked(billPeriod(r.raw), closedThrough) && ["PENDING_REVIEW", "RETURNED", "APPROVED"].includes(workflowStatus(r.raw))}
-                            />
-                            {menuOpenFor === r.id && (
-                              <div style={{ position: "absolute", right: 32, top: 32, zIndex: 5 }}>
-                                <RowMenu inv={r.raw} onClose={() => setMenuOpenFor(null)} onAction={onRowAction} canTransact={canCreate} canApprove={canApprove} />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {!isCollapsed && g.rows.map((r) => renderRow(r, isAging ? g : overdueBucket(r)))}
                     </div>
                   );
                 })
               ) : (
-                <>
-                  {sortedRows.length === 0 && <div className="lg-empty">No bills match</div>}
-                  {sortedRows.map((r, i) => {
-                    const isOverdue = r.pay === "overdue" && r.daysOverdue > 0;
-                    const bucket = isOverdue ? {
-                      minDays: r.daysOverdue >= 90 ? 90 : r.daysOverdue >= 60 ? 60 : r.daysOverdue >= 30 ? 30 : 0,
-                      maxDaysCap: r.daysOverdue >= 90 ? 150 : r.daysOverdue >= 60 ? 90 : r.daysOverdue >= 30 ? 60 : 30,
-                      tone: r.daysOverdue >= 60 ? "danger" : "warn",
-                    } : null;
-                    return (
-                      <div key={r.id} style={{ position: "relative" }}>
-                        <LedgerRow
-                          r={r}
-                          bucket={bucket}
-                          flags={flagMap[r.id]}
-                          isChecked={checked.has(r.id)}
-                          onCheck={toggleRow}
-                          onClick={() => navigate(`/bills/${r.id}`)}
-                          onKebab={(id) => setMenuOpenFor(menuOpenFor === id ? null : id)}
-                          isAlt={i % 2 === 1}
-                          onIdHover={onIdHover}
-                          onIdLeave={onIdLeave}
-                          onVendorHover={onVendorHover}
-                          onVendorLeave={onVendorLeave}
-                          showAgingBar={onJatuhTempo}
-                          showKebab={canCreate}
-                          periodLocked={!autoAssignLateBills && isApPeriodLocked(billPeriod(r.raw), closedThrough) && ["PENDING_REVIEW", "RETURNED", "APPROVED"].includes(workflowStatus(r.raw))}
-                        />
-                        {menuOpenFor === r.id && (
-                          <div style={{ position: "absolute", right: 32, top: 32, zIndex: 5 }}>
-                            <RowMenu inv={r.raw} onClose={() => setMenuOpenFor(null)} onAction={onRowAction} canTransact={canCreate} canApprove={canApprove} />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </>
+                pageRows.map((r) => renderRow(r, overdueBucket(r)))
               )}
             </div>
+
+            {!groups && sortedRows.length > 0 && (
+              <div className="bl-pager">
+                <div className="bl-rows-wrap">
+                  <button type="button" className="bl-btn outline bl-rows-btn" aria-haspopup="menu" aria-expanded={rowsMenuOpen} onClick={() => setRowsMenuOpen(!rowsMenuOpen)}>
+                    {pageSize} Rows
+                    <svg className="bl-caret" viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  {rowsMenuOpen && (
+                    <div className="bl-menu bl-rows-menu" role="menu">
+                      {[10, 20, 50, 100].map((n) => (
+                        <button type="button" key={n} className={`bl-menu-item${n === pageSize ? " selected" : ""}`} onClick={() => { setPageSize(n); setRowsMenuOpen(false); }}>{n} Rows</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="bl-pages">
+                  {pageNums.map((n) => typeof n === "number" ? (
+                    <button type="button" key={n} className={`bl-page-btn${n === curPage ? " on" : ""}`} aria-current={n === curPage ? "page" : undefined} onClick={() => setPage(n)}>{n}</button>
+                  ) : <span key={n} className="bl-page-gap">…</span>)}
+                </div>
+                <div className="bl-pager-nav">
+                  <button type="button" className="bl-btn outline" disabled={curPage <= 1} onClick={() => setPage(curPage - 1)}>
+                    <svg viewBox="0 0 16 16" aria-hidden><path d="M10 4L6 8l4 4"/></svg>Previous
+                  </button>
+                  <button type="button" className="bl-btn outline" disabled={curPage >= pageCount} onClick={() => setPage(curPage + 1)}>
+                    Next<svg viewBox="0 0 16 16" aria-hidden><path d="M6 4l4 4-4 4"/></svg>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>{/* /lg-scroll-container */}
 
-      {/* ── Sticky footer ──────────────────────────────────────────── */}
-      <div className="lg-footer">
-        <div className="lg-footer-left">
-          <span><span className="lg-footer-num">{checked.size}</span> selected</span>
-          {checked.size > 0 ? (
+      {/* ── Footer: count, subtotal, export, bulk approve ──────────────── */}
+      <div className="bl-footer">
+        <div className="bl-footer-left">
+          {checked.size > 0 && (
             <>
-              {canApprove && <button className="lg-footer-bulk-btn" onClick={() => onBulk("approve")}>Approve</button>}
-              <button className="lg-footer-clear" onClick={clearChecks}>Clear selection</button>
-            </>
-          ) : (
-            <>
-              <span className="lg-footer-sep">·</span>
-              <span>Showing <span className="lg-footer-num">{filteredRows.length}</span> bills</span>
+              <span><b className="bl-num">{checked.size}</b> Selected</span>
+              <button type="button" className="bl-fbtn" onClick={clearChecks}>
+                <svg viewBox="0 0 14 14" aria-hidden><path d="M4 4l6 6M10 4l-6 6"/></svg>Clear
+              </button>
             </>
           )}
+          <span className="bl-footer-showing">Showing <b className="bl-num">{filteredRows.length}</b> bills</span>
         </div>
-        <div className="lg-footer-right">
-          <button className="lg-footer-export" onClick={exportCsv} title="Export the rows shown above to CSV">
-            <svg viewBox="0 0 12 12"><path d="M6 2v6M3 6l3 3 3-3M2 10.5h8" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            Export {checked.size > 0 ? `${checked.size} selected` : `${filteredRows.length} visible`}
-          </button>
-          <span className="lg-footer-sep">·</span>
-          <span className="lg-footer-lbl">{checked.size > 0 ? "Subtotal selected" : "Subtotal page"}</span>
-          <span className="lg-footer-total">
-            Rp {fmtRp(checked.size > 0 ? selectedTotal : (showDraftSplit ? pageTotalNonDraft : pageTotal))}
+        <div className="bl-footer-right">
+          <span className="bl-footer-lbl">{checked.size > 0 ? "Subtotal selected" : "Subtotal page"}</span>
+          <span className="bl-footer-total">
+            IDR {fmtIdr(checked.size > 0 ? selectedTotal : (showDraftSplit ? pageTotalNonDraft : pageTotal))}
             {showDraftSplit && (
-              <span className="lg-footer-draft-split">
-                {" "}(+ Rp {fmtRp(pageTotalDraft)} in {draftRows.length} draft{draftRows.length === 1 ? "" : "s"})
-              </span>
+              <span className="bl-footer-draft"> (+ IDR {fmtIdr(pageTotalDraft)} in {draftRows.length} draft{draftRows.length === 1 ? "" : "s"})</span>
             )}
           </span>
+          <button type="button" className="bl-fbtn" onClick={exportCsv} disabled={sortedRows.length === 0}>
+            <svg viewBox="0 0 14 14" aria-hidden><path d="M7 2v7M4 6.5L7 9.5l3-3M2.5 12h9"/></svg>
+            {checked.size > 0 ? `Export ${checked.size} Selected` : `Export ${pageRows.length} Visible`}
+          </button>
+          {checked.size > 0 && canApprove && (
+            <button type="button" className="bl-fbtn light" onClick={() => onBulk("approve")}>
+              <svg viewBox="0 0 14 14" aria-hidden><path d="M3 7.5l2.5 2.5L11 4.5"/></svg>
+              Approve Bills
+            </button>
+          )}
         </div>
       </div>
+
+      {filterPopOpen && (
+        <FilterDrawer
+          values={filterValues}
+          onChange={setFilterValues}
+          vendors={vendorsInCorpus}
+          exceptionOnly={exceptionFilter}
+          onExceptionToggle={setExceptionFilter}
+          exceptionCount={exceptionCountInCorpus}
+          onClose={() => setFilterPopOpen(false)}
+        />
+      )}
 
       {/* ── Klay AI drawers ────────────────────────────────────────── */}
       <div

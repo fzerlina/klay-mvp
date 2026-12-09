@@ -5,7 +5,7 @@ import { effectiveStatus, lineNet as poLineNet, poBilling, poCheckForBill } from
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems, isUsableInBills } from "../state/ItemsContext";
-import { ITEM_CATEGORY_ACCOUNTS, ITEM_CAT_LABELS } from "../data/seed/items";
+import { ITEM_CATEGORY_ACCOUNTS } from "../data/seed/items";
 import { formatDate, initials } from "../lib/format";
 import { previewJournalLines } from "../lib/billJournalPreview";
 import { computeBillFlags } from "../lib/reviewWorkflow";
@@ -13,10 +13,13 @@ import { TODAY } from "../lib/clock";
 import { COA_BY_CODE } from "../data/seed/coa";
 import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
 import { useModuleSettings } from "../state/ModuleSettingsContext";
+import { TAX_CODES } from "../data/seed/taxCodes";
+import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
 import "./purchase-orders.css";
+import "./bill-create.css";
 
 // Demo CoA used by the line-item account picker. In production this would
 // come from the entity's chart of accounts API. The accounts here match what
@@ -155,16 +158,98 @@ function suggestAccount(description, vendor, allBills) {
   return null;
 }
 
-const PPH_OPTIONS = [
-  { v: "none",       label: "No withholding",                 rate: 0    },
-  { v: "pph23_2",    label: "PPh 23 — 2% (service / sewa)",   rate: 0.02 },
-  { v: "pph23_15",   label: "PPh 23 — 15% (dividen / bunga)", rate: 0.15 },
-  { v: "pph4_final", label: "PPh 4(2) Final — konstruksi",    rate: 0.02 },
+// ─── Tax per line ───────────────────────────────────────────────────────────
+// Production design (Figma "Create New Bill", Dec 2026): tax is set per LINE
+// with "+ Add tax" — a checklist of PPN and the PPh withholdings. PPN adds to
+// the invoice total; PPh is withheld from what we pay (Net Payable). Rates come
+// from Settings → Tax where there is one; PPh 21 is set on the line.
+const taxPct = (code, fallback) => TAX_CODES.find((t) => t.code === code)?.rate ?? fallback;
+const LINE_TAXES = [
+  { key: "ppn",   label: "PPN",            kind: "vat",         pct: () => taxPct("ppn_masukan", 11) },
+  { key: "pph23", label: "PPh 23",         kind: "withholding", pct: () => taxPct("pph23", 2) },
+  { key: "pph05", label: "PPh 0.5% Final", kind: "withholding", pct: () => 0.5, rateInLabel: true },
+  { key: "pph42", label: "PPh 4(2)",       kind: "withholding", pct: () => taxPct("pph42", 10) },
+  { key: "pph21", label: "PPh 21",         kind: "withholding", pct: null },
 ];
+const TAX_BY_KEY = Object.fromEntries(LINE_TAXES.map((t) => [t.key, t]));
+// PPh 21 on a non-employee: 50% of the gross × the progressive rate, so the
+// effective rates are half of 5 / 15 / 25 / 30 / 35%.
+const PPH21_RATES = [2.5, 7.5, 12.5, 15, 17.5];
+
+function linePct(key, line) {
+  if (key === "pph21") return Number(line.pph21Rate) || 0;
+  return TAX_BY_KEY[key]?.pct() ?? 0;
+}
+function taxChipLabel(key, line) {
+  const t = TAX_BY_KEY[key];
+  if (!t) return key;
+  if (t.rateInLabel) return t.label;
+  return `${t.label} (${String(linePct(key, line)).replace(".", ",")}%)`;
+}
+
+// Gross → discount → net (DPP) → PPN on top, PPh withheld. In the bill's
+// currency; the page converts to IDR for the ledger.
+function lineCalc(it) {
+  const gross = (Number(it.qty) || 0) * (Number(it.price) || 0);
+  const disc = Math.min(Number(it.discount) || 0, gross);
+  const net = gross - disc;
+  let ppn = 0, pph = 0;
+  const pphBy = {};
+  for (const k of it.taxes || []) {
+    const amt = Math.round(net * linePct(k, it)) / 100;
+    if (TAX_BY_KEY[k]?.kind === "vat") ppn += amt;
+    else { pph += amt; pphBy[k] = (pphBy[k] || 0) + amt; }
+  }
+  return { gross, disc, net, ppn, pph, pphBy, lineTotal: net + ppn };
+}
+
+// Taxes a new line starts with: PPN when the vendor is PKP; the vendor's PPh
+// when the line is a service.
+function defaultTaxes(vendor, kind) {
+  const t = [];
+  if (vendor?.pkp === "PKP") t.push("ppn");
+  if (kind === "service") {
+    if (String(vendor?.pph || "").startsWith("pph23")) t.push("pph23");
+    else if (vendor?.pph === "pph4_final") t.push("pph42");
+  }
+  return t;
+}
+
+const ITEM_KIND_LABEL = { stocked: "Inventory Product", non_stocked: "Consumable Product", service: "Service" };
+const blankLine = (acct = "") => ({ desc: "", kind: null, kindLabel: "", qty: 1, price: 0, discount: 0, taxes: [], pph21Rate: 0, taxTouched: false, acct });
+
+const CURRENCIES = ["IDR", "USD", "SGD", "EUR", "JPY", "CNY", "AUD", "MYR"];
+
+const ATTACH_TYPES = [
+  { key: "invoice",  label: "Invoice",        file: "invoice.pdf" },
+  { key: "faktur",   label: "Faktur Pajak",   file: "faktur-pajak.pdf" },
+  { key: "po",       label: "Purchase Order", file: "purchase-order.pdf" },
+  { key: "grn",      label: "Goods Receipt",  file: "goods-receipt.pdf" },
+  { key: "contract", label: "Contract",       file: "contract.pdf" },
+  { key: "others",   label: "Others",         file: "document.pdf" },
+];
+const ATTACH_LABEL = Object.fromEntries(ATTACH_TYPES.map((a) => [a.key, a.label]));
+
+// The invoice the scan "reads" — mirrors the production design's example
+// (and BILL204 in the seed): three lines, PPN on all, PPh 23 on the service.
+const OCR_SAMPLE = {
+  vendorId: "V008",
+  invNo: "INV/TSD/2025/04/0148",
+  date: "2025-04-22",
+  faktur: "010.000-25.20000012",
+  lines: [
+    { desc: "Laptop Dell Latitude 5450", sub: "Intel Core i5-1345U, 16GB RAM, 512GB SSD", kind: "product", kindLabel: "Consumable Product", qty: 5, price: 14500000, acct: "1-6300", taxes: ["ppn"] },
+    { desc: "Jasa instalasi & setup jaringan", sub: "Konfigurasi switch, kabel, & access point — 1 lokasi", kind: "service", kindLabel: "Service", qty: 1, price: 8000000, acct: "6-2700", taxes: ["ppn", "pph23"] },
+    { desc: "Kabel & aksesoris jaringan", sub: "Cat6 UTP 305m, konektor RJ45, cable management", kind: "product", kindLabel: "Consumable Product", qty: 1, price: 2350000, acct: "6-2500", taxes: ["ppn"] },
+  ],
+};
 
 function fmtNum(n) {
   if (!n) return "0";
   return Number(n).toLocaleString("id-ID");
+}
+function fmtMoney(n) {
+  return (Number(n) || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // ── Date helpers ─────────────────────────────────────────────────────────────
@@ -189,300 +274,407 @@ function termDays(terms) {
 }
 const TODAY_ISO = toISODate(TODAY);
 
-function CheckSvg() {
-  return <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>;
-}
+// ─── Small UI pieces ────────────────────────────────────────────────────────
+const Ico = {
+  chev: <svg viewBox="0 0 24 24" aria-hidden><polyline points="6 9 12 15 18 9"/></svg>,
+  chevUp: <svg viewBox="0 0 24 24" aria-hidden><polyline points="18 15 12 9 6 15"/></svg>,
+  back: <svg viewBox="0 0 24 24" aria-hidden><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>,
+  plus: <svg viewBox="0 0 24 24" aria-hidden><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>,
+  x: <svg viewBox="0 0 24 24" aria-hidden><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
+  search: <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>,
+  check: <svg viewBox="0 0 24 24" aria-hidden><polyline points="20 6 9 17 4 12"/></svg>,
+  info: <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>,
+  danger: <svg viewBox="0 0 24 24" aria-hidden><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>,
+  upload: <svg viewBox="0 0 24 24" aria-hidden><line x1="12" y1="15" x2="12" y2="3"/><polyline points="7 8 12 3 17 8"/><path d="M5 15v2a4 4 0 004 4h6a4 4 0 004-4v-2"/></svg>,
+  attach: <svg viewBox="0 0 24 24" aria-hidden><line x1="12" y1="16" x2="12" y2="4"/><polyline points="8 8 12 4 16 8"/><path d="M5 14a7 7 0 0014 0"/></svg>,
+  folder: <svg viewBox="0 0 24 24" aria-hidden><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/><line x1="8" y1="13" x2="16" y2="13"/></svg>,
+  file: <svg viewBox="0 0 24 24" aria-hidden><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>,
+  draft: <svg viewBox="0 0 24 24" aria-hidden><path d="M8 2h8l4 4v14a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="13" y2="14"/></svg>,
+  send: <svg viewBox="0 0 24 24" aria-hidden><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>,
+  dots: <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg>,
+};
 
-// ─── Vendor combobox ────────────────────────────────────────────────────────
-// Search-by-name picker with avatar + payment-terms hint. Includes a
-// "Create new vendor: <query>" option at the bottom when the search has
-// content and no exact match — per PRD Zone 4, that's the entry point into
-// the inline-create overlay.
-
-function VendorCombobox({ value, onChange, vendors, onRequestCreate }) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const ref = useRef(null);
-
+// Fixed-position popover anchored to a trigger, so it is never clipped by the
+// line table's horizontal scroll. Closes on outside click, scroll or resize.
+function usePopover(minWidth = 0) {
+  const [pos, setPos] = useState(null);
+  const anchorRef = useRef(null);
+  const popRef = useRef(null);
+  const open = !!pos;
+  function show() {
+    const el = anchorRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const width = Math.max(r.width, minWidth);
+    const left = Math.min(r.left, window.innerWidth - width - 12);
+    const up = r.bottom + 330 > window.innerHeight && r.top > 340;
+    setPos({ left, top: up ? r.top - 4 : r.bottom + 4, width, up });
+  }
+  const close = () => setPos(null);
+  const toggle = () => (open ? close() : show());
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    const onDown = (e) => {
+      if (anchorRef.current?.contains(e.target) || popRef.current?.contains(e.target)) return;
+      close();
+    };
+    const onScroll = (e) => { if (!popRef.current?.contains(e.target)) close(); };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+    };
   }, [open]);
+  const style = pos ? { left: pos.left, top: pos.top, width: pos.width, transform: pos.up ? "translateY(-100%)" : undefined } : undefined;
+  return { open, show, close, toggle, anchorRef, popRef, style };
+}
 
-  const selected = vendors.find((v) => v.id === value);
-  const q = search.toLowerCase().trim();
-  // Vendor field accepts name (fuzzy), NPWP, and vendor code — PRD Zone 2.
-  const list = vendors.filter(
-    (v) =>
-      !q ||
-      v.name.toLowerCase().includes(q) ||
-      (v.contact || "").toLowerCase().includes(q) ||
-      (v.tax_id || "").toLowerCase().includes(q) ||
-      (v.code || "").toLowerCase().includes(q),
-  );
-  // Show the "Create new vendor" affordance when the user has typed a query
-  // and no vendor exactly matches that name (case-insensitive).
-  const exactMatch = q && vendors.some((v) => v.name.toLowerCase() === q);
-  const offerCreate = q.length >= 2 && !exactMatch;
-
+function PopSearch({ value, onChange, placeholder }) {
   return (
-    <div className="cust-combo" ref={ref}>
-      <button type="button" className={`cust-combo-btn${open ? " open" : ""}`} onClick={() => setOpen(!open)}>
-        {selected ? (
-          <>
-            <span className="cust-combo-name">{selected.name}</span>
-            <span className="cust-combo-addr">{selected.address}</span>
-          </>
-        ) : (
-          <span className="cust-combo-placeholder">Pick vendor…</span>
-        )}
-        <svg className="cust-combo-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+    <div className="bc-pop-search">
+      {Ico.search}
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} autoFocus />
+    </div>
+  );
+}
+
+function Highlight({ text, q }) {
+  if (!q) return text;
+  const i = text.toLowerCase().indexOf(q);
+  if (i < 0) return text;
+  return <>{text.slice(0, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
+}
+
+// Vendor picker — search by name, NPWP or vendor code. New vendors are made in
+// Vendor Master (production design), not inline on the bill.
+function VendorPicker({ id, value, vendors, onChange, onGoToMaster }) {
+  const p = usePopover(469);
+  const [q, setQ] = useState("");
+  const selected = vendors.find((v) => v.id === value);
+  const s = q.toLowerCase().trim();
+  const list = vendors.filter((v) =>
+    !s || v.name.toLowerCase().includes(s) || (v.tax_id || "").toLowerCase().includes(s) || (v.code || "").toLowerCase().includes(s));
+  return (
+    <>
+      <button type="button" id={id} ref={p.anchorRef} className={`bc-input bc-select${p.open ? " open" : ""}`} onClick={p.toggle} aria-haspopup="listbox" aria-expanded={p.open}>
+        <span className={selected ? "bc-select-val" : "bc-select-ph"}>{selected ? selected.name : "Select vendor"}</span>
+        {Ico.chev}
       </button>
-      {open && (
-        <div className="cust-combo-pop">
-          <div className="cust-combo-search">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, NPWP, or vendor code…" autoFocus />
-          </div>
-          <div className="cust-combo-list">
-            {list.length === 0 && <div className="cust-combo-empty">No vendor matches</div>}
+      {p.open && (
+        <div ref={p.popRef} className="bc-pop" style={p.style}>
+          <PopSearch value={q} onChange={setQ} placeholder="Search name, NPWP, or vendor code" />
+          <div className="bc-pop-list">
+            {list.length === 0 && <div className="bc-pop-empty">No vendor matches “{q}”</div>}
             {list.map((v) => (
-              <div
-                key={v.id}
-                className={`cust-combo-item${value === v.id ? " selected" : ""}`}
-                onClick={() => { onChange(v.id); setOpen(false); setSearch(""); }}
-              >
-                <div className="cust-combo-item-av">{initials(v.name)}</div>
-                <div className="cust-combo-item-body">
-                  <div className="cust-combo-item-name">{v.name}</div>
-                  <div className="cust-combo-item-addr">{v.contact} · {v.payment_terms}</div>
-                </div>
+              <button type="button" key={v.id} className={`bc-pop-opt${v.id === value ? " sel" : ""}`}
+                onClick={() => { onChange(v.id); p.close(); setQ(""); }}>
+                <span className="bc-pop-opt-name"><Highlight text={v.name} q={s} /></span>
+                <span className="bc-pop-opt-meta">
+                  <span className="bc-tag">{v.pkp === "PKP" ? "PKP" : "Non-PKP"}</span>
+                  <span className="bc-dot" />
+                  {v.tax_id ? "Has NPWP" : "No NPWP"}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="bc-pop-foot">Add a new vendor? <button type="button" onClick={onGoToMaster}>Go to Vendor Master</button></div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// Description cell — pick an Active catalogue item (copies its purchase price
+// and account) or type a free description for a one-off line.
+function ProductPicker({ value, products, onText, onPick, onGoToMaster }) {
+  const p = usePopover(320);
+  const s = (value || "").toLowerCase().trim();
+  const list = products.filter((x) => !s || x.name.toLowerCase().includes(s) || (x.sku || "").toLowerCase().includes(s)).slice(0, 40);
+  return (
+    <>
+      <div ref={p.anchorRef} className={`bc-input bc-select bc-combo${p.open ? " open" : ""}`}>
+        <input value={value} placeholder="Select product" title={value} aria-label="Description"
+          onFocus={() => { if (!p.open) p.show(); }}
+          onChange={(e) => { onText(e.target.value); if (!p.open) p.show(); }} />
+        <button type="button" tabIndex={-1} className="bc-combo-chev" onClick={p.toggle} aria-label="Show products">{Ico.chev}</button>
+      </div>
+      {p.open && (
+        <div ref={p.popRef} className="bc-pop" style={p.style}>
+          <div className="bc-pop-list">
+            {list.length === 0 && <div className="bc-pop-empty">No product matches — the line keeps your description.</div>}
+            {list.map((x) => (
+              <button type="button" key={x.id} className={`bc-pop-opt${x.name === value ? " sel" : ""}`}
+                onClick={() => { onPick(x); p.close(); }}>
+                <span className="bc-pop-opt-name"><Highlight text={x.name} q={s} /></span>
+                <span className="bc-pop-opt-sub">{ITEM_KIND_LABEL[x.item_type] || "Product"} · {x.sku}</span>
+              </button>
+            ))}
+          </div>
+          <div className="bc-pop-foot">Add a new product? <button type="button" onClick={onGoToMaster}>Go to Product Master</button></div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const ACCOUNT_GROUPS = { 1: "Assets", 5: "Cost of Goods Sold", 6: "Operating Expenses" };
+function AccountPicker({ value, accounts, onChange }) {
+  const p = usePopover(360);
+  const [q, setQ] = useState("");
+  const selected = accounts.find((a) => a.code === value);
+  const s = q.toLowerCase().trim();
+  const list = accounts.filter((a) => !s || a.code.includes(s) || a.name.toLowerCase().includes(s));
+  const groups = [];
+  for (const a of list) {
+    const g = ACCOUNT_GROUPS[a.code[0]] || "Other";
+    const last = groups[groups.length - 1];
+    if (last && last.g === g) last.items.push(a); else groups.push({ g, items: [a] });
+  }
+  return (
+    <>
+      <button type="button" ref={p.anchorRef} className={`bc-input bc-select${p.open ? " open" : ""}`} onClick={p.toggle}
+        title={selected ? `${selected.code} · ${selected.name}` : undefined}>
+        {selected
+          ? <span className="bc-select-val"><span className="bc-mono-code">{selected.code}</span> · {selected.name}</span>
+          : <span className="bc-select-ph">Select account</span>}
+        {Ico.chev}
+      </button>
+      {p.open && (
+        <div ref={p.popRef} className="bc-pop" style={p.style}>
+          <PopSearch value={q} onChange={setQ} placeholder="Search account" />
+          <div className="bc-pop-list">
+            {groups.length === 0 && <div className="bc-pop-empty">No account matches “{q}”</div>}
+            {groups.map(({ g, items }) => (
+              <div key={g}>
+                <div className="bc-pop-group">{g}</div>
+                {items.map((a) => (
+                  <button type="button" key={a.code} className={`bc-pop-opt bc-pop-radio${a.code === value ? " sel" : ""}`}
+                    onClick={() => { onChange(a.code); p.close(); setQ(""); }}>
+                    <span className="bc-radio" aria-hidden />
+                    <span className="bc-mono-code">{a.code}</span>
+                    <span>{a.name}</span>
+                  </button>
+                ))}
               </div>
             ))}
-            {offerCreate && onRequestCreate && (
-              <button
-                type="button"
-                className="cust-combo-create"
-                onClick={() => { onRequestCreate(search.trim()); setOpen(false); setSearch(""); }}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                <span>Create new vendor: <strong>"{search.trim()}"</strong></span>
-              </button>
-            )}
           </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// "+ Add tax" — checklist of PPN and the withholdings. One PPh per line:
+// ticking another withholding replaces the first, so a line is never withheld
+// twice.
+function TaxPicker({ line, onChange, onGoToSettings }) {
+  const p = usePopover(320);
+  const has = (k) => (line.taxes || []).includes(k);
+  function toggle(k) {
+    const t = TAX_BY_KEY[k];
+    let next = (line.taxes || []).filter((x) => x !== k);
+    if (!has(k)) {
+      if (t.kind === "withholding") next = next.filter((x) => TAX_BY_KEY[x]?.kind !== "withholding");
+      next = [...next, k];
+    }
+    const patch = { taxes: next, taxTouched: true };
+    if (k === "pph21" && !has(k) && !line.pph21Rate) patch.pph21Rate = PPH21_RATES[0];
+    onChange(patch);
+  }
+  return (
+    <div className="bc-taxes">
+      {(line.taxes || []).map((k) => (
+        <span key={k} className={`bc-tax-chip ${TAX_BY_KEY[k]?.kind === "vat" ? "vat" : "wht"}`}>{taxChipLabel(k, line)}</span>
+      ))}
+      <button type="button" ref={p.anchorRef} className="bc-add-tax" onClick={p.toggle}>{Ico.plus}Add tax</button>
+      {p.open && (
+        <div ref={p.popRef} className="bc-pop" style={p.style}>
+          <div className="bc-pop-list">
+            {LINE_TAXES.map((t) => (
+              <label key={t.key} className={`bc-pop-opt bc-pop-check${has(t.key) ? " sel" : ""}`}>
+                <input type="checkbox" checked={has(t.key)} onChange={() => toggle(t.key)} />
+                <span className="bc-check" aria-hidden>{Ico.check}</span>
+                <span className="bc-pop-check-lbl">{t.label}</span>
+                {t.key === "pph21" && (
+                  <select className="bc-rate-sel" value={line.pph21Rate || ""} disabled={!has("pph21")}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => onChange({ pph21Rate: Number(e.target.value), taxTouched: true })}>
+                    <option value="" disabled>00%</option>
+                    {PPH21_RATES.map((r) => <option key={r} value={r}>{String(r).replace(".", ",")}%</option>)}
+                  </select>
+                )}
+              </label>
+            ))}
+          </div>
+          <div className="bc-pop-foot">Need to add or edit tax? <button type="button" onClick={onGoToSettings}>Go to Tax Setting</button></div>
         </div>
       )}
     </div>
   );
 }
 
-// ─── Inline Vendor Creation Panel (PRD Zone 4) ──────────────────────────────
-// Side-panel overlay invoked from the vendor dropdown when the FM searches
-// for a vendor that doesn't exist yet. Per PRD: name + NPWP + PPh category
-// are required before confirming. NPWP deduplication runs as the FM types.
-// On confirm, the new vendor is added via VendorsContext.addVendor, focus
-// returns to the bill form, and the new vendor is pre-selected so the
-// classification cascade fires immediately.
-
-const VENDOR_TYPE_OPTIONS = [
-  { v: "company",     label: "PT / Limited Company" },
-  { v: "cv",          label: "CV" },
-  { v: "cooperative", label: "Koperasi" },
-  { v: "individual",  label: "Individual / Sole Proprietor" },
-];
-
-const PKP_OPTIONS = [
-  { v: "PKP",     label: "PKP (Pengusaha Kena Pajak)" },
-  { v: "NON_PKP", label: "Non-PKP" },
-];
-
-const PPH_CATEGORY_OPTIONS = [
-  { v: "none",       label: "None — no withholding" },
-  { v: "pph23_2",    label: "PPh 23 · 2% (service / sewa)" },
-  { v: "pph23_15",   label: "PPh 23 · 15% (dividen / bunga)" },
-  { v: "pph4_final", label: "PPh 4(2) Final · 2% (konstruksi)" },
-];
-
-function InlineVendorCreatePanel({ initialName, vendors, onCancel, onConfirm }) {
-  const [name,   setName]   = useState(initialName || "");
-  const [npwp,   setNpwp]   = useState("");
-  const [type,   setType]   = useState("company");
-  const [pkp,    setPkp]    = useState("PKP");
-  const [pph,    setPph]    = useState("none");
-  const [pphTouched, setPphTouched] = useState(false);
-
-  // Run NPWP dedup against existing vendors as the user types. We don't
-  // normalize beyond trim because Indonesian NPWPs have a canonical
-  // 15-digit dotted format that's distinctive enough.
-  const npwpDupe = npwp.trim().length > 0 && vendors.some((v) => v.tax_id && v.tax_id === npwp.trim());
-
-  const canConfirm = name.trim().length >= 2 && npwp.trim().length > 0 && !npwpDupe && pphTouched;
-
-  function confirm() {
-    if (!canConfirm) return;
-    onConfirm({
-      name:   name.trim(),
-      tax_id: npwp.trim(),
-      type,
-      pkp,
-      pph,
-      category: type === "service" ? "service" : (pkp === "PKP" ? "expense" : "inventory"),
-    });
-  }
-
+// Amount input: Indonesian grouping while typing, two decimals once you leave.
+function MoneyInput({ value, onChange, className = "", placeholder = "000", ...rest }) {
+  const [draft, setDraft] = useState(null);
+  const shown = draft ?? (value ? fmtMoney(value) : "");
   return (
-    <>
-      <div className="bd-overlay" onClick={onCancel} />
-      <div className="bd-modal vendor-create-modal">
-        <div className="bd-modal-head">
-          <div>
-            <div className="bd-modal-title">Create new vendor</div>
-            <div className="bd-modal-sub">Required fields only. The vendor is saved as a <strong>pending draft</strong> — a manager approves it and adds the bank account in Vendor Master before this bill can be posted or paid.</div>
-          </div>
-          <button className="bd-modal-close" onClick={onCancel} aria-label="Close">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-        <div className="bd-modal-body">
-          <div className="form-fld">
-            <label>Vendor name *</label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. PT Sumber Alam" autoFocus />
-          </div>
-
-          <div className="form-fld">
-            <label>NPWP *</label>
-            <input
-              type="text"
-              value={npwp}
-              onChange={(e) => setNpwp(e.target.value)}
-              placeholder="12.345.678.9-001.000"
-              style={{ fontFamily: "var(--font-mono)" }}
-            />
-            {npwpDupe && (
-              <div className="bd-rule-note" style={{ color: "var(--color-danger-text)" }}>
-                This NPWP is already used by another vendor — pick the existing record instead.
-              </div>
-            )}
-            {!npwp && (
-              <div className="bd-rule-note">Required so we can classify and post bills correctly.</div>
-            )}
-          </div>
-
-          <div className="fg2">
-            <div className="form-fld">
-              <label>Vendor type</label>
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                {VENDOR_TYPE_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-              </select>
-            </div>
-            <div className="form-fld">
-              <label>PKP status</label>
-              <select value={pkp} onChange={(e) => setPkp(e.target.value)}>
-                {PKP_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-fld">
-            <label>PPh withholding category *</label>
-            <select
-              value={pph}
-              onChange={(e) => { setPph(e.target.value); setPphTouched(true); }}
-            >
-              {!pphTouched && <option value="" disabled>Choose one…</option>}
-              {PPH_CATEGORY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-            </select>
-            <div className="bd-rule-note">
-              Required so bills posted to this vendor never carry an unknown PPh category. You can change this later in Vendor Master.
-            </div>
-          </div>
-        </div>
-        <div className="bd-modal-foot">
-          <button className="bd-modal-btn ghost" onClick={onCancel}>Cancel</button>
-          <button className="bd-modal-btn primary" onClick={confirm} disabled={!canConfirm}>
-            Create &amp; select vendor
-          </button>
-        </div>
-      </div>
-    </>
+    <input type="text" inputMode="decimal" className={`bc-input bc-num ${className}`} value={shown} placeholder={placeholder}
+      onFocus={() => setDraft(value ? String(value).replace(".", ",") : "")}
+      onBlur={() => setDraft(null)}
+      onChange={(e) => {
+        const raw = e.target.value.replace(/[^\d,]/g, "");
+        setDraft(raw);
+        onChange(parseFloat(raw.replace(",", ".")) || 0);
+      }}
+      {...rest} />
   );
 }
 
-// ─── Plain-language tax sentences (PRD Zone 5) ──────────────────────────────
-// Triggered by vendor selection. No raw scores, no codes — sentence form
-// only, exactly as the FM would read them aloud.
+function FieldMsg({ msg }) {
+  if (!msg) return null;
+  return <div className={`bc-field-msg ${msg.severity}`}>{msg.text}</div>;
+}
 
-function pphSentence(vendor) {
-  if (!vendor) return "Pick a vendor above to see PPh withholding rules.";
-  const entity = vendor.type === "company" ? "corporate entity"
-              : vendor.type === "cooperative" ? "cooperative"
-              : vendor.type === "individual" ? "individual"
-              : "domestic vendor";
-  if (vendor.pph === "pph23_2")    return `PPh 23 at 2% will be withheld — service / sewa vendor, domestic, ${entity}.`;
-  if (vendor.pph === "pph23_15")   return `PPh 23 at 15% will be withheld — dividen / bunga vendor, ${entity}.`;
-  if (vendor.pph === "pph4_final") return `PPh 4(2) Final at 2% will be withheld — konstruksi vendor.`;
-  return `No PPh withholding — ${vendor.name} doesn't fall in any withholding category.`;
+// The vendor's invoice as the scan read it — a fixed snapshot, so editing the
+// bill never rewrites the source document (the point of checking against it).
+function VendorInvoiceDoc({ doc }) {
+  const v = doc.vendor;
+  return (
+    <div className="bc-doc">
+      <div className="bc-doc-top">
+        <div className="bc-doc-brand">
+          <div className="bc-doc-logo">{v.initials || initials(v.name)}</div>
+          <div>
+            <div className="bc-doc-vname">{v.name}</div>
+            <div className="bc-doc-vtag">{v.notes || ""}</div>
+          </div>
+        </div>
+        <div className="bc-doc-titleblock">
+          <div className="bc-doc-h">INVOICE</div>
+          <div className="bc-doc-no">No. {doc.invNo}</div>
+        </div>
+      </div>
+      <div className="bc-doc-rule" />
+      <div className="bc-doc-parties">
+        <div>
+          <div className="bc-doc-lbl">DITAGIHKAN KEPADA</div>
+          <div className="bc-doc-strong">PT Sejahtera Makmur</div>
+          <div>Jl. Sudirman No. 99</div>
+          <div>Jakarta 10220</div>
+          <div>NPWP: 12.345.678.9-000.000</div>
+        </div>
+        <div>
+          <div className="bc-doc-lbl">DARI</div>
+          <div className="bc-doc-strong">{v.name}</div>
+          <div>{v.address}</div>
+          {v.tax_id && <div>NPWP: {v.tax_id}</div>}
+        </div>
+        <div className="bc-doc-meta">
+          <span>Tanggal</span><b>{formatDate(doc.date)}</b>
+          <span>Jatuh tempo</span><b>{formatDate(doc.due)}</b>
+          {doc.poNo && <><span>No. PO</span><b>{doc.poNo}</b></>}
+          <span>Termin</span><b>{v.payment_terms}</b>
+        </div>
+      </div>
+      <table className="bc-doc-table">
+        <thead>
+          <tr><th>DESKRIPSI</th><th className="r">QTY</th><th className="r">HARGA SATUAN</th><th className="r">DPP</th><th className="r">PPN 11%</th><th className="r">JUMLAH</th></tr>
+        </thead>
+        <tbody>
+          {doc.lines.map((l, i) => (
+            <tr key={i}>
+              <td><div className="bc-doc-strong">{l.desc}</div>{l.sub && <div className="bc-doc-sub">{l.sub}</div>}</td>
+              <td className="r">{l.qty}</td>
+              <td className="r">{fmtMoney(l.price)}</td>
+              <td className="r">{fmtMoney(l.net)}</td>
+              <td className="r">{fmtMoney(l.ppn)}</td>
+              <td className="r">{fmtMoney(l.net + l.ppn)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="bc-doc-totals">
+        <div className="bc-doc-trow"><span>Subtotal (DPP)</span><span>{fmtMoney(doc.dpp)}</span></div>
+        <div className="bc-doc-trow"><span>PPN 11%</span><span>{fmtMoney(doc.ppn)}</span></div>
+        <div className="bc-doc-grand"><span>TOTAL (IDR)</span><span>{fmtMoney(doc.total)}</span></div>
+        {doc.pph > 0 && (
+          <div className="bc-doc-note">Dipotong PPh 23 (2%) atas jasa: Rp {fmtNum(doc.pph)} — dibayar Rp {fmtNum(doc.total - doc.pph)}</div>
+        )}
+      </div>
+      <div className="bc-doc-foot">
+        <div>
+          <div className="bc-doc-lbl">PEMBAYARAN KE</div>
+          {v.banks?.[0] && <><div>Bank {v.banks[0].name}</div><div>No. Rek: {v.banks[0].acc}</div><div>a.n. {v.banks[0].holder}</div></>}
+        </div>
+        <div>
+          <div className="bc-doc-lbl">FAKTUR PAJAK</div>
+          <div>{doc.faktur || "—"}</div>
+          <div>{v.pkp === "PKP" ? "PKP — PPN dikreditkan" : "Non-PKP"}</div>
+        </div>
+        <div className="r">
+          <div className="bc-doc-lbl">HORMAT KAMI</div>
+          <div className="bc-doc-sign">{v.contact}</div>
+          <div className="bc-doc-sub">Finance Dept.</div>
+        </div>
+      </div>
+      <div className="bc-doc-fine">Dokumen ini sah tanpa tanda tangan basah · {v.email} · {v.phone}</div>
+    </div>
+  );
 }
 
 export default function BillCreatePage() {
   const navigate = useNavigate();
   const { addBill, bills } = useBills();
-  const { vendors, addVendor } = useVendors();
+  const { vendors } = useVendors();
   const { items: catalogueItems } = useItems();
   // Only Active (approved) products can be put on a bill — Draft / Pending
   // Review / Inactive items are excluded from the line-item picker.
   const billableProducts = useMemo(() => catalogueItems.filter(isUsableInBills), [catalogueItems]);
 
-  // Inline vendor creation state — opened from the vendor combobox when the
-  // FM searches for a vendor that doesn't exist yet.
-  const [createVendorOpen, setCreateVendorOpen] = useState(false);
-  const [createVendorSeedName, setCreateVendorSeedName] = useState("");
-
-  // Single-page form. Scanning is a transient overlay state, not a wizard
-  // step — manual entry fields stay visible underneath while the OCR sim
-  // runs. Per the Create New Bill PRD: "Upload zone is the visual primary
-  // action … manual entry fields are visible below but visually secondary."
-  const [scanning, setScanning] = useState(false);
-  const [scanPhase, setScanPhase] = useState(0);
-  const [aiFilled, setAiFilled] = useState(false);
-  // Entry gate: on a fresh Create Bill, uploading is the primary action shown
-  // in a focused popup. The escape link drops into manual entry (attach a
-  // document later). Per PRD Zone 1 / Entry State 1.
-  const [uploadGateOpen, setUploadGateOpen] = useState(true);
   const [toast, setToast] = useState("");
   const toastTmr = useRef(null);
+  const formScrollRef = useRef(null);
 
-  // Form state
+  // ── Form state ──────────────────────────────────────────────────────────
   const [vendorId, setVendorId] = useState("");
-  const [poNo, setPoNo] = useState("");
   const [invNo, setInvNo] = useState("");
+  const [currency, setCurrency] = useState("IDR");
+  const [fxRate, setFxRate] = useState(0);
   const [date, setDate] = useState(TODAY_ISO);
   const [due, setDue] = useState(addDays(TODAY_ISO, 30));
-  const [keterangan, setDescription] = useState("");
-  const [items, setItems] = useState([]); // {desc,qty,price,acct}
-  const [pphChoice, setPphChoice] = useState("none");
-  const [attachments, setAttachments] = useState([]);
+  const [postingDate, setPostingDate] = useState(TODAY_ISO);
+  const [poNo, setPoNo] = useState("");
+  const [grnNo, setGrnNo] = useState("");
+  const [contractNo, setContractNo] = useState("");
+  const [items, setItems] = useState(() => [blankLine()]);
+  const [fakturNo, setFakturNo] = useState("");
+  const [attachments, setAttachments] = useState([]); // { type, name, size, fromOCR }
+  const [notes, setNotes] = useState("");
+
+  // Upload → scan → auto-fill. The upload box sits on top of the form (the
+  // production design has no entry popup); manual fields stay usable.
+  const [upload, setUpload] = useState(null);         // { name, size, pct, phase }
+  const [aiFilled, setAiFilled] = useState(false);
+  const [sourceDoc, setSourceDoc] = useState(null);   // the scanned invoice
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [previewTab, setPreviewTab] = useState(0);
+
+  // Exceptions: OCR confidence per field, what the user resolved, the
+  // no-document justification, and whether Submit was tried.
+  const [ocrConfidence, setOcrConfidence] = useState({}); // { invNo:'red', date:'yellow' }
+  const [resolvedFx, setResolvedFx] = useState({});
+  const [noDocOpen, setNoDocOpen] = useState(false);
+  const [noDocJustification, setNoDocJustification] = useState("");
+  const [attnOpen, setAttnOpen] = useState(true);
+  const [submitTried, setSubmitTried] = useState(false);
+
   // Purchase orders (8 Dec 2026): the PO picker, "Record a bill" from a PO
   // (?po=…), and the company's rule for bills without a PO.
   const { pos, poByNo, requirement: poRule } = usePurchaseOrders();
   const [searchParams] = useSearchParams();
-
-  // Exception engine state: per-field OCR confidence (from the scan), the set
-  // of review/advisory exceptions the user has resolved, and the no-document
-  // justification modal.
-  const [ocrConfidence, setOcrConfidence] = useState({}); // { invNo:'red', date:'yellow' }
-  const [resolvedFx, setResolvedFx] = useState({});        // { [exceptionId]: true }
-  const [noDocOpen, setNoDocOpen] = useState(false);
-  const [noDocJustification, setNoDocJustification] = useState("");
-  // Exceptions panel is grouped by tier; advisory folds away by default to keep
-  // a long list scannable.
-  const [foldedTiers, setFoldedTiers] = useState({ blocking: false, review: false, advisory: true });
-  // Entry mode (PRD): Simple = single total + one account (default); Detailed =
-  // line-item table. Both write to the same `items` array so totals/GL/save are
-  // one code path.
-  const [entryMode, setEntryMode] = useState("simple");
 
   const vendor = useMemo(() => vendors.find((v) => v.id === vendorId), [vendors, vendorId]);
   const { vendorCategories } = useModuleSettings();
@@ -497,107 +689,107 @@ export default function BillCreatePage() {
       : [...EXPENSE_ACCOUNTS, { code: fallbackAcct, name: COA_BY_CODE[fallbackAcct].name }]
   ), [fallbackAcct]);
 
-  function handleRequestCreateVendor(name) {
-    setCreateVendorSeedName(name || "");
-    setCreateVendorOpen(true);
-  }
-  function handleCreateVendor(draft) {
-    const record = addVendor(draft);
-    setCreateVendorOpen(false);
-    setCreateVendorSeedName("");
-    setVendorId(record.id);
-    showToast(`${record.name} created as a pending draft · a manager approves it & adds the bank before this bill can post.`);
-  }
-  function handleCancelCreateVendor() {
-    setCreateVendorOpen(false);
-    setCreateVendorSeedName("");
-  }
-
-  // Vendor cascade — PRD Zone 2. When the FM picks a vendor (or the OCR
-  // assigns one), pre-fill PPh from the vendor master. User can still override
-  // the dropdown afterward; this just makes the default match the master.
-  const prevVendorIdRef = useRef(null);
-  useEffect(() => {
-    if (prevVendorIdRef.current === vendorId) return;
-    prevVendorIdRef.current = vendorId;
-    // Re-evaluate exceptions against the newly selected vendor.
-    setResolvedFx({});
-    if (!vendor) return;
-    setPphChoice(vendor.pph || "none");
-    // Due date from vendor payment terms — PRD "Due Date (from terms)".
-    setDue(addDays(date, termDays(vendor.payment_terms)));
-  }, [vendor, vendorId]);
-
-  // Per-row account suggestions — Tier 1/2/3 from suggestAccount(). Computed
-  // at the component level (not inside the items map) so React hook rules
-  // are happy. Recomputes whenever items, vendor, or bills change.
+  // Per-row account suggestions (Tier 1/2/3). No chip in the production
+  // design: the suggestion is the account a new line starts on, and a weak
+  // one raises an advisory.
   const itemSuggestions = useMemo(
-    () => items.map((it) => suggestAccount(it.desc, vendor, bills)),
+    () => items.map((it) => (it.desc ? suggestAccount(it.desc, vendor, bills) : null)),
     [items, vendor, bills],
   );
-
-  // Default account for new rows: Tier 1 if vendor has history, otherwise
-  // the fallback above. Description-driven Tier 2 fires once the user
-  // types into the new row.
   const defaultNewRowAcct = useMemo(() => {
     const s = suggestAccount("", vendor, bills);
     return s?.acct || fallbackAcct;
   }, [vendor, bills, fallbackAcct]);
 
+  // Vendor cascade — due date from payment terms, and the taxes each line
+  // starts with (PPN for a PKP vendor; the vendor's PPh on service lines).
+  // Lines whose taxes the user set are left alone.
+  const prevVendorIdRef = useRef(null);
+  useEffect(() => {
+    if (prevVendorIdRef.current === vendorId) return;
+    prevVendorIdRef.current = vendorId;
+    setResolvedFx({});
+    if (!vendor) return;
+    setDue(addDays(date, termDays(vendor.payment_terms)));
+    setItems((p) => p.map((it) => ({
+      ...it,
+      acct: it.acct || defaultNewRowAcct,
+      taxes: it.taxTouched ? it.taxes : defaultTaxes(vendor, it.kind),
+    })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vendor, vendorId]);
+
   function showToast(msg) {
     setToast(msg);
     if (toastTmr.current) clearTimeout(toastTmr.current);
-    toastTmr.current = setTimeout(() => setToast(""), 2000);
+    toastTmr.current = setTimeout(() => setToast(""), 2200);
   }
 
-  // Simulated OCR — drops the user into Sub-flow A by pre-filling fields
-  // from a known vendor anchor (V001). Phase 2 will swap this for a real
-  // vendor cascade triggered by vendor selection; Phase F will replace the
-  // A4 reconstruction on the right with the actual source PDF.
-  function chooseUploadFromGate() { setUploadGateOpen(false); simulateScan(); }
-  function skipToManualEntry()    { setUploadGateOpen(false); }
-
-  function simulateScan() {
-    setScanning(true);
-    setScanPhase(0);
-    setTimeout(() => setScanPhase(1), 1500);
-    setTimeout(() => setScanPhase(2), 3000);
-    setTimeout(() => prefillFromOcr(), 3700);
+  // Simulated upload + OCR. Phase F replaces this with the real file and
+  // extraction service.
+  function startUpload() {
+    setUpload({ name: "invoice.pdf", size: "1 MB", pct: 0, phase: "upload" });
+    setTimeout(() => setUpload((u) => u && { ...u, pct: 50 }), 500);
+    setTimeout(() => setUpload((u) => u && { ...u, pct: 100 }), 1100);
+    setTimeout(() => setUpload((u) => u && { ...u, phase: "read" }), 1400);
+    setTimeout(() => prefillFromOcr(), 2900);
   }
 
   function prefillFromOcr() {
-    setVendorId("V001");
-    setPoNo("PO-2025-0006");
-    setInvNo("");                       // OCR couldn't read the invoice number (red)
-    setDate("2025-04-15");
-    setDue("2025-05-15");
-    setDescription("Pengadaan komponen elektronik Q2 — sesuai PO.");
-    setItems([
-      { desc: "Komponen Elektronik - Panel LCD 24 inch", qty: 50, price: 20000000, acct: "1-1300" },
-    ]);
-    setEntryMode("detailed");           // OCR extracted a line item
-    setPphChoice("none");
-    setAttachments([{ name: "invoice_supplier_elektronik.pdf", size: "PDF · 2.4 MB", fromOCR: true }]);
-    // Simulated extraction confidence: invoice number unreadable (red → blocking),
-    // invoice date read with low confidence (yellow → review).
+    const v = vendors.find((x) => x.id === OCR_SAMPLE.vendorId);
+    const lines = OCR_SAMPLE.lines.map((l) => ({ ...blankLine(), ...l, taxTouched: true }));
+    const calcs = lines.map(lineCalc);
+    const dueIso = addDays(OCR_SAMPLE.date, termDays(v?.payment_terms));
+    setVendorId(OCR_SAMPLE.vendorId);
+    setInvNo("");                        // the scan couldn't read the invoice number (red)
+    setDate(OCR_SAMPLE.date);
+    setPostingDate(OCR_SAMPLE.date);
+    setCurrency("IDR");
+    setItems(lines);
+    setFakturNo(OCR_SAMPLE.faktur);
+    setAttachments([{ type: "invoice", name: "invoice.pdf", size: "1 MB", fromOCR: true }]);
+    setSourceDoc({
+      vendor: v, invNo: OCR_SAMPLE.invNo, date: OCR_SAMPLE.date, due: dueIso, faktur: OCR_SAMPLE.faktur, poNo: "",
+      lines: lines.map((l, i) => ({ ...l, net: calcs[i].net, ppn: calcs[i].ppn })),
+      dpp: calcs.reduce((s, c) => s + c.net, 0),
+      ppn: calcs.reduce((s, c) => s + c.ppn, 0),
+      total: calcs.reduce((s, c) => s + c.lineTotal, 0),
+      pph: calcs.reduce((s, c) => s + c.pph, 0),
+    });
+    // Simulated extraction confidence: invoice number unreadable (red →
+    // blocking), invoice date read with low confidence (yellow → review).
     setOcrConfidence({ invNo: "red", date: "yellow" });
     setResolvedFx({});
     setAiFilled(true);
-    setScanning(false);
+    setPreviewOpen(true);
+    setPreviewTab(0);
+    setUpload(null);
   }
 
-  // Totals (all IDR).
-  //   subtotal = sum of line items
-  //   dpp      = subtotal               (taxable base)
-  //   pph      = dpp × pphRate           (income tax we withhold)
-  //   total    = dpp                     (gross invoice — matches seed)
-  //   netPayable = total − pph           (what we actually transfer)
-  const subtotal = items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
-  const dpp = subtotal;
-  const pphRate = PPH_OPTIONS.find((o) => o.v === pphChoice)?.rate || 0;
-  const pph = Math.round(dpp * pphRate);
-  const total = dpp;
+  // ── Totals ──────────────────────────────────────────────────────────────
+  // In the bill's currency for the form; converted to IDR (the ledger's
+  // currency) for the record, the checks and the journal.
+  const calcs = useMemo(() => items.map(lineCalc), [items]);
+  const grossSum = calcs.reduce((s, c) => s + c.gross, 0);
+  const discSum = calcs.reduce((s, c) => s + c.disc, 0);
+  const dppF = calcs.reduce((s, c) => s + c.net, 0);
+  const ppnF = calcs.reduce((s, c) => s + c.ppn, 0);
+  const totalF = dppF + ppnF;
+  const pphByF = {};
+  for (const c of calcs) for (const [k, a] of Object.entries(c.pphBy)) pphByF[k] = (pphByF[k] || 0) + a;
+  const pphF = calcs.reduce((s, c) => s + c.pph, 0);
+  const netPayableF = totalF - pphF;
+
+  const isIdr = currency === "IDR";
+  const rate = isIdr ? 1 : Number(fxRate) || 0;
+  const toIdr = (n) => Math.round(n * rate);
+  const lineNetIdr = calcs.map((c) => toIdr(c.net));
+  const dpp = lineNetIdr.reduce((s, n) => s + n, 0);
+  const ppn = toIdr(ppnF);
+  const total = dpp + ppn;
+  const pph = toIdr(pphF);
   const netPayable = total - pph;
+  const ppnPct = TAX_BY_KEY.ppn.pct();
 
   // ── Purchase order link ─────────────────────────────────────────────────
   const openPosForVendor = useMemo(
@@ -617,30 +809,27 @@ export default function BillCreatePage() {
   useEffect(() => {
     const po = poByNo(searchParams.get("po") || "");
     if (!po) return;
-    setUploadGateOpen(false);
     setVendorId(po.vendor);
     setPoNo(po.poNo);
     // Nothing billed yet → the PO's lines. Part-billed → one line for the
     // balance; which lines it covers is PO–Invoice Matching's job (next module).
     const b = poBilling(po, bills);
     if (b.billed > 0) {
-      setItems([{ desc: `Balance of ${po.poNo}`, qty: 1, price: b.remaining, acct: po.lines[0]?.account || defaultNewRowAcct }]);
+      setItems([{ ...blankLine(po.lines[0]?.account || defaultNewRowAcct), desc: `Balance of ${po.poNo}`, price: b.remaining }]);
     } else {
       setItems(po.lines.map((l) => ({
+        ...blankLine(l.account || defaultNewRowAcct),
         desc: l.desc,
         qty: Number(l.qty) || 1,
         price: Math.round(poLineNet(l) / (Number(l.qty) || 1)),
-        acct: l.account || defaultNewRowAcct,
       })));
-      if (po.lines.length > 1) setEntryMode("detailed");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Duplicate detection (PRD Zone 8) ────────────────────────────────────
-  // Cheap subset: same vendor + exact invoice number. Falls back to same
-  // vendor + near-identical amount (±10%) within 60 days when the invoice
-  // number doesn't match — the PRD's amount/date signal.
+  // Same vendor + exact invoice number; else same vendor + near-identical
+  // amount (±10%) within 60 days.
   const duplicateMatch = useMemo(() => {
     if (!vendor) return null;
     const inv = invNo.trim().toLowerCase();
@@ -659,9 +848,7 @@ export default function BillCreatePage() {
   }, [vendor, invNo, total, date, bills]);
 
   // ── Amount variance detection (PRD Zone 7) ──────────────────────────────
-  // Flag when this bill's total deviates >15% from the vendor's rolling
-  // 6-month average. Skipped when the vendor has <3 prior invoices in the
-  // window (insufficient baseline).
+  // >15% off the vendor's rolling 6-month average; needs ≥3 prior invoices.
   const variance = useMemo(() => {
     if (!vendor || total <= 0) return null;
     const anchor = date || TODAY_ISO;
@@ -675,97 +862,83 @@ export default function BillCreatePage() {
     if (Math.abs(deviation) <= 0.15) return null;
     return { avg, deviation, multiple: total / avg, count: priors.length };
   }, [vendor, total, date, bills]);
+  // The line the variance message sits on: the biggest one.
+  const varianceLine = variance ? calcs.reduce((best, c, i) => (c.net > calcs[best].net ? i : best), 0) : -1;
 
-  // Items handlers — new rows pick up the Tier 1 suggestion when vendor
-  // history exists; otherwise fall back to a generic expense bucket.
+  // ── Line handlers ───────────────────────────────────────────────────────
   function addRow() {
-    setItems((p) => [...p, { desc: "", qty: 1, price: 0, acct: defaultNewRowAcct }]);
+    setItems((p) => [...p, { ...blankLine(defaultNewRowAcct), taxes: defaultTaxes(vendor, null) }]);
   }
-  function updateRow(i, patch)         { setItems((p) => p.map((it, idx) => (idx === i ? { ...it, ...patch } : it))); }
-  function delRow(i)                   { setItems((p) => p.filter((_, idx) => idx !== i)); }
+  function updateRow(i, patch) { setItems((p) => p.map((it, idx) => (idx === i ? { ...it, ...patch } : it))); }
+  function delRow(i) { setItems((p) => (p.length > 1 ? p.filter((_, idx) => idx !== i) : [blankLine(defaultNewRowAcct)])); }
 
-  // Line description doubles as an item picker: if the typed/selected value
-  // matches a billable (Active) item, COPY its purchase price and inventory GL
-  // account onto the line. Free text still works for lines with no catalogue
-  // entry (one-off services, overheads).
-  //
-  // Copying is the whole contract (Item Master PRD §0.2): the line keeps its own
-  // value from this moment, so editing the item's purchase price next month can
-  // never restate this bill. It is deliberately the PURCHASE PRICE and not a
-  // stock cost — Item Master publishes no cost, and a line priced from a
-  // valuation would be a figure read at reporting time.
-  function onRowDesc(i, value) {
-    const p = billableProducts.find((x) => x.name.toLowerCase() === value.trim().toLowerCase());
-    if (!p) { updateRow(i, { desc: value }); return; }
+  // Picking a catalogue item COPIES its purchase price and inventory account
+  // onto the line (Item Master PRD §0.2): editing the item later never
+  // restates this bill. It is the purchase price, not a stock cost.
+  function onPickProduct(i, p) {
+    const kind = p.item_type === "service" ? "service" : "product";
     const invAcct = ITEM_CATEGORY_ACCOUNTS[p.category]?.inventory;
-    const patch = { desc: p.name, price: p.purchase_price || 0 };
-    if (invAcct && pickerAccounts.some((a) => a.code === invAcct)) patch.acct = invAcct;
-    updateRow(i, patch);
+    setItems((prev) => prev.map((it, idx) => {
+      if (idx !== i) return it;
+      const next = { ...it, desc: p.name, price: p.purchase_price || 0, kind, kindLabel: ITEM_KIND_LABEL[p.item_type] || "" };
+      if (invAcct && pickerAccounts.some((a) => a.code === invAcct)) next.acct = invAcct;
+      if (!it.taxTouched) next.taxes = defaultTaxes(vendor, kind);
+      return next;
+    }));
   }
-  function addAttach() {
-    const names = ["po_vendor.pdf", "berita_acara.pdf", "surat_jalan.pdf"];
-    setAttachments((p) => [...p, { name: names[Math.floor(Math.random() * names.length)], size: "PDF · 1.1 MB", fromOCR: false }]);
-  }
-  function delAttach(i)                { setAttachments((p) => p.filter((_, idx) => idx !== i)); }
-
-  // Simple-mode helpers — bind a single description + amount + account to
-  // items[0]. The description feeds the same account-suggestion engine so
-  // Tier-2 inference works even in Simple mode.
-  function setSimpleDesc(d) {
-    setItems((p) => [{ desc: d, qty: 1, price: p[0]?.price || 0, acct: p[0]?.acct || defaultNewRowAcct }]);
-  }
-  function setSimpleAmount(v) {
-    setItems((p) => [{ desc: p[0]?.desc || "", qty: 1, price: v, acct: p[0]?.acct || defaultNewRowAcct }]);
-  }
-  function setSimpleAcct(a) {
-    setItems((p) => [{ desc: p[0]?.desc || "", qty: 1, price: p[0]?.price || 0, acct: a }]);
-  }
-  function switchMode(mode) {
-    if (mode === entryMode) return;
-    if (mode === "simple" && items.length > 1) {
-      if (!window.confirm("Switching to Simple mode will collapse your line items into a single amount. Continue?")) return;
-      const sum = items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
-      setItems([{ desc: "Bill amount", qty: 1, price: sum, acct: items[0]?.acct || defaultNewRowAcct }]);
-    }
-    setEntryMode(mode);
+  function onRowText(i, value) {
+    const p = billableProducts.find((x) => x.name.toLowerCase() === value.trim().toLowerCase());
+    if (p) { onPickProduct(i, p); return; }
+    updateRow(i, { desc: value, kindLabel: "" });
   }
 
-  // GL preview — same generator as Bill Detail so the two pages always
-  // agree on what will post.
-  const previewBill = useMemo(() => {
-    return {
-      total,
-      dpp,
-      pph23: pph,
-      vendorName: vendor?.name || "",
-      items: items.map((it) => {
-        const acct = pickerAccounts.find((a) => a.code === it.acct);
-        const sub  = (Number(it.qty) || 0) * (Number(it.price) || 0);
-        return {
-          desc:     it.desc,
-          qty:      it.qty,
-          price:    it.price,
-          subtotal: sub,
-          acct:     it.acct,
-          acctName: acct?.name || "",
-        };
-      }),
-    };
-  }, [total, dpp, pph, vendor, items, pickerAccounts]);
+  // ── Attachments ─────────────────────────────────────────────────────────
+  const hasType = (t) => attachments.some((a) => a.type === t);
+  const hasInvoice = hasType("invoice");
+  function addAttach(type) {
+    const t = ATTACH_TYPES.find((a) => a.key === type);
+    const n = attachments.filter((a) => a.type === type).length;
+    const name = n ? t.file.replace(".pdf", `-${n + 1}.pdf`) : t.file;
+    setAttachments((p) => [...p, { type, name, size: "1 MB", fromOCR: false }]);
+    setPreviewOpen(true);
+  }
+  function delAttach(i) {
+    const a = attachments[i];
+    setAttachments((p) => p.filter((_, idx) => idx !== i));
+    if (a?.fromOCR) setSourceDoc(null);
+    setPreviewTab(0);
+  }
 
-  const { lines: jeLines, totalDr, totalCr, balanced, anyFlag } = useMemo(
+  // Document Preview tabs: each attached file, plus the linked PO.
+  const previewTabs = [
+    ...attachments.map((a) => ({ key: `a-${a.name}`, label: a.name, attach: a })),
+    ...(linkedPo ? [{ key: "po", label: "purchase-order.pdf", po: linkedPo }] : []),
+  ];
+  const showPreview = previewOpen && previewTabs.length > 0;
+  const activeTab = previewTabs[Math.min(previewTab, previewTabs.length - 1)];
+
+  // GL preview — same generator as Bill Detail, in IDR.
+  const previewBill = useMemo(() => ({
+    total, dpp, ppn, pph23: pph,
+    vendorName: vendor?.name || "",
+    items: items.map((it, i) => ({
+      desc: it.desc, qty: it.qty, price: it.price,
+      subtotal: lineNetIdr[i],
+      acct: it.acct,
+      acctName: pickerAccounts.find((a) => a.code === it.acct)?.name || "",
+    })).filter((it) => it.subtotal > 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [total, dpp, ppn, pph, vendor, items, pickerAccounts, rate]);
+
+  const { lines: jeLines, totalDr, totalCr, balanced } = useMemo(
     () => previewJournalLines(previewBill, vendor),
     [previewBill, vendor],
   );
 
   // ── Exception engine ────────────────────────────────────────────────────
-  // Consolidates every check into one list shown at the top of the form, with
-  // per-field highlighting. Severity → CTA: blocking = Fix; review = This is
-  // correct / Fix; advisory = Acknowledge. Blocking clears when the condition
-  // is fixed; review/advisory clear when acknowledged (or fixed).
-  // Bill-record-shaped draft so the canonical review-flag engine
-  // (reviewWorkflow.computeBillFlags) evaluates the in-progress bill the same
-  // way it will on Bill Detail / Bills List after submit.
+  // One list, shown as "Needs Your Attention" cards, with a message under the
+  // field each one is about. Blocking = locate; Need Review / Advisory =
+  // Resolve (acknowledge) or locate.
   const flagDraft = useMemo(() => ({
     id: "DRAFT",
     vendor: vendor?.id,
@@ -773,8 +946,8 @@ export default function BillCreatePage() {
     poNo: poNo || "—",
     invNo: invNo || "—",
     date, due,
-    dpp, pph23: pph, total,
-    grn: poNo ? "matched" : "pending",
+    dpp, ppn, pph23: pph, total,
+    grn: poNo || grnNo ? "matched" : "pending",
     approval: "draft",
     anomalies: [],
     audit: [{ date }],
@@ -783,40 +956,41 @@ export default function BillCreatePage() {
       acct: it.acct,
       acctName: (pickerAccounts.find((a) => a.code === it.acct) || {}).name,
     })),
-  }), [vendor, poNo, invNo, date, due, dpp, pph, total, items]);
+  }), [vendor, poNo, grnNo, invNo, date, due, dpp, ppn, pph, total, items, pickerAccounts]);
 
   const exceptions = useMemo(() => {
     const list = [];
     // Blocking — must be fixed before submit
     if (!vendor)
       list.push({ id: "no-vendor", severity: "blocking", field: "vendor", title: "Vendor not set", detail: "Select the vendor this invoice is from." });
-    if (items.length === 0 || total <= 0)
+    if (total <= 0)
       list.push({ id: "no-items", severity: "blocking", field: "items", title: "No line items", detail: "Add at least one line item with an amount." });
     if (ocrConfidence.invNo === "red" && !invNo.trim())
       list.push({ id: "ocr-invno", severity: "blocking", field: "invNo", title: "Invoice number couldn't be read", detail: "The scan was unreadable here — type the vendor's invoice number." });
+    if (!isIdr && !rate)
+      list.push({ id: "no-fx-rate", severity: "blocking", field: "fxRate", title: "Exchange rate missing", detail: `Enter the rate used to convert this ${currency} bill to IDR.` });
     if (total > 0 && !balanced)
-      list.push({ id: "gl-unbalanced", severity: "blocking", field: "gl", title: "GL preview is out of balance", detail: "Debits and credits don't match — check the line items and tax." });
-    // Review — must be acknowledged or fixed
+      list.push({ id: "gl-unbalanced", severity: "blocking", field: "gl", title: "Journal entry is out of balance", detail: "Debits and credits don't match — check the line items and tax." });
+    // Need Review — resolve or fix
     if (duplicateMatch)
-      list.push({ id: "duplicate", severity: "review", field: "invNo", title: "Possible duplicate", detail: `Invoice ${duplicateMatch.bill.invNo} from ${vendor?.name} for Rp ${fmtNum(duplicateMatch.bill.total)} already exists (${duplicateMatch.reason}).` });
+      list.push({ id: "duplicate", severity: "review", field: "invNo", title: "Possible duplicate", detail: `Invoice ${duplicateMatch.bill.invNo} from ${vendor?.name} for IDR ${fmtMoney(duplicateMatch.bill.total)} already exists (${duplicateMatch.reason}).` });
     if (variance)
-      list.push({ id: "variance", severity: "review", field: "items", title: "Amount looks unusual", detail: `Rp ${fmtNum(total)} is ${variance.deviation > 0 ? `${variance.multiple.toFixed(1)}× higher` : `${(1 / variance.multiple).toFixed(1)}× lower`} than this vendor's typical invoice (avg Rp ${fmtNum(Math.round(variance.avg))} across ${variance.count} bills).` });
-    if (attachments.length === 0)
-      list.push({ id: "no-document", severity: "review", field: "attachments", title: "No source document", detail: "This bill has no attachment — attach one or record a justification." });
+      list.push({ id: "variance", severity: "review", field: "price", title: "Amount looks unusual", detail: `IDR ${fmtMoney(total)} is ${variance.deviation > 0 ? `${variance.multiple.toFixed(1)}× higher` : `${(1 / variance.multiple).toFixed(1)}× lower`} than this vendor's typical invoice (avg IDR ${fmtMoney(Math.round(variance.avg))} across ${variance.count} bills).` });
+    if (!hasInvoice)
+      list.push({ id: "no-document", severity: "review", field: "attachments", title: "No invoice attached", detail: "Attach the vendor's invoice, or record why there isn't one." });
     if (ocrConfidence.date === "yellow")
       list.push({ id: "ocr-date", severity: "review", field: "date", title: "Invoice date read with low confidence", detail: "Confirm the invoice date matches the document." });
-    // Advisory — informational, acknowledge to clear
+    // Advisory — acknowledge
     if (vendor && vendor.health && vendor.health !== "healthy")
       list.push({ id: "pph-health", severity: "advisory", field: "vendor", title: "PPh classification may be outdated", detail: `Verify ${vendor.name}'s withholding setup before posting.` });
     if (itemSuggestions.some((s) => s && (s.tier === 2 || s.tier === 3)))
-      list.push({ id: "low-conf-acct", severity: "advisory", field: "items", title: "Account chosen from a weak signal", detail: "One or more account codes came from a description/category guess, not this vendor's history." });
+      list.push({ id: "low-conf-acct", severity: "advisory", field: "items", title: "Account chosen from a weak signal", detail: "One or more accounts came from a description or category guess, not this vendor's history." });
 
-    // ── Canonical review-flag engine (the flowchart) — run on the live draft so
-    // the same Vendor / Transaction-risk / Tax checks that gate Bill Detail
-    // surface here too. Time-based "side" monitors + post-submission flags are
-    // excluded at create; duplicate / price-anomaly are handled live above.
+    // Canonical review-flag engine — the same Vendor / Transaction-risk / Tax
+    // checks that gate Bill Detail. Time-based monitors and post-submission
+    // flags are skipped at create; duplicate / price anomaly are handled above.
     if (vendor) {
-      const FIELD = { Vendor: "vendor", Tax: "tax", Documents: "attachments", "Transaction risk": "items", Workflow: "items" };
+      const FIELD = { Vendor: "vendor", Tax: "items", Documents: "attachments", "Transaction risk": "items", Workflow: "items" };
       const SKIP = new Set(["approval_stalled", "period_locked", "missing_document", "duplicate", "price_anomaly"]);
       for (const f of computeBillFlags(flagDraft, vendor, { autoAssignLateBills: true })) {
         if (f.side || SKIP.has(f.key)) continue;
@@ -824,25 +998,33 @@ export default function BillCreatePage() {
       }
     }
     return list;
-  }, [vendor, invNo, date, items, total, attachments, balanced, duplicateMatch, variance, ocrConfidence, itemSuggestions, flagDraft]);
+  }, [vendor, invNo, date, total, hasInvoice, balanced, duplicateMatch, variance, ocrConfidence, itemSuggestions, flagDraft, isIdr, rate, currency]);
 
   const ackable = (sev) => sev === "review" || sev === "advisory";
-  const activeExceptions = exceptions.filter((e) => !(ackable(e.severity) && resolvedFx[e.id]));
-
   const SEV_RANK = { blocking: 3, review: 2, advisory: 1 };
-  const fieldFlags = useMemo(() => {
+  const activeExceptions = exceptions
+    .filter((e) => !(ackable(e.severity) && resolvedFx[e.id]))
+    .sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity]);
+  // The empty form isn't an error: checks show once there's something to
+  // check (a vendor, a scan) or Submit was tried.
+  const showChecks = submitTried || aiFilled || !!vendorId;
+  const visibleExceptions = showChecks ? activeExceptions : [];
+
+  const fieldMsgs = useMemo(() => {
     const m = {};
-    for (const e of activeExceptions) {
-      if (!e.field) continue;
-      if (!m[e.field] || SEV_RANK[e.severity] > SEV_RANK[m[e.field]]) m[e.field] = e.severity;
+    for (const e of visibleExceptions) {
+      if (!e.field || (m[e.field] && SEV_RANK[m[e.field].severity] >= SEV_RANK[e.severity])) continue;
+      m[e.field] = { severity: e.severity, text: e.title };
     }
     return m;
-  }, [activeExceptions]);
-  const flagClass = (field) => (fieldFlags[field] ? ` field-flag-${fieldFlags[field]}` : "");
-  const blockingCount = activeExceptions.filter((e) => e.severity === "blocking").length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleExceptions.map((e) => e.id).join("|")]);
+  const flagCls = (field) => (fieldMsgs[field] ? ` is-${fieldMsgs[field].severity}` : "");
 
-  function resolveFx(id) { setResolvedFx((r) => ({ ...r, [id]: true })); }
-  function toggleTier(t) { setFoldedTiers((f) => ({ ...f, [t]: !f[t] })); }
+  function resolveFx(e) {
+    if (e.id === "no-document") { setNoDocOpen(true); return; }
+    setResolvedFx((r) => ({ ...r, [e.id]: true }));
+  }
   function focusFx(field) {
     const el = document.querySelector(`[data-fx="${field}"]`);
     if (!el) return;
@@ -851,9 +1033,13 @@ export default function BillCreatePage() {
     if (inp) setTimeout(() => inp.focus(), 320);
   }
 
-  // Save. All amounts are IDR (the entity's functional currency).
+  // ── Save ────────────────────────────────────────────────────────────────
+  // The record is in IDR (the entity's functional currency); a foreign-
+  // currency bill keeps its currency, rate and original total.
   function buildDraft(approval) {
     if (!vendor) return null;
+    const lines = items.map((it, i) => ({ it, c: calcs[i], netIdr: lineNetIdr[i] })).filter(({ it, c }) => it.desc || c.gross > 0);
+    const wht = Object.keys(pphByF);
     return {
       vendor:            vendor.id,
       vendorName:        vendor.name,
@@ -862,751 +1048,506 @@ export default function BillCreatePage() {
       invNo,
       date,
       due,
-      keterangan,
+      postingDate,
+      grnNo,
+      contractNo,
+      fakturNo,
+      currency,
+      fxRate:            rate,
+      ...(isIdr ? {} : { fcyTotal: totalF }),
+      keterangan:        notes,
       dpp,
+      ppn,
+      ppnRate:           ppn > 0 ? ppnPct / 100 : 0,
       pph23:             pph,
-      total,                                   // IDR gross (= DPP)
-      sisa:              total,                // outstanding AP balance = gross
-      netPayable,                              // display only — total − PPh withheld
+      ...(wht.length === 1 && wht[0] !== "pph21" ? { pphRate: linePct(wht[0], {}) / 100 } : {}),
+      total,
+      sisa:              total,
+      netPayable,
       approval,
-      grn:               poNo ? "matched" : "pending",
-      no_document_flag:          attachments.length === 0,
-      no_document_justification: attachments.length === 0 ? noDocJustification.trim() : "",
-      items: items.map((it) => {
-        const acct = pickerAccounts.find((a) => a.code === it.acct);
-        const sub  = (Number(it.qty) || 0) * (Number(it.price) || 0);
-        return {
-          ...it,
-          subtotal: sub,
-          acctName: acct?.name || "",
-        };
-      }),
+      grn:               poNo || grnNo ? "matched" : "pending",
+      attachments:       attachments.map((a) => ({ type: a.type, name: a.name, size: a.size })),
+      no_document_flag:          !hasInvoice,
+      no_document_justification: !hasInvoice ? noDocJustification.trim() : "",
+      items: lines.map(({ it, c, netIdr }) => ({
+        desc:     it.desc,
+        kind:     it.kind || undefined,
+        qty:      it.qty,
+        price:    it.price,
+        discount: it.discount || 0,
+        subtotal: netIdr,
+        taxes:    it.taxes,
+        ppnRate:  c.ppn > 0 ? ppnPct / 100 : 0,
+        ppn:      toIdr(c.ppn),
+        pph:      toIdr(c.pph),
+        lineTotal: netIdr + toIdr(c.ppn),
+        acct:     it.acct,
+        acctName: pickerAccounts.find((a) => a.code === it.acct)?.name || "",
+      })),
       fromAI: aiFilled,
     };
   }
 
+  const canSaveDraft = !!vendor && total > 0;   // drafts allow open exceptions
+  const canSubmit = canSaveDraft && activeExceptions.length === 0 && !poBlocks;
+
   function onSaveDraft() {
     const draft = buildDraft("draft");
-    if (!draft)             { showToast("Pick a vendor first"); return; }
-    if (!items.length)      { showToast("Add at least 1 item"); return; }
+    if (!draft) { showToast("Pick a vendor first"); return; }
+    if (total <= 0) { showToast("Add at least 1 item"); return; }
     addBill(draft);
-    showToast("Draft saved ✓");
+    showToast("Draft saved");
     setTimeout(() => navigate("/bills"), 600);
   }
 
   function onSubmitForReview() {
-    if (activeExceptions.length > 0) { showToast("Resolve the exceptions above first"); return; }
-    if (poBlocks) { showToast("Link a purchase order first"); return; }
-    finalizeSubmit("review");
-  }
-
-  function finalizeSubmit(approval) {
-    const draft = buildDraft(approval);
-    if (!draft) { showToast("Pick a vendor first"); return; }
+    if (!canSubmit) {
+      setSubmitTried(true);
+      setAttnOpen(true);
+      formScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      showToast(poBlocks && activeExceptions.length === 0 ? "Link a purchase order first" : "Resolve the exceptions first");
+      return;
+    }
+    const draft = buildDraft("review");
     addBill(draft);
     setNoDocOpen(false);
-    showToast(approval === "review" ? "Bill submitted for review ✓" : "Draft saved ✓");
+    showToast("Bill submitted for review");
     setTimeout(() => navigate("/bills"), 700);
   }
 
-  // The no-document exception's "record a justification" path: capture the
-  // reason, then mark that exception resolved.
   function confirmNoDoc() {
     if (noDocJustification.trim().length < 3) return;
-    resolveFx("no-document");
+    setResolvedFx((r) => ({ ...r, "no-document": true }));
     setNoDocOpen(false);
   }
 
-  const canSaveDraft = vendor && items.length > 0 && total > 0;   // drafts allow open exceptions
-  const canSubmit = canSaveDraft && activeExceptions.length === 0 && !poBlocks; // review requires all resolved, and a PO when the policy says so
-
-  // Simple-mode bindings (single row) + its account suggestion.
-  const simpleItem = items[0] || { desc: "", qty: 1, price: 0, acct: defaultNewRowAcct };
-  const simpleSuggestion = itemSuggestions[0];
+  const cur = currency;
+  const apAcct = COA_BY_CODE[DEFAULT_ACCOUNTS.ap];
 
   return (
-    <div className={`bd-page bd-create${uploadGateOpen ? " gate-only" : ""}`}>
-      {/* ── Header (mirrors Bill Detail) ──────────────────────────── */}
-      <div className="bd-head">
-        <button className="bd-back" onClick={() => navigate("/bills")}>← Bills</button>
-        <div className="bd-head-main">
-          <div className="drawer-av bill">{vendor ? (vendor.initials || initials(vendor.name)) : "+"}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="bd-title">{vendor?.name || "New Bill"}</div>
-            <div className="bd-sub">
-              <span>New bill</span>
-              {invNo && (
-                <>
-                  <span className="bd-sub-sep">·</span>
-                  <span className="bd-mono">{invNo}</span>
-                </>
-              )}
-              <span className="bd-sub-sep">·</span>
-              <span>Issued {formatDate(date)}</span>
-            </div>
-          </div>
-          <div className="bd-head-total">
-            <div className="bd-head-total-lbl">Total</div>
-            <div className="bd-head-total-val">Rp {fmtNum(total)}</div>
-          </div>
+    <div className="bd-page bc-page">
+      {/* ── Header ─────────────────────────────────────────────────── */}
+      <div className="bc-head">
+        <button type="button" className="bc-back" onClick={() => navigate("/bills")}>{Ico.back}Back to bills</button>
+        <div className="bc-title">
+          {vendor ? (
+            <>
+              <span>{vendor.name}</span>
+              {totalF > 0 && <><span className="bc-title-dot" aria-hidden>•</span><span className="bc-title-amt">{cur} {fmtMoney(totalF)}</span></>}
+            </>
+          ) : "Create New Bill"}
+          {!showPreview && previewTabs.length > 0 && (
+            <button type="button" className="bc-show-preview" onClick={() => setPreviewOpen(true)}>{Ico.file}Show document preview</button>
+          )}
         </div>
       </div>
 
-      {/* ── Two-panel body: document left, form right (mirrors Bill Detail) ── */}
-      <div className="bd-main">
-        {/* Form side (right) */}
-        <div className="bd-form">
-          <div className="bd-form-body">
-          {/* Upload is a focused entry gate (modal below). After skipping, this
-              slim affordance re-opens it to auto-fill from a document. */}
-          {!aiFilled && (
-            <button type="button" className="upload-reopen" onClick={() => setUploadGateOpen(true)}>
-              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              Upload an invoice to auto-fill fields
-            </button>
-          )}
-
-          {aiFilled && (
-            <div className="ai-fill-banner">
-              <div className="ai-fill-banner-title">
-                <svg viewBox="0 0 24 24" style={{ width: 14, height: 14, fill: "currentColor" }}><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>
-                Auto-filled from the uploaded invoice
+      <div className={`bc-body${showPreview ? " split" : ""}`}>
+        <div className="bc-form-scroll" ref={formScrollRef}>
+          <div className="bc-form">
+            {/* Upload — the primary way in; manual entry stays open below. */}
+            {!hasInvoice && !upload && (
+              <div className="bc-upload">
+                <div className="bc-upload-ico">{Ico.upload}</div>
+                <div className="bc-upload-txt">
+                  <div className="bc-upload-title">Upload the invoice to auto-fill this bill</div>
+                  <div className="bc-upload-sub">PDF (.pdf), PNG (.png), JPG (.jpg), or HEIC (.heic)<span className="bc-dot" />Max 20 MB</div>
+                </div>
+                <button type="button" className="bc-btn primary" onClick={startUpload}>{Ico.folder}Browse Files</button>
               </div>
-              <div className="ai-fill-banner-sub">Review each field below before submitting — flagged fields will surface on the Bill Detail page after submit.</div>
-            </div>
-          )}
-
-          {/* ── Exceptions panel (top of page) — grouped & foldable by tier ───
-              Blocking = Fix; Need Review = This is correct / Fix; Advisory =
-              Acknowledge. Each row also highlights its field. */}
-          {activeExceptions.length > 0 && (
-            <div className="fx-panel">
-              <div className="fx-panel-head">
-                <span className="fx-panel-count">
-                  {activeExceptions.length} exception{activeExceptions.length === 1 ? "" : "s"} to resolve
-                </span>
-                {blockingCount > 0 && <span className="fx-panel-blocking">{blockingCount} blocking</span>}
+            )}
+            {upload && (
+              <div className="bc-uploading">
+                <div className="bc-uploading-row">
+                  <span className="bc-spinner" aria-hidden />
+                  <span className="bc-uploading-lbl">{upload.phase === "read" ? "Reading the invoice…" : "Uploading file…"}</span>
+                  <span className="bc-uploading-pct">{upload.phase === "read" ? "" : `${upload.pct}%`}</span>
+                </div>
+                <div className="bc-progress"><div className={`bc-progress-fill${upload.phase === "read" ? " indeterminate" : ""}`} style={{ width: `${upload.pct}%` }} /></div>
+                <div className="bc-uploading-file">{upload.name}<span className="bc-dot" />{upload.size}</div>
               </div>
-              {[
-                { key: "blocking", label: "Blocking" },
-                { key: "review", label: "Need Review" },
-                { key: "advisory", label: "Advisory" },
-              ].map((tier) => {
-                const rows = activeExceptions.filter((e) => e.severity === tier.key);
-                if (rows.length === 0) return null;
-                const folded = foldedTiers[tier.key];
-                return (
-                  <div className="fx-tier" key={tier.key}>
-                    <button type="button" className="fx-tier-head" onClick={() => toggleTier(tier.key)} aria-expanded={!folded}>
-                      <span className={`fx-dot ${tier.key}`} aria-hidden />
-                      <span className="fx-tier-label">{tier.label}</span>
-                      <span className="fx-tier-count">{rows.length}</span>
-                      <svg className={`fx-tier-chev${folded ? " folded" : ""}`} viewBox="0 0 24 24" aria-hidden><polyline points="6 9 12 15 18 9"/></svg>
-                    </button>
-                    {!folded && rows.map((e) => (
-                      <div key={e.id} className="fx-row">
-                        <div className="fx-body">
-                          <div className="fx-title">{e.title}</div>
-                          <div className="fx-detail">{e.detail}</div>
+            )}
+
+            {aiFilled && (
+              <div className="bc-banner">
+                {Ico.info}
+                <div>
+                  <div className="bc-banner-title">Auto-filled from the uploaded invoice</div>
+                  <div className="bc-banner-sub">Review each field below before submitting — flagged fields will surface on the Bill Detail page after submit.</div>
+                </div>
+              </div>
+            )}
+
+            {/* Needs Your Attention */}
+            {visibleExceptions.length > 0 && (
+              <div className="bc-attn">
+                <button type="button" className="bc-attn-head" onClick={() => setAttnOpen((o) => !o)} aria-expanded={attnOpen}>
+                  <span className="bc-attn-title">{Ico.danger}Needs Your Attention</span>
+                  <span className="bc-attn-count">{visibleExceptions.length}</span>
+                  <span className={`bc-attn-chev${attnOpen ? "" : " folded"}`}>{Ico.chevUp}</span>
+                </button>
+                {attnOpen && (
+                  <div className="bc-attn-list">
+                    {visibleExceptions.map((e) => (
+                      <div key={e.id} className={`bc-attn-item ${e.severity}`}>
+                        <div className="bc-attn-body">
+                          <div className="bc-attn-line">
+                            <span className={`bc-sev ${e.severity}`}>{e.severity === "blocking" ? "Blocking" : e.severity === "review" ? "Need Review" : "Advisory"}</span>
+                            <span className="bc-attn-name">{e.title}</span>
+                          </div>
+                          <div className="bc-attn-detail">{e.detail}</div>
                         </div>
-                        <div className="fx-actions">
-                          {e.severity === "blocking" && (
-                            <button type="button" className="fx-btn primary" onClick={() => focusFx(e.field)}>Fix</button>
+                        <div className="bc-attn-actions">
+                          {ackable(e.severity) && (
+                            <button type="button" className="bc-btn outline sm" onClick={() => resolveFx(e)}>{Ico.check}Resolve</button>
                           )}
-                          {e.severity === "review" && (
-                            <>
-                              <button type="button" className="fx-btn" onClick={() => (e.id === "no-document" ? setNoDocOpen(true) : resolveFx(e.id))}>This is correct</button>
-                              <button type="button" className="fx-btn primary" onClick={() => focusFx(e.field)}>Fix</button>
-                            </>
-                          )}
-                          {e.severity === "advisory" && (
-                            <button type="button" className="fx-btn" onClick={() => resolveFx(e.id)}>Acknowledge</button>
+                          {e.field && e.field !== "gl" && (
+                            <button type="button" className="bc-btn primary sm icon" onClick={() => focusFx(e.field)} title="Go to the field" aria-label="Go to the field">{Ico.search}</button>
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Bill Information */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Bill Information</div>
-            <div className="fg2">
-              <div className={`form-fld${flagClass("vendor")}`} data-fx="vendor">
-                <label>Vendor</label>
-                <VendorCombobox
-                  value={vendorId}
-                  onChange={setVendorId}
-                  vendors={vendors}
-                  onRequestCreate={handleRequestCreateVendor}
-                />
-              </div>
-              <div className={`form-fld${flagClass("invNo")}`} data-fx="invNo">
-                <label>Vendor Invoice No.</label>
-                <input
-                  type="text"
-                  value={invNo}
-                  onChange={(e) => { setInvNo(e.target.value); if (ocrConfidence.invNo) setOcrConfidence((c) => ({ ...c, invNo: undefined })); }}
-                  placeholder="Vendor's invoice number"
-                  style={{ fontFamily: "var(--font-mono)" }}
-                />
-              </div>
-            </div>
-            <div className="fg3">
-              <div className={`form-fld${flagClass("date")}`} data-fx="date">
-                <label>Invoice Date</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => { setDate(e.target.value); if (ocrConfidence.date) setOcrConfidence((c) => ({ ...c, date: undefined })); }}
-                />
-              </div>
-              <div className="form-fld">
-                <label>Due Date</label>
-                <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-              </div>
-              <div className="form-fld">
-                <label>Purchase order</label>
-                <select value={poNo} onChange={(e) => setPoNo(e.target.value)} disabled={!vendorId} style={{ fontFamily: poNo ? "var(--font-mono)" : undefined }}
-                  title={vendorId ? "The vendor's open POs" : "Pick a vendor first"}>
-                  <option value="">{vendorId ? (openPosForVendor.length ? "No PO" : "No open PO for this vendor") : "Pick a vendor first"}</option>
-                  {openPosForVendor.map((p) => {
-                    const b = poBilling(p, bills);
-                    return <option key={p.id} value={p.poNo}>{p.poNo} · Rp {b.remaining.toLocaleString("id-ID")} left</option>;
-                  })}
-                  {poNo && !openPosForVendor.some((p) => p.poNo === poNo) && (
-                    <option value={poNo}>{poNo}{linkedPo ? "" : " — not found in Klay"}</option>
-                  )}
-                </select>
-                {linkedPo && linkedBilling && (
-                  <span className={`bc-po-note${dpp > linkedBilling.remaining ? " warn" : ""}`}>
-                    {dpp > linkedBilling.remaining
-                      ? `Over the PO by Rp ${(dpp - linkedBilling.remaining).toLocaleString("id-ID")} — only Rp ${linkedBilling.remaining.toLocaleString("id-ID")} is left to bill.`
-                      : `Rp ${linkedBilling.remaining.toLocaleString("id-ID")} left to bill on ${linkedPo.poNo}.`}
-                  </span>
                 )}
-                {poNo && !linkedPo && <span className="bc-po-note warn">Read from the invoice, but no PO with this number is in Klay.</span>}
-                {poBlocks && <span className="bc-po-note block">A PO is required for bills from Rp {poRule.threshold.toLocaleString("id-ID")}. Link one to submit — a draft can still be saved.</span>}
-                {poWarns && <span className="bc-po-note warn">No PO — company policy expects one from Rp {poRule.threshold.toLocaleString("id-ID")}. The reviewer will see a “No PO” flag.</span>}
               </div>
-            </div>
-          </div>
+            )}
 
-          {/* Amount / Line Items — Simple (single total + one account, default)
-              or Detailed (line-item table), per PRD Entry Modes. */}
-          <div className={`form-sec card${flagClass("items")}`} data-fx="items">
-            <div className="form-sec-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span>{entryMode === "simple" ? "Amount" : "Line Items"}</span>
-              <div className="entry-mode-toggle" role="tablist" aria-label="Entry mode">
-                <button type="button" className={entryMode === "simple" ? "active" : ""} onClick={() => switchMode("simple")}>Simple</button>
-                <button type="button" className={entryMode === "detailed" ? "active" : ""} onClick={() => switchMode("detailed")}>Detailed</button>
-              </div>
-            </div>
-
-            {entryMode === "simple" ? (
-              <div className="simple-entry">
-                <div className="form-fld">
-                  <label>Description</label>
-                  <input
-                    type="text"
-                    value={simpleItem.desc}
-                    onChange={(e) => setSimpleDesc(e.target.value)}
-                    placeholder="What is this bill for? e.g. Sewa kantor — April, or Jasa konsultasi IT"
-                  />
+            {/* Bill Information */}
+            <section className="bc-card">
+              <h3 className="bc-card-title">Bill Information</h3>
+              <div className="bc-grid3">
+                <div className={`bc-fld${flagCls("vendor")}`} data-fx="vendor">
+                  <label htmlFor="bc-vendor">Vendor</label>
+                  <VendorPicker id="bc-vendor" value={vendorId} vendors={vendors} onChange={setVendorId} onGoToMaster={() => navigate("/vendors/new")} />
+                  <FieldMsg msg={fieldMsgs.vendor} />
                 </div>
-                <div className="fg2" style={{ marginTop: 12 }}>
-                  <div className="form-fld">
-                    <label>Amount (before tax)</label>
-                    <input
-                      type="text"
-                      value={fmtNum(simpleItem.price)}
-                      onChange={(e) => setSimpleAmount(parseInt(e.target.value.replace(/\./g, "")) || 0)}
-                      placeholder="0"
-                      style={{ textAlign: "right", fontFamily: "var(--font-mono)" }}
-                    />
-                  </div>
-                  <div className="form-fld">
-                    <label>Expense Account</label>
-                    <select value={simpleItem.acct} onChange={(e) => setSimpleAcct(e.target.value)}>
-                      {pickerAccounts.map((a) => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+                <div className={`bc-fld${flagCls("invNo")}`} data-fx="invNo">
+                  <label htmlFor="bc-invno">Invoice Number</label>
+                  <input id="bc-invno" className="bc-input bc-mono" type="text" value={invNo} placeholder="000"
+                    onChange={(e) => { setInvNo(e.target.value); if (ocrConfidence.invNo) setOcrConfidence((c) => ({ ...c, invNo: undefined })); }} />
+                  <FieldMsg msg={fieldMsgs.invNo} />
+                </div>
+                <div className="bc-fld">
+                  <label htmlFor="bc-cur">Currency</label>
+                  <div className="bc-native-sel">
+                    <select id="bc-cur" className="bc-input" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                      {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
-                    {simpleSuggestion && simpleSuggestion.tier !== 3 && (
-                      <button
-                        type="button"
-                        className={`bd-suggest-chip bd-suggest-tier-${simpleSuggestion.tier}`}
-                        onClick={() => setSimpleAcct(simpleSuggestion.acct)}
-                        disabled={simpleItem.acct === simpleSuggestion.acct}
-                      >
-                        <span className="bd-suggest-glyph" aria-hidden>{simpleItem.acct === simpleSuggestion.acct ? "✓" : "✦"}</span>
-                        <span className="bd-suggest-body">
-                          <span className="bd-suggest-acct">{simpleSuggestion.acct} {simpleSuggestion.name}</span>
-                          <span className="bd-suggest-sentence">{simpleSuggestion.sentence}</span>
-                        </span>
-                      </button>
-                    )}
-                    {simpleSuggestion && simpleSuggestion.tier === 3 && (
-                      <div className="bd-suggest-chip bd-suggest-tier-3">
-                        <span className="bd-suggest-sentence">{simpleSuggestion.sentence}</span>
-                      </div>
-                    )}
+                    {Ico.chev}
                   </div>
                 </div>
+                <div className={`bc-fld${flagCls("date")}`} data-fx="date">
+                  <label htmlFor="bc-date">Invoice Date</label>
+                  <input id="bc-date" className="bc-input bc-mono" type="date" value={date}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setPostingDate((p) => (p === date ? v : p));
+                      setDate(v);
+                      if (ocrConfidence.date) setOcrConfidence((c) => ({ ...c, date: undefined }));
+                    }} />
+                  <FieldMsg msg={fieldMsgs.date} />
+                </div>
+                <div className="bc-fld">
+                  <label htmlFor="bc-due">Payment Due Date</label>
+                  <input id="bc-due" className="bc-input bc-mono" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+                </div>
+                <div className="bc-fld">
+                  <label htmlFor="bc-post">Posting Date</label>
+                  <input id="bc-post" className="bc-input bc-mono" type="date" value={postingDate} onChange={(e) => setPostingDate(e.target.value)} />
+                </div>
+                {!isIdr && (
+                  <div className={`bc-fld${flagCls("fxRate")}`} data-fx="fxRate">
+                    <label htmlFor="bc-fx">Exchange Rate</label>
+                    <MoneyInput id="bc-fx" value={fxRate} onChange={setFxRate} className="bc-left" />
+                    {fieldMsgs.fxRate ? <FieldMsg msg={fieldMsgs.fxRate} /> : <div className="bc-help">Enter the exchange rate used to convert this bill to IDR</div>}
+                  </div>
+                )}
               </div>
-            ) : (
-            <>
-            <div className="items-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ width: "32%" }}>Description</th>
-                    <th className="r" style={{ width: "9%" }}>Qty</th>
-                    <th className="r" style={{ width: "15%" }}>Price (Rp)</th>
-                    <th className="r" style={{ width: "15%" }}>Subtotal (Rp)</th>
-                    <th style={{ width: "24%" }}>Account</th>
-                    <th style={{ width: "5%" }}></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.length === 0 && (
-                    <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--color-text-tertiary)", padding: 12, fontSize: 12 }}>No items yet — add one below.</td></tr>
+            </section>
+
+            {/* References */}
+            <section className="bc-card">
+              <h3 className="bc-card-title">References</h3>
+              <div className="bc-grid3">
+                <div className="bc-fld">
+                  <label htmlFor="bc-po">Purchase Order <span className="bc-opt">optional</span></label>
+                  <div className="bc-native-sel">
+                    <select id="bc-po" className={`bc-input${poNo ? " bc-mono" : ""}`} value={poNo} onChange={(e) => setPoNo(e.target.value)} disabled={!vendorId}
+                      title={vendorId ? "The vendor's open POs" : "Pick a vendor first"}>
+                      <option value="">{vendorId ? (openPosForVendor.length ? "Select PO" : "No open PO") : "000"}</option>
+                      {openPosForVendor.map((p) => {
+                        const b = poBilling(p, bills);
+                        return <option key={p.id} value={p.poNo}>{p.poNo} · IDR {fmtNum(b.remaining)} left</option>;
+                      })}
+                      {poNo && !openPosForVendor.some((p) => p.poNo === poNo) && (
+                        <option value={poNo}>{poNo}{linkedPo ? "" : " — not found in Klay"}</option>
+                      )}
+                    </select>
+                    {Ico.chev}
+                  </div>
+                  {linkedPo && linkedBilling && (
+                    <div className={`bc-help${dpp > linkedBilling.remaining ? " warn" : ""}`}>
+                      {dpp > linkedBilling.remaining
+                        ? `Over the PO by IDR ${fmtNum(dpp - linkedBilling.remaining)} — only IDR ${fmtNum(linkedBilling.remaining)} is left to bill.`
+                        : `IDR ${fmtNum(linkedBilling.remaining)} left to bill on ${linkedPo.poNo}.`}
+                    </div>
                   )}
-                  {items.map((it, i) => {
-                    const sub = (Number(it.qty) || 0) * (Number(it.price) || 0);
-                    const suggestion = itemSuggestions[i];
-                    return (
-                      <tr key={i}>
-                        <td>
-                          <input type="text" list="klay-inv-products" value={it.desc} onChange={(e) => onRowDesc(i, e.target.value)} placeholder="Search product or type a description…" />
-                        </td>
-                        <td><input type="text" value={it.qty} style={{ textAlign: "right" }} onChange={(e) => updateRow(i, { qty: parseInt(e.target.value) || 0 })} /></td>
-                        <td><input type="text" value={fmtNum(it.price)} style={{ textAlign: "right", fontFamily: "var(--font-mono)" }} onChange={(e) => updateRow(i, { price: parseInt(e.target.value.replace(/\./g, "")) || 0 })} /></td>
-                        <td><input type="text" value={fmtNum(sub)} readOnly style={{ textAlign: "right", fontWeight: 700, fontFamily: "var(--font-mono)" }} /></td>
-                        <td>
-                          <select value={it.acct} onChange={(e) => updateRow(i, { acct: e.target.value })} style={{ fontSize: 12 }}>
-                            {pickerAccounts.map((a) => (
-                              <option key={a.code} value={a.code}>{a.code} · {a.name}</option>
-                            ))}
-                          </select>
-                          {suggestion && suggestion.tier !== 3 && (
-                            <button
-                              type="button"
-                              className={`bd-suggest-chip bd-suggest-tier-${suggestion.tier}`}
-                              onClick={() => updateRow(i, { acct: suggestion.acct })}
-                              title={`Apply ${suggestion.acct} · ${suggestion.name}`}
-                              disabled={it.acct === suggestion.acct}
-                            >
-                              <span className="bd-suggest-glyph" aria-hidden>
-                                {it.acct === suggestion.acct ? "✓" : "✦"}
-                              </span>
-                              <span className="bd-suggest-body">
-                                <span className="bd-suggest-acct">{suggestion.acct} {suggestion.name}</span>
-                                <span className="bd-suggest-sentence">{suggestion.sentence}</span>
-                              </span>
-                            </button>
-                          )}
-                          {suggestion && suggestion.tier === 3 && (
-                            <div className="bd-suggest-chip bd-suggest-tier-3">
-                              <span className="bd-suggest-sentence">{suggestion.sentence}</span>
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <button className="btn-del-row" onClick={() => delRow(i)}>
-                            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                          </button>
-                        </td>
+                  {poNo && !linkedPo && <div className="bc-help warn">Read from the invoice, but no PO with this number is in Klay.</div>}
+                  {poBlocks && <div className="bc-help block">A PO is required for bills from IDR {fmtNum(poRule.threshold)}. Link one to submit — a draft can still be saved.</div>}
+                  {poWarns && <div className="bc-help warn">No PO — company policy expects one from IDR {fmtNum(poRule.threshold)}. The reviewer will see a “No PO” flag.</div>}
+                </div>
+                <div className="bc-fld">
+                  <label htmlFor="bc-grn">Goods Receipt <span className="bc-opt">optional</span></label>
+                  <input id="bc-grn" className="bc-input bc-mono" type="text" value={grnNo} onChange={(e) => setGrnNo(e.target.value)} placeholder="000" />
+                </div>
+                <div className="bc-fld">
+                  <label htmlFor="bc-contract">Contract <span className="bc-opt">optional</span></label>
+                  <input id="bc-contract" className="bc-input bc-mono" type="text" value={contractNo} onChange={(e) => setContractNo(e.target.value)} placeholder="000" />
+                </div>
+              </div>
+            </section>
+
+            {/* Line Items */}
+            <section className="bc-card" data-fx="items">
+              <h3 className="bc-card-title">Line Items</h3>
+              <div className={`bc-table-box${flagCls("items")}`}>
+                <div className="bc-table-scroll">
+                  <table className="bc-lines">
+                    <colgroup>
+                      <col style={{ width: 168 }} /><col style={{ width: 60 }} /><col style={{ width: 140 }} /><col style={{ width: 120 }} />
+                      <col style={{ width: 112 }} /><col style={{ width: 120 }} /><col style={{ width: 188 }} /><col style={{ width: 36 }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>Description</th>
+                        <th className="r">Qty</th>
+                        <th className="r">Unit Price ({cur})</th>
+                        <th className="r">Discount ({cur})</th>
+                        <th>Tax</th>
+                        <th className="r">Subtotal ({cur})</th>
+                        <th>Account</th>
+                        <th />
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {/* Item picker source — only Active (approved) catalogue items;
-                  picking one COPIES its purchase price + inventory account. */}
-              <datalist id="klay-inv-products">
-                {billableProducts.map((p) => (
-                  <option key={p.id} value={p.name}>{p.sku} · {ITEM_CAT_LABELS[p.category] || p.category}</option>
-                ))}
-              </datalist>
-            </div>
-            <button className="btn-add-row" onClick={addRow}>
-              <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Add row
-            </button>
-            </>
-            )}
+                    </thead>
+                    <tbody>
+                      {items.map((it, i) => {
+                        const c = calcs[i];
+                        const priceMsg = i === varianceLine ? fieldMsgs.price : null;
+                        return (
+                          <tr key={i}>
+                            <td>
+                              <ProductPicker value={it.desc} products={billableProducts}
+                                onText={(v) => onRowText(i, v)} onPick={(p) => onPickProduct(i, p)}
+                                onGoToMaster={() => navigate("/items/new")} />
+                              {it.kindLabel && <div className="bc-cell-sub">{it.kindLabel}</div>}
+                            </td>
+                            <td>
+                              <input className="bc-input bc-num" type="text" inputMode="numeric" value={it.qty || ""} placeholder="000" aria-label="Quantity"
+                                onChange={(e) => updateRow(i, { qty: parseInt(e.target.value.replace(/\D/g, ""), 10) || 0 })} />
+                            </td>
+                            <td className={priceMsg ? `is-${priceMsg.severity}` : ""} data-fx={priceMsg ? "price" : undefined}>
+                              <MoneyInput value={it.price} onChange={(v) => updateRow(i, { price: v })} aria-label="Unit price" />
+                              {priceMsg && <div className={`bc-field-msg r ${priceMsg.severity}`}>{priceMsg.text}</div>}
+                            </td>
+                            <td><MoneyInput value={it.discount} onChange={(v) => updateRow(i, { discount: v })} aria-label="Discount" /></td>
+                            <td>
+                              <TaxPicker line={it} onChange={(patch) => updateRow(i, patch)} onGoToSettings={() => navigate("/tax")} />
+                            </td>
+                            <td className="r"><span className="bc-cell-amt">{fmtMoney(c.lineTotal)}</span></td>
+                            <td><AccountPicker value={it.acct} accounts={pickerAccounts} onChange={(a) => updateRow(i, { acct: a })} /></td>
+                            <td>
+                              <button type="button" className="bc-row-del" onClick={() => delRow(i)} aria-label="Remove line">{Ico.x}</button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <button type="button" className="bc-add-item" onClick={addRow}>{Ico.plus}Add item</button>
 
-            {/* Totals + tax summary (shared). The PPh explanation sits
-                right next to the numbers (was a separate Tax card). */}
-            {items.length > 0 && (
-              <div className={`total-block${flagClass("tax")}`} data-fx="tax">
-                {entryMode === "detailed" && (
-                  <div className="t-row">
-                    <span className="t-row-lbl">Subtotal</span>
-                    <span className="t-row-val">{fmtNum(subtotal)}</span>
+                <div className="bc-totals">
+                  <div className="bc-trow"><span>Subtotal (Tax Base / DPP)</span><span className="bc-amt">{fmtMoney(grossSum)}</span></div>
+                  <div className="bc-trow"><span>Discount</span><span className={`bc-amt${discSum ? " neg" : ""}`}>{discSum ? `− (${fmtMoney(discSum)})` : "-"}</span></div>
+                  {ppnF > 0 && <div className="bc-trow"><span>PPN ({ppnPct}%)</span><span className="bc-amt pos">+ ({fmtMoney(ppnF)})</span></div>}
+                  <div className="bc-trow strong"><span>Total (Invoice)</span><span className="bc-amt">{fmtMoney(totalF)}</span></div>
+                </div>
+                {pphF > 0 && (
+                  <div className="bc-totals wht">
+                    {Object.entries(pphByF).map(([k, a]) => (
+                      <div className="bc-trow" key={k}>
+                        <span>{TAX_BY_KEY[k].label}{k === "pph05" ? "" : k === "pph21" ? "" : ` (${linePct(k, {})}%)`}</span>
+                        <span className="bc-amt neg">− ({fmtMoney(a)})</span>
+                      </div>
+                    ))}
                   </div>
                 )}
-                <div className="t-row">
-                  <span className="t-row-lbl">DPP</span>
-                  <span className="t-row-val">{fmtNum(dpp)}</span>
-                </div>
-                <div className="t-row grand">
-                  <span className="t-row-lbl">Total</span>
-                  <span className="t-row-val">{fmtNum(total)}</span>
-                </div>
-                {pph > 0 && (
-                  <div className="t-row">
-                    <span className="t-row-lbl">PPh (withheld)</span>
-                    <span className="t-row-val">− {fmtNum(pph)}</span>
+                <div className="bc-net"><span>NET PAYABLE ({cur})</span><span className="bc-amt">{fmtMoney(netPayableF)}</span></div>
+                <div className="bc-ap">
+                  <div className="bc-ap-row">
+                    <span>Account Payable</span>
+                    {vendor
+                      ? <span className="bc-ap-val"><span className="bc-mono-code">{DEFAULT_ACCOUNTS.ap}</span><span className="bc-dot" />{apAcct?.name || "Accounts Payable"}</span>
+                      : <span>-</span>}
                   </div>
-                )}
-                {vendor && <div className="tax-explain">{pphSentence(vendor)}</div>}
-                {pph > 0 && (
-                  <div className="t-row grand">
-                    <span className="t-row-lbl">Net Payable to vendor</span>
-                    <span className="t-row-val">{fmtNum(netPayable)}</span>
-                  </div>
-                )}
+                  {vendor && <div className="bc-ap-note">Need a different AP account? Add it in the vendor's data.</div>}
+                </div>
               </div>
-            )}
-          </div>
+              {!isIdr && rate > 0 && totalF > 0 && (
+                <div className="bc-help">In IDR at {fmtNum(rate)}: total IDR {fmtMoney(total)}, net payable IDR {fmtMoney(netPayable)}.</div>
+              )}
+              {ppnF > 0 && (
+                <div className="bc-fld bc-faktur">
+                  <label htmlFor="bc-faktur">Faktur Pajak Number</label>
+                  <input id="bc-faktur" className="bc-input bc-mono" type="text" value={fakturNo} onChange={(e) => setFakturNo(e.target.value)} placeholder="000.000-00.00000000" />
+                </div>
+              )}
+            </section>
 
-          {/* Tax explanation + Net Payable now live inline in the totals block
-              above, next to the PPh numbers. */}
+            {/* Bank Account — from the vendor master, read-only here. */}
+            <section className="bc-card">
+              <h3 className="bc-card-title">Bank Account</h3>
+              {!vendor && <div className="bc-muted">Pick a vendor above to see the payment account.</div>}
+              {vendor && !vendor.banks?.[0] && (
+                <div className="bc-muted danger">No bank account for {vendor.name} — add one in Vendor Master before posting.</div>
+              )}
+              {vendor?.banks?.[0] && (
+                <div className="bc-kv">
+                  <span>Bank</span><span>{vendor.banks[0].name}</span>
+                  <span>Account Number</span><span className="bc-mono">····{vendor.banks[0].acc.replace(/\D/g, "").slice(-4)}</span>
+                  <span>Account Holder</span><span>{vendor.banks[0].holder}</span>
+                </div>
+              )}
+            </section>
 
-          {/* ── Payment Info ─── Auto-populated from the selected vendor's
-              master record. Read-only here — bank changes happen in
-              Vendor Master. SME feedback: surface this so the FM doesn't
-              re-key bank details every time. */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Payment Info</div>
-            {!vendor && (
-              <div className="bd-rule-note" style={{ fontStyle: "normal", marginTop: 0 }}>
-                Pick a vendor above to see the payment account.
-              </div>
-            )}
-            {vendor && !vendor.banks?.[0] && (
-              <div className="bd-rule-note" style={{ fontStyle: "normal", marginTop: 0, color: "var(--color-danger-text)" }}>
-                No bank account configured for {vendor.name} — add one in Vendor Master before posting.
-              </div>
-            )}
-            {vendor && vendor.banks?.[0] && (
-              <>
-                <div className="drawer-row">
-                  <div className="drawer-label">Bank</div>
-                  <div className="drawer-value">
-                    {vendor.banks[0].name}
-                    {vendor.banks[0].branch && (
-                      <div className="bd-rule-note">{vendor.banks[0].branch}</div>
-                    )}
-                  </div>
-                </div>
-                <div className="drawer-row">
-                  <div className="drawer-label">Account No.</div>
-                  <div className="drawer-value mono">
-                    ····{vendor.banks[0].acc.replace(/\D/g, "").slice(-4)}
-                    <div className="bd-rule-note">{vendor.banks[0].acc}</div>
-                  </div>
-                </div>
-                <div className="drawer-row">
-                  <div className="drawer-label">Account Holder</div>
-                  <div className="drawer-value">{vendor.banks[0].holder}</div>
-                </div>
-                <div className="bd-rule-note" style={{ marginTop: 8, fontStyle: "normal" }}>
-                  Pulled from vendor master · update in Vendor Master if it's changed.
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Attachments */}
-          <div className={`form-sec card${flagClass("attachments")}`} data-fx="attachments">
-            <div className="form-sec-title">Attachments</div>
-            {attachments.length > 0 && (
-              <div className="attach-list">
-                {attachments.map((a, i) => (
-                  <div key={i} className="attach-item">
-                    <div className="attach-icon">
-                      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/></svg>
+            {/* Attachment */}
+            <section className="bc-card" data-fx="attachments">
+              <h3 className="bc-card-title">Attachment</h3>
+              {ATTACH_TYPES.filter((t) => hasType(t.key)).map((t) => (
+                <div key={t.key} className="bc-att-group">
+                  <div className="bc-att-lbl">{t.label}</div>
+                  {attachments.map((a, i) => a.type === t.key && (
+                    <div key={a.name} className="bc-att-file">
+                      <span className="bc-att-ico">{Ico.file}</span>
+                      <button type="button" className="bc-att-name" onClick={() => { setPreviewOpen(true); setPreviewTab(previewTabs.findIndex((x) => x.attach === a)); }}>{a.name}</button>
+                      <span className="bc-att-size"><span className="bc-dot" />{a.size}</span>
+                      <button type="button" className="bc-att-del" onClick={() => delAttach(i)} aria-label={`Remove ${a.name}`}>{Ico.x}</button>
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <div className="attach-name">{a.name}</div>
-                      <div className="attach-size">{a.size}{a.fromOCR ? " · from upload" : ""}</div>
-                    </div>
-                    <button className="attach-rm" onClick={() => delAttach(i)}>
-                      <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  ))}
+                </div>
+              ))}
+              <div className={`bc-att-chips${flagCls("attachments")}`}>
+                {ATTACH_TYPES.map((t) => {
+                  const required = (t.key === "invoice" && !hasInvoice) || (t.key === "faktur" && ppnF > 0 && !hasType("faktur"));
+                  return (
+                    <button type="button" key={t.key} className="bc-att-chip" onClick={() => addAttach(t.key)}>
+                      {Ico.attach}{t.label}{required && <sup className="bc-req">*required</sup>}
                     </button>
+                  );
+                })}
+              </div>
+              <FieldMsg msg={fieldMsgs.attachments} />
+            </section>
+
+            {/* Notes */}
+            <section className="bc-card">
+              <h3 className="bc-card-title">Notes</h3>
+              <textarea aria-label="Notes" className="bc-input bc-textarea" value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} placeholder="Put a note..." />
+              <div className="bc-counter">{notes.length}/1000</div>
+            </section>
+
+            {/* Journal Entry Preview — the same generator Bill Detail uses. */}
+            {total > 0 && (
+              <section className="bc-card" data-fx="gl">
+                <div className="bc-je-head">
+                  <div>
+                    <h3 className="bc-card-title">Journal Entry Preview</h3>
+                    <div className="bc-muted">What this bill will write to the General Ledger when it's posted. This is read-only, edit the fields above to change.</div>
                   </div>
+                  <span className={`bc-balance${balanced ? "" : " off"}`}>{balanced ? "Balanced" : "Out of balance"}</span>
+                </div>
+                <div className="bc-table-box">
+                  <table className="bc-je">
+                    <thead>
+                      <tr><th>Account</th><th className="r">Debit (IDR)</th><th className="r">Credit (IDR)</th></tr>
+                    </thead>
+                    <tbody>
+                      {jeLines.map((l, i) => (
+                        <tr key={i}>
+                          <td><span className="bc-mono-code">{l.account_code}</span><span className="bc-dot" />{l.account_name}</td>
+                          <td className="r bc-amt">{l.side === "DR" ? fmtMoney(l.amount) : "-"}</td>
+                          <td className="r bc-amt">{l.side === "CR" ? fmtMoney(l.amount) : "-"}</td>
+                        </tr>
+                      ))}
+                      <tr className="total">
+                        <td>TOTAL</td>
+                        <td className="r bc-amt">{fmtMoney(totalDr)}</td>
+                        <td className="r bc-amt">{fmtMoney(totalCr)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+          </div>
+          <button type="button" className="bc-to-top" onClick={() => formScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Back to top">{Ico.chevUp}</button>
+        </div>
+
+        {/* Document Preview */}
+        {showPreview && (
+          <>
+            <div className="bc-splitter" aria-hidden><span /></div>
+            <aside className="bc-preview">
+              <div className="bc-preview-head">
+                <div className="bc-preview-title">Document Preview</div>
+                <div className="bc-preview-tools">
+                  <button type="button" className="bc-icon-btn" onClick={() => showToast("Download PDF…")} aria-label="More">{Ico.dots}</button>
+                  <button type="button" className="bc-icon-btn" onClick={() => setPreviewOpen(false)} aria-label="Close preview">{Ico.x}</button>
+                </div>
+              </div>
+              <div className="bc-preview-tabs" role="tablist">
+                {previewTabs.map((t, i) => (
+                  <button type="button" role="tab" key={t.key} aria-selected={t === activeTab}
+                    className={`bc-preview-tab${t === activeTab ? " on" : ""}`} onClick={() => setPreviewTab(i)}>{t.label}</button>
                 ))}
               </div>
-            )}
-            <button className="btn-add-attach" onClick={addAttach}>
-              <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Add attachment
-            </button>
-          </div>
-
-          {/* Notes */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Notes</div>
-            <div className="form-fld">
-              <textarea value={keterangan} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Internal note or description for this bill…" />
-            </div>
-          </div>
-
-          {/* GL Preview — driven by the same previewJournalLines() helper
-              the Bill Detail page uses, so creation and review never
-              disagree on what will post. Phase 5+ adds rule-annotation
-              chips and yellow indicators on low-confidence lines. */}
-          {total > 0 && (
-            <div className={`form-sec card${flagClass("gl")}`} data-fx="gl">
-              <div className="form-sec-title">
-                GL Journal Entry Preview
-                <span className={`bd-je-status${balanced ? " ok" : " err"}`} style={{ marginLeft: 8 }}>
-                  {balanced ? "Balanced" : "Out of balance"}
-                </span>
-                {anyFlag && (
-                  <span className="bd-je-flag" title="One or more lines were generated with low confidence" style={{ marginLeft: 4 }}>⚠</span>
+              <div className="bc-preview-body">
+                {activeTab?.po ? (
+                  <div className="bc-doc bc-doc-po"><PurchaseOrderDocument po={activeTab.po} vendor={vendors.find((v) => v.id === activeTab.po.vendor)} status={activeTab.po.status} /></div>
+                ) : activeTab?.attach?.fromOCR && sourceDoc ? (
+                  <VendorInvoiceDoc doc={sourceDoc} />
+                ) : (
+                  <div className="bc-doc-empty">
+                    {Ico.file}
+                    <div className="bc-doc-empty-name">{activeTab?.label}</div>
+                    <div className="bc-muted">{ATTACH_LABEL[activeTab?.attach?.type] || "Document"} · the file's pages show here in the product.</div>
+                  </div>
                 )}
               </div>
-              <div className="bd-je-hint" style={{ marginBottom: 10 }}>
-                What this bill will write to the General Ledger when it's approved. Read-only — edit the fields above to change.
-              </div>
-              <table className="bd-je-table">
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th className="r">Debit</th>
-                    <th className="r">Credit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {jeLines.map((line, i) => (
-                    <tr key={i} className={line.flag ? `bd-je-row-${line.flag.toLowerCase()}` : ""}>
-                      <td>
-                        <div className="bd-je-line-acct">
-                          <span className="bd-mono bd-je-acct-code">{line.account_code}</span>
-                          <span className="bd-je-acct-name">{line.account_name}</span>
-                        </div>
-                        <div className="bd-rule-note">{line.rule}</div>
-                      </td>
-                      <td className="r mono">{line.side === "DR" ? line.amount.toLocaleString("id-ID") : ""}</td>
-                      <td className="r mono">{line.side === "CR" ? line.amount.toLocaleString("id-ID") : ""}</td>
-                    </tr>
-                  ))}
-                  <tr className="bd-je-total-row">
-                    <td>Total</td>
-                    <td className="r mono">{totalDr.toLocaleString("id-ID")}</td>
-                    <td className="r mono">{totalCr.toLocaleString("id-ID")}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div style={{ height: 20 }} />
-          </div>
-        </div>
-
-        {/* Document side (left) — A4 reconstruction from form data, mirrors
-            the Bill Detail source panel. */}
-        <div className="bd-source">
-          <div className="ap-doc-host">
-          <div className="ap-prev-bar">
-            <div className="ap-prev-lbl">
-              <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
-              Invoice preview (A4)
-            </div>
-            <button className="a4-download-btn" onClick={() => showToast("Download PDF…")}>
-              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Download PDF
-            </button>
-          </div>
-          <div className="a4-doc">
-            <div className="a4-head2">
-              <div className="a4-brand">
-                <div className="a4-brand-name">{vendor?.name || "—"}</div>
-                <div className="a4-brand-tag">Invoice from vendor</div>
-              </div>
-              <div className="a4-head-meta">
-                <div className="a4-head-row"><span className="a4-head-lbl">Invoice</span><span className="a4-head-val">{invNo || "—"}</span></div>
-                <div className="a4-head-row"><span className="a4-head-lbl">Date</span><span className="a4-head-val">{formatDate(date)}</span></div>
-                <div className="a4-head-row"><span className="a4-head-lbl">Due</span><span className="a4-head-val">{formatDate(due)}</span></div>
-                {poNo && <div className="a4-head-row"><span className="a4-head-lbl">PO</span><span className="a4-head-val">{poNo}</span></div>}
-              </div>
-            </div>
-
-            <div className="a4-addr-grid">
-              <div className="a4-addr">
-                <div className="a4-addr-lbl">FROM VENDOR</div>
-                <div className="a4-addr-name">{vendor?.name || "—"}</div>
-                <div className="a4-addr-line">{vendor?.address || ""}</div>
-                {vendor?.tax_id && <div className="a4-addr-line">NPWP {vendor.tax_id}</div>}
-                {vendor?.contact && <div className="a4-addr-line a4-addr-attn">Attn: {vendor.contact}</div>}
-              </div>
-              <div className="a4-addr">
-                <div className="a4-addr-lbl">BILL TO</div>
-                <div className="a4-addr-name">PT Sejahtera Makmur</div>
-                <div className="a4-addr-line">Jl. Sudirman No. 99</div>
-                <div className="a4-addr-line">Jakarta 10220, Indonesia</div>
-                <div className="a4-addr-line">NPWP 12.345.678.9-000.000</div>
-              </div>
-              <div className="a4-addr">
-                <div className="a4-addr-lbl">TERMS</div>
-                <div className="a4-addr-name">{vendor?.payment_terms || "—"}</div>
-                <div className="a4-addr-line a4-addr-muted">Payment via bank transfer</div>
-                {vendor?.banks?.[0] && (
-                  <>
-                    <div className="a4-addr-line" style={{ marginTop: 6 }}>{vendor.banks[0].name} {vendor.banks[0].acc}</div>
-                    <div className="a4-addr-line">a/n {vendor.banks[0].holder}</div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="a4-items2">
-              <table>
-                <thead>
-                  <tr>
-                    <th className="a4-item-num">ITEM</th>
-                    <th>DESCRIPTION</th>
-                    <th className="r">QTY</th>
-                    <th className="r">PRICE</th>
-                    <th className="r">SUBTOTAL</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.filter((it) => it.desc).length === 0 && (
-                    <tr><td colSpan={5} className="empty">Add items in the form on the left</td></tr>
-                  )}
-                  {items.filter((it) => it.desc).map((it, i) => (
-                    <tr key={i}>
-                      <td className="a4-item-num">{String(i + 1).padStart(2, "0")}</td>
-                      <td><div className="a4-item-name">{it.desc}</div></td>
-                      <td className="r mono">{it.qty}</td>
-                      <td className="r mono">{fmtNum(it.price)}</td>
-                      <td className="r mono">{fmtNum((Number(it.qty) || 0) * (Number(it.price) || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="a4-total">
-              <div className="a4-tb">
-                <div className="a4-tr"><span className="lbl">DPP</span><span className="val">{fmtNum(dpp)}</span></div>
-                {pph > 0 && <div className="a4-tr"><span className="lbl">PPh (withholding)</span><span className="val">− {fmtNum(pph)}</span></div>}
-                <div className="a4-tr grand"><span className="lbl">Total</span><span className="val">Rp {fmtNum(total)}</span></div>
-              </div>
-            </div>
-
-            <div className="a4-notes">
-              <div className="a4-notes-lbl">NOTES</div>
-              <div className="a4-notes-body">
-                {keterangan
-                  ? keterangan
-                  : <span className="a4-notes-empty">Please pay before the due date. Include the invoice number in the bank transfer description.</span>}
-              </div>
-            </div>
-
-            <div className="a4-footer">
-              {vendor?.email || "—"} · {vendor?.phone || ""}
-            </div>
-          </div>
-          </div>
-        </div>
+            </aside>
+          </>
+        )}
       </div>
 
-      {/* ── Scanning overlay ─────────────────────────────────────── */}
-      {scanning && (
-        <div className="scan-overlay">
-          <div className="scan-loading-card">
-            <div className="scan-spinner" />
-            <div className="scan-loading-title">Reading the invoice</div>
-            <div className="scan-loading-status">
-              {scanPhase === 0 && "Checking file integrity…"}
-              {scanPhase === 1 && "Extracting invoice data…"}
-              {scanPhase >= 2 && "Matching vendor & PO…"}
-            </div>
-            <div className="scan-progress">
-              <div className="scan-progress-fill" style={{ width: scanPhase === 0 ? "33%" : scanPhase === 1 ? "70%" : "100%" }} />
-            </div>
-            <div className="scan-loading-file">invoice_supplier_elektronik.pdf · 2.4 MB</div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Action bar (mirrors Bill Detail) ──────────────────────── */}
-      <div className="bd-actionbar">
-        <div className="bd-actionbar-note">
-          {!canSaveDraft
-            ? "Pick a vendor and add at least one item to continue"
+      {/* ── Footer ─────────────────────────────────────────────────── */}
+      <div className="bc-footer">
+        <div className="bc-footer-note">
+          {visibleExceptions.length > 0
+            ? <span className="danger">{Ico.danger}Resolve exceptions to submit for review</span>
             : poBlocks
-              ? "Link a purchase order to submit — company policy requires one for this bill"
-            : activeExceptions.length > 0
-              ? `${activeExceptions.length} exception${activeExceptions.length === 1 ? "" : "s"} to resolve before submitting`
-              : "All exceptions resolved — ready to submit"}
+              ? <span className="danger">{Ico.danger}Link a purchase order to submit — company policy requires one</span>
+              : null}
         </div>
-        <div className="bd-actionbar-buttons">
-          <button className="drawer-btn ghost" onClick={() => navigate("/bills")}>Cancel</button>
-          <button className="drawer-btn ghost" onClick={onSaveDraft} disabled={!canSaveDraft}>
-            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v14a2 2 0 01-2 2z"/></svg>
-            Save Draft
-          </button>
-          <button className="drawer-btn primary" onClick={onSubmitForReview} disabled={!canSubmit}>
-            <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-            Submit for Review
-          </button>
+        <div className="bc-footer-btns">
+          <button type="button" className="bc-btn outline danger" onClick={() => navigate("/bills")}>{Ico.x}Cancel</button>
+          <button type="button" className="bc-btn outline" onClick={onSaveDraft} disabled={!canSaveDraft}>{Ico.draft}Save as a Draft</button>
+          <button type="button" className="bc-btn primary" onClick={onSubmitForReview}>{Ico.send}Submit for Review</button>
         </div>
       </div>
 
-      {/* Upload gate — Entry State 1 primary action (PRD Zone 1). Upload is the
-          focused choice; the escape link drops into manual entry. */}
-      {uploadGateOpen && (
-        <>
-          <div className="bd-overlay" onClick={skipToManualEntry} />
-          <div className="bd-modal upload-gate-modal">
-            <div className="bd-modal-head">
-              <div>
-                <div className="bd-modal-title">Upload the invoice</div>
-                <div className="bd-modal-sub">We'll read the document and fill in the bill for you. You review every field before submitting.</div>
-              </div>
-              <button className="bd-modal-close" onClick={skipToManualEntry} aria-label="Close">
-                <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
-            </div>
-            <div className="bd-modal-body">
-              <div className="upload-gate-drop" onClick={chooseUploadFromGate}>
-                <div className="upload-zone-icon">
-                  <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                </div>
-                <div className="upload-zone-title">Drag &amp; drop or click to upload</div>
-                <div className="upload-zone-sub">PDF, PNG, JPG, HEIC up to 20 MB</div>
-                <div style={{ marginTop: 14 }}>
-                  <button type="button" className="upload-zone-cta" onClick={(e) => { e.stopPropagation(); chooseUploadFromGate(); }}>Choose file</button>
-                </div>
-              </div>
-              <button type="button" className="upload-gate-skip" onClick={skipToManualEntry}>
-                Fill in manually — attach a document later →
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {createVendorOpen && (
-        <InlineVendorCreatePanel
-          initialName={createVendorSeedName}
-          vendors={vendors}
-          onCancel={handleCancelCreateVendor}
-          onConfirm={handleCreateVendor}
-        />
-      )}
-
-      {/* No-document confirmation (PRD): a bill with no source document may be
-          submitted only with a written justification, which sets
-          no_document_flag and surfaces in AP Close. */}
+      {/* No-invoice justification (PRD): a bill without its invoice may be
+          submitted only with a written reason, which sets no_document_flag
+          and surfaces in AP Close. */}
       {noDocOpen && (
         <>
           <div className="bd-overlay" onClick={() => setNoDocOpen(false)} />
@@ -1614,30 +1555,21 @@ export default function BillCreatePage() {
             <div className="bd-modal-head">
               <div>
                 <div className="bd-modal-title">Record a no-document justification</div>
-                <div className="bd-modal-sub">This bill has no source document. Add a short justification for the audit trail — it will be flagged for review before close.</div>
+                <div className="bd-modal-sub">This bill has no invoice attached. Add a short justification for the audit trail — it will be flagged for review before close.</div>
               </div>
-              <button className="bd-modal-close" onClick={() => setNoDocOpen(false)} aria-label="Close">
-                <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-              </button>
+              <button className="bd-modal-close" onClick={() => setNoDocOpen(false)} aria-label="Close">{Ico.x}</button>
             </div>
             <div className="bd-modal-body">
               <div className="form-fld">
                 <label>Justification *</label>
-                <textarea
-                  rows={3}
-                  value={noDocJustification}
-                  onChange={(e) => setNoDocJustification(e.target.value)}
-                  placeholder="e.g. Paper receipt lost; vendor refused to issue invoice; emergency cash advance…"
-                  autoFocus
-                />
+                <textarea rows={3} value={noDocJustification} onChange={(e) => setNoDocJustification(e.target.value)}
+                  placeholder="e.g. Paper receipt lost; vendor refused to issue invoice; emergency cash advance…" autoFocus />
                 <div className="bd-rule-note">Required. Stored on the bill and surfaced in AP Close as a no-document bill.</div>
               </div>
             </div>
             <div className="bd-modal-foot">
               <button className="bd-modal-btn ghost" onClick={() => setNoDocOpen(false)}>Cancel</button>
-              <button className="bd-modal-btn primary" disabled={noDocJustification.trim().length < 3} onClick={confirmNoDoc}>
-                Save justification
-              </button>
+              <button className="bd-modal-btn primary" disabled={noDocJustification.trim().length < 3} onClick={confirmNoDoc}>Save justification</button>
             </div>
           </div>
         </>
