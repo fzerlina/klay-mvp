@@ -11,6 +11,7 @@ import { INVOICES } from "../data/seed/invoices";
 import { CUSTOMERS } from "../data/seed/customers";
 import { TODAY, daysSince } from "./clock";
 import { AGE_BUCKETS, ageBucketOf, asOfIso } from "./apAging";
+import { isPosted } from "./invoiceStatus";
 
 export { AGE_BUCKETS };
 
@@ -54,7 +55,9 @@ const receivedBy = (inv, asOf) =>
 // actually still to come by that withholding — the invoice doesn't say.
 export function isArAgingRow(inv, asOf = asOfIso(TODAY)) {
   if (!inv) return false;
-  if (inv.approval === "draft") return false;
+  // Only posted invoices are receivables: Draft, Pending Review, Approved, On
+  // Hold and Canceled have not hit the ledger (approval flow, 9 Dec 2026).
+  if (!isPosted(inv)) return false;
   if ((inv.total || 0) <= 0) return false;
   if (inv.date && inv.date > asOf) return false;
   if (inv.payStatus === "paid" && invoicePaidOn(inv) <= asOf) return false;

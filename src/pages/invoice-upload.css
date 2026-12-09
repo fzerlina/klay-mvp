@@ -1,0 +1,49 @@
+/* Create Invoice — "Upload existing PDF" path. Builds on bill-create.css
+   (bc-), which already matches the near-identical AP design; these are the
+   AR page's extras. Prefix: iu- */
+
+/* Dropzone: drag-over and error states */
+.iu-upload { transition: background var(--transition-fast), border-color var(--transition-fast); }
+.iu-upload.over { background: var(--color-action-wash); border-color: var(--color-action); }
+.iu-upload.err { border-color: var(--color-danger-border); background: var(--color-danger-surface); }
+.iu-upload.err .bc-upload-ico { color: var(--color-danger-text); }
+.iu-err-title { color: var(--color-danger-text); }
+
+/* Header pill on a returned draft */
+.iu-returned-pill {
+  font-size: 12px; line-height: 20px; font-weight: 500;
+  padding: 1px 10px; border-radius: var(--radius-full);
+  background: var(--color-warning-surface); color: var(--color-warning-text); border: 1px solid var(--color-warning-border);
+}
+
+/* Line items: tax chips carry their own remove ✕ */
+.iu-tax-chip { display: inline-flex; align-items: center; gap: 4px; }
+.iu-tax-chip button { display: flex; padding: 0; border: none; background: none; cursor: pointer; color: inherit; opacity: .7; }
+.iu-tax-chip button:hover { opacity: 1; }
+.iu-tax-chip button svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2.4; }
+.iu-lines td { vertical-align: top; }
+
+/* Totals: PPN adds (green), PPh 23 and discount reduce (red) */
+.bc-amt.iu-green { color: var(--color-success-text); }
+.bc-amt.iu-red { color: var(--color-danger-text); }
+
+/* Faktur Pajak card: the label is the card's title */
+.iu-card-lbl.iu-card-lbl { font-size: 16px; line-height: 26px; font-weight: 500; margin-bottom: 8px; }
+
+/* Company Bank Account */
+.iu-title-help { display: inline-flex; align-items: center; gap: 6px; }
+.iu-help-ico { display: inline-flex; color: var(--color-text-tertiary); cursor: help; }
+.iu-help-ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
+.iu-bank-sel { max-width: 420px; }
+
+/* Resizable split: the handle is a real drag target */
+.iu-splitter { cursor: col-resize; }
+.iu-splitter::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 9px; }
+.iu-splitter:hover, .iu-splitter:focus-visible { background: var(--color-action); outline: none; }
+
+/* The uploaded invoice is ours — the company's ink, not the vendor's blue */
+.iu-doc { --doc-ink: #2F5D50; }
+
+/* Discard confirmation */
+.bd-modal-btn.primary.danger { background: var(--color-danger-text); }
+.bd-modal-btn.primary.danger:hover { filter: brightness(.92); background: var(--color-danger-text); }

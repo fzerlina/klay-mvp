@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import Layout, { NoAccess } from "./layout/Layout";
 import { CurrentUserProvider, useCurrentUser } from "./state/CurrentUserContext";
 import { RolesProvider } from "./state/RolesContext";
@@ -25,6 +25,15 @@ import CashFlowPage from "./pages/CashFlowPage";
 import DirectorsSummaryPage from "./pages/DirectorsSummaryPage";
 import InvoicesPage from "./pages/InvoicesPage";
 import InvoiceCreatePage from "./pages/InvoiceCreatePage";
+import InvoiceUploadPage from "./pages/InvoiceUploadPage";
+import InvoiceDetailPage from "./pages/InvoiceDetailPage";
+
+// Create Invoice has two ways in. "Upload existing PDF" opens the production AR
+// form (Figma, 9 Dec 2026); "Create PDF from a template" keeps the template form.
+function NewInvoiceRoute() {
+  const [params] = useSearchParams();
+  return params.get("mode") === "upload" || params.get("edit") ? <InvoiceUploadPage /> : <InvoiceCreatePage />;
+}
 import VendorsPage from "./pages/VendorsPage";
 import VendorCreatePage from "./pages/VendorCreatePage";
 import VendorDetailPage from "./pages/VendorDetailPage";
@@ -200,7 +209,8 @@ export default function App() {
                 <Route path="/ap-aging" element={<Navigate to="/reports/cashflow?tab=ap" replace />} />
                 <Route path="/ap/close" element={<Navigate to="/close" replace />} />
                 <Route path="/invoices" element={<InvoicesPage />} />
-                <Route path="/invoices/new" element={<InvoiceCreatePage />} />
+                <Route path="/invoices/new" element={<NewInvoiceRoute />} />
+                <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
                 <Route path="/vendors" element={<VendorsPage />} />
                 <Route path="/vendors/new" element={<RequireLevel module="ap" level="transact" action="add vendors"><VendorCreatePage /></RequireLevel>} />
                 <Route path="/vendors/:id" element={<VendorDetailPage />} />

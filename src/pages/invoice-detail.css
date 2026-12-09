@@ -1,0 +1,64 @@
+/* Invoice Detail — production AR design (Figma "Account-Receivable", section
+   "Invoice Detail Page", 9 Dec 2026). Builds on bill-detail-prod.css (`bdx-`);
+   only what AR adds lives here, scoped to .ivd. App tokens throughout. */
+
+/* Stepper branch states: On Hold (on Pending Review), Canceled (on Draft) */
+.ivd .bdx-nav .ivd-step-hold .bd-step-dot{background:var(--color-danger-text);color:#fff}
+.ivd .bdx-nav .ivd-step-hold .bd-step-lbl{color:var(--color-danger-text)}
+.ivd .bdx-nav .ivd-step-canceled .bd-step-dot{background:var(--color-text-tertiary);color:#fff}
+.ivd .bdx-nav .ivd-step-canceled .bd-step-lbl{color:var(--color-text-secondary)}
+
+/* Preview divider — drag to resize */
+.ivd-resizer{flex:0 0 12px;position:relative;cursor:col-resize;display:flex;align-items:center;justify-content:center;margin-right:-1px;z-index:1}
+.ivd-resizer span{width:12px;height:24px;border-radius:var(--radius-sm);background:var(--color-surface-raised);border:1px solid var(--color-border-default);box-shadow:var(--shadow-1);position:relative}
+.ivd-resizer span::before,.ivd-resizer span::after{content:"";position:absolute;top:7px;bottom:7px;width:1px;background:var(--color-text-tertiary)}
+.ivd-resizer span::before{left:4px}
+.ivd-resizer span::after{right:4px}
+.ivd-resizer:hover span{border-color:var(--color-action)}
+
+/* Needs Your Attention: clickable cards + resolution line */
+.ivd-attn-click{cursor:pointer;transition:border-color var(--transition-fast)}
+.ivd-attn-click:hover{border-color:var(--color-action-subtle)}
+.ivd-attn-click:focus-visible{outline:2px solid var(--color-action);outline-offset:1px}
+.ivd-attn-res{margin-top:6px;font-size:11px;color:var(--color-success-text)}
+
+/* Rows + cards */
+.ivd-kv-note{grid-column:1/-1;font-size:11px;color:var(--color-text-tertiary);text-align:right}
+.ivd .ivd-link{color:var(--color-action);text-decoration:underline}
+.ivd-card-flag{box-shadow:inset 0 0 0 1px var(--color-warning-border, var(--color-border-default))}
+.ivd-title-help{display:flex;align-items:center;gap:8px}
+.ivd-help{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--color-text-tertiary);font-size:10px;font-weight:600;color:var(--color-text-tertiary);cursor:help}
+.ivd-empty{padding:12px;font-size:13px;color:var(--color-text-tertiary)}
+.ivd-fx{margin-top:2px;font-size:11px;font-weight:400;color:var(--color-text-tertiary)}
+.ivd .bdx-tot.net.ivd-net-rule{border-top:1px solid var(--color-border-default);margin:4px -12px 0;padding:4px 12px}
+
+/* Footer note */
+.ivd-bar-note{color:var(--color-text-tertiary)}
+.ivd-bar-note.hold{color:var(--color-danger-text)}
+
+/* Modals (shell from invoice-create.css .modal-*) */
+.ivd-modal{position:relative;width:420px}
+.ivd-modal-x{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:none;border-radius:var(--radius-sm);background:none;color:var(--color-text-tertiary);cursor:pointer}
+.ivd-modal-x:hover{background:var(--color-surface-sunken);color:var(--color-text-primary)}
+.ivd-modal-x svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.ivd-modal-ico{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;margin-bottom:16px;background:var(--color-action-wash);color:var(--color-action)}
+.ivd-modal-ico.danger{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.ivd-modal-ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.ivd-modal-title{font-family:var(--font-sans);font-size:18px;line-height:26px;font-weight:500;color:var(--color-text-primary);margin-bottom:4px}
+.ivd-modal-flag{font-size:13px;font-weight:600;color:var(--color-text-primary);margin:-8px 0 12px}
+.ivd-choices{display:flex;gap:8px;flex-wrap:wrap}
+.ivd-choice{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--color-border-default);background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);cursor:pointer}
+.ivd-choice:hover{border-color:var(--color-action-subtle)}
+.ivd-choice.on{background:var(--color-action-wash);border-color:var(--color-action-subtle);color:var(--color-action);font-weight:500}
+.ivd .modal-confirm:disabled{background:var(--color-surface-gray);cursor:not-allowed}
+.ivd .modal-confirm.ivd-danger{background:var(--color-danger-text)}
+
+/* Rendered invoice document */
+.ivd-doc-title{font-family:var(--font-sans);font-size:20px;font-weight:700;letter-spacing:.08em;color:var(--color-success-text);text-align:right;margin-bottom:4px}
+.ivd-doc-chip{display:inline-flex;align-self:flex-end;margin-top:4px;height:16px;padding:0 6px;border-radius:999px;font-size:9px;background:var(--color-warning-surface);color:var(--color-warning-text)}
+.ivd-doc-chip.paid{background:var(--color-success-surface);color:var(--color-success-text)}
+.ivd-doc-meta{background:var(--color-success-surface);border-radius:var(--radius-sm);padding:8px 10px;font-size:10px}
+.ivd-doc-meta div{display:flex;justify-content:space-between;gap:12px;line-height:16px}
+.ivd-doc-meta div span:first-child{color:var(--color-success-text)}
+.ivd-doc-pph{margin-top:6px;font-size:9.5px;font-style:italic;color:var(--color-text-tertiary);text-align:right}
+.ivd-doc-foot{border-top:1px solid var(--color-border-default)}
