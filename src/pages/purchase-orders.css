@@ -1,81 +1,24 @@
-/* Purchase orders — list, form and detail (pages/PurchaseOrder*.jsx). Builds
-   on invoices-ledger.css (lg-*), the JE form (jef-*) and JE detail (jed-*). */
+/* Purchase orders — list, form and detail (pages/PurchaseOrder*.jsx). Since
+   9 Dec 2026 they follow the Bills pages: bills-list.css (bl-*), bill-create.css
+   (bc-*) and bill-detail-prod.css (bdx-*); only the PO-specific bits are here. */
 
 /* ── List ─────────────────────────────────────────────────────────────── */
-.lg-card.lg-table-po .lg-row,
-.lg-card.lg-table-po .lg-col-header{grid-template-columns:128px minmax(180px,1fr) 92px 92px 128px 170px 140px;column-gap:12px}
-/* Narrow screens: drop Delivery (it is on the PO) so the vendor keeps its room */
-@media (max-width:1180px){
-  .lg-card.lg-table-po .lg-row,
-  .lg-card.lg-table-po .lg-col-header{grid-template-columns:120px minmax(160px,1fr) 88px 120px 150px 128px}
-  .lg-card.lg-table-po .lg-row > :nth-child(4),
-  .lg-card.lg-table-po .lg-col-header > :nth-child(4){display:none}
-}
-.lg-card.lg-table-po .lg-col-header > :nth-child(5),
-.lg-card.lg-table-po .lg-cell-total{padding-right:8px}
-.po-vendor-cell{min-width:0}
-.po-vendor-name{font-size:14px;line-height:22px;color:var(--color-text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.po-vendor-memo{font-size:12px;line-height:20px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.po-bill-cell{display:flex;flex-direction:column;gap:4px;min-width:0}
 .po-bar{height:6px;border-radius:999px;background:var(--color-surface-sunken);overflow:hidden}
 .po-bar-fill{display:block;height:100%;border-radius:999px;background:var(--color-action)}
 .po-bar-fill.full{background:var(--success-text,#1B7A46)}
 .po-bar-fill.over{background:var(--color-danger-text)}
-.po-bill-meta{display:flex;flex-direction:column;font-size:12px;line-height:18px;color:var(--color-text-secondary)}
-.po-bill-await{color:var(--warning-text);font-size:11px}
-.po-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
-.po-sub{font-size:11px;line-height:16px;color:var(--color-text-tertiary)}
-.po-sub.mine{color:var(--color-action);font-weight:600}
-.po-sub.warn{color:var(--color-danger-text)}
-.po-mine{margin-left:2px;padding:0 7px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;line-height:18px;font-weight:600}
-.po-new-pop{min-width:260px}
-.po-new-stub{flex-direction:column;align-items:flex-start !important;gap:2px}
-.po-soon{font-size:11px;color:var(--color-text-tertiary)}
 
 /* ── Form ─────────────────────────────────────────────────────────────── */
-.pof-grid{display:grid;grid-template-columns:minmax(0,1.6fr) 150px 150px 150px;gap:12px;align-items:start}
-.pof-grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
-.pof-vendor-meta{font-size:12px;line-height:20px;color:var(--color-text-tertiary);margin-top:2px}
-.pof-row{display:grid;grid-template-columns:24px minmax(220px,2.2fr) 84px 70px 130px 64px 150px 120px 28px;gap:8px;align-items:center}
-.pof-row-head{font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-tertiary);padding-bottom:4px}
-.pof-row .num,.pof-row input.num{text-align:right}
-.pof-line{padding:6px 0;border-bottom:1px dashed var(--color-border-default)}
-.pof-line:last-child{border-bottom:none}
-.pof-line-sub{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;margin-top:6px}
-.pof-line-sub > div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .pof-kind{display:inline-flex;border:1px solid var(--color-border-default);border-radius:999px;overflow:hidden}
 .pof-kind button{border:none;background:transparent;font-family:var(--font-sans);font-size:11px;line-height:18px;padding:2px 10px;color:var(--color-text-tertiary);cursor:pointer}
 .pof-kind button.on{background:var(--color-action-wash);color:var(--color-action);font-weight:600}
-.pof-sel{font-family:var(--font-sans);font-size:12px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:4px 8px;background:var(--color-surface-raised);color:var(--color-text-primary);min-width:220px}
-.pof-amount{font-family:var(--font-mono);font-size:12px;text-align:right;color:var(--color-text-primary)}
-.pof-totals{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-top:12px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
-.pof-totals div{display:flex;gap:24px;min-width:300px;justify-content:space-between}
-.pof-totals strong{font-family:var(--font-mono);color:var(--color-text-primary)}
-.pof-totals .muted{color:var(--color-text-tertiary)}
-.pof-totals .grand{font-size:14px;border-top:1px solid var(--color-border-default);padding-top:4px;margin-top:2px}
 .pof-approval{margin-top:2px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
 .pof-approval strong{color:var(--color-text-primary)}
 .pof-approval ul{margin:4px 0 0;padding-left:18px;color:var(--color-text-tertiary)}
-.pof-reapproval{margin-bottom:14px;padding:10px 14px;border-radius:var(--radius-md);background:var(--warning-surface);border:1px solid var(--warning-border);color:var(--warning-text);font-size:12px;line-height:20px}
-.pof-reapproval.ok{background:var(--color-surface-sunken);border-color:var(--color-border-default);color:var(--color-text-secondary)}
-.pof-locked{font-size:12px;color:var(--color-text-tertiary)}
 
 /* ── Detail ───────────────────────────────────────────────────────────── */
-.pod-callout{margin:0 0 14px;padding:12px 16px;border-radius:var(--radius-md);border:1px solid var(--color-border-default);background:var(--color-surface-raised);font-size:14px;line-height:22px;color:var(--color-text-secondary)}
-.pod-callout strong{color:var(--color-text-primary)}
-.pod-callout.warn{background:var(--warning-surface);border-color:var(--warning-border);color:var(--warning-text)}
-.pod-callout.danger{background:var(--color-danger-surface);border-color:var(--color-danger-text);color:var(--color-danger-text)}
-.pod-callout.action{background:var(--color-action-wash);border-color:var(--color-action-subtle);color:var(--color-text-primary)}
-.pod-callout-note{display:block;margin-top:4px;font-style:italic}
-.pod-tabs{display:flex;gap:4px;margin-bottom:12px}
-.pod-tab{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--color-border-default);background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);cursor:pointer}
-.pod-tab.on{background:var(--color-action-wash);border-color:var(--color-action-subtle);color:var(--color-action);font-weight:600}
 .pod-billing-top{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;line-height:20px;color:var(--color-text-secondary);margin-bottom:6px}
 .pod-billing-top strong{font-family:var(--font-mono);font-size:14px;color:var(--color-text-primary)}
-.pod-bill-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--color-border-default);font-size:12px;line-height:20px}
-.pod-bill-row:first-of-type{border-top:none}
-.pod-bill-row .mono{font-family:var(--font-mono)}
-.pod-bill-amt{display:flex;flex-direction:column;align-items:flex-end}
 .pod-appr-req{font-size:12px;line-height:20px;color:var(--color-text-secondary)}
 .pod-appr-req div{padding-left:10px;border-left:2px solid var(--color-border-default);margin:2px 0}
 .pod-appr-req div.add{border-left-color:var(--color-action)}
@@ -84,13 +27,9 @@
 .pod-signer-dot{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;border:1px solid var(--color-border-default);color:var(--color-text-tertiary);flex-shrink:0}
 .pod-signer.done .pod-signer-dot{background:var(--success-surface);border-color:var(--success-border);color:var(--success-text)}
 .pod-signer-when{color:var(--color-text-tertiary)}
-.pod-doc-wrap{background:var(--color-surface-sunken);border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:18px;display:flex;justify-content:center;overflow:auto}
-.pod-doc-wrap .a4-doc{max-width:720px;width:100%}
-.pod-doc-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;font-size:12px;color:var(--color-text-tertiary)}
 .pod-lang{display:inline-flex;border:1px solid var(--color-border-default);border-radius:999px;overflow:hidden}
 .pod-lang button{border:none;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;padding:3px 12px;cursor:pointer;color:var(--color-text-secondary)}
 .pod-lang button.on{background:var(--color-action-wash);color:var(--color-action);font-weight:600}
-.pod-prev{font-size:12px;color:var(--color-text-tertiary);text-decoration:line-through}
 
 /* Reason dialog (reject / close / cancel) */
 .pod-dialog-back{position:fixed;inset:0;background:rgba(8,7,6,.32);display:flex;align-items:center;justify-content:center;z-index:200}
@@ -108,32 +47,64 @@
 .a4-sign-stamp{position:absolute;right:6px;bottom:6px;font-size:8px;color:#aaa;border:1px dashed #ccc;border-radius:50%;width:38px;height:38px;display:flex;align-items:center;justify-content:center;text-align:center}
 .a4-sign-name{font-weight:600;color:#222}
 .a4-sign-when{color:#777}
-.pod-doc-bar .drawer-btn{flex:none;width:auto}
 
-/* Bill form — PO link notes (pages/BillCreatePage.jsx) */
-.bc-po-note{display:block;margin-top:4px;font-size:12px;line-height:18px;color:var(--color-text-tertiary)}
-.bc-po-note.warn{color:var(--warning-text)}
-.bc-po-note.block{color:var(--color-danger-text)}
-
-/* Form on the New Invoice layout (bd-create + itf-*) — PO-only pieces */
-.pof-page .bd-form-body .pod-callout,.pof-page .bd-form-body .pof-reapproval{font-size:12px;line-height:20px}
-.pof-page .itf-row-body select.pof-invalid,.pof-page .itf-row-body input.pof-invalid,
-.pof-items input.pof-invalid,.pof-items select.pof-invalid{border-color:var(--color-danger-text)}
-.pof-items table{table-layout:fixed}
-.pof-items tbody tr.pof-tr-main td{border-bottom:none;padding-bottom:2px}
-.pof-items tbody tr.pof-tr-mid td{border-bottom:none;padding-top:2px;padding-bottom:2px}
-.pof-items tbody tr.pof-tr-sub td{padding-top:4px;padding-bottom:10px}
-.pof-line-book{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pof-book-field{flex:1;min-width:240px;max-width:380px}
-.pof-items .pof-kind button{height:auto;width:auto;border:none}
-.pof-items .btn-del-row[disabled]{opacity:.35;cursor:not-allowed}
-.pof-hint-tight{margin:0}
-.pof-page .attach-name a{color:inherit;text-decoration:none}
-.pof-page .attach-name a:hover{text-decoration:underline}
-.pof-page .a4-download-btn[disabled]{opacity:.55;cursor:not-allowed}
-/* Qty · Unit · Unit price · Disc · Tax under the description: the form column is
-   too narrow for them as table columns. */
-.pof-qty-grid{display:grid;grid-template-columns:52px 60px minmax(0,1.2fr) 52px minmax(0,1.5fr);gap:6px}
-.pof-mini{display:flex;flex-direction:column;gap:2px;font-size:10px;line-height:16px;font-weight:700;text-transform:uppercase;color:var(--color-text-tertiary);min-width:0}
 /* The DRAF watermark sits on the sheet, not the page around it */
 .po-doc{position:relative;overflow:hidden}
+
+/* ── List on the Bills pattern (bills-list.css bl-*, 9 Dec 2026) ────────── */
+.bl-page.pol-page{--bl-cols:32px minmax(130px,1fr) minmax(150px,1.6fr) 104px 112px 140px minmax(120px,1fr) minmax(116px,1fr) 56px}
+.pol-page .bl-grid{min-width:1064px}
+.pol-split{position:relative;display:inline-flex}
+.pol-split-main{border-top-right-radius:0;border-bottom-right-radius:0}
+.pol-split-caret{padding:0 8px;border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid rgba(255,255,255,.28)}
+.pol-new-menu{top:calc(100% + 4px);right:0;min-width:260px}
+.pol-stub{flex-direction:column;align-items:flex-start!important;gap:2px;color:var(--color-text-disabled)!important;cursor:not-allowed!important}
+.pol-stub:hover{background:none!important}
+.pol-soon{font-size:11px;color:var(--color-text-tertiary)}
+.pol-mine{padding:0 7px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;line-height:16px;font-weight:600}
+.pol-memo{display:block;margin-top:2px;font-size:12px;line-height:18px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pol-sub{font-size:11px;line-height:14px;color:var(--color-text-tertiary);padding-left:6px}
+.pol-sub.mine{color:var(--color-action);font-weight:600}
+.pol-sub.warn{color:var(--color-danger-text)}
+.pol-dash{line-height:20px;color:var(--color-text-tertiary)}
+.pol-billed{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:7px}
+.pol-billed-meta{font-size:11px;line-height:14px;color:var(--color-text-secondary)}
+.pol-billed-await{font-size:11px;line-height:14px;color:var(--color-warning-text)}
+.bl-pill.closed{background:var(--color-surface-sunken-dark);color:var(--color-text-primary)}
+.bl-pill.cancelled{background:var(--color-danger-surface);color:var(--color-danger-text)}
+
+/* ── Detail on the Bill Detail pattern (bill-detail-prod.css bdx-*, 9 Dec 2026) ── */
+.pod-page .pod-billing-top{margin:0 0 8px;font-size:13px}
+.pod-page .pod-appr-req{font-size:13px}
+.pod-page .pod-signer{font-size:13px}
+.pod-status-note{padding:12px 16px;border-radius:var(--radius-lg);background:var(--color-surface-raised);font-size:13px;line-height:20px;color:var(--color-text-secondary);flex-shrink:0}
+.pod-status-note.cancelled{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.pod-muted{font-size:13px;color:var(--color-text-tertiary)}
+.pod-empty{margin-top:12px;font-size:13px;color:var(--color-text-tertiary)}
+.pod-link{padding:0;border:none;background:none;font:inherit;color:var(--color-action);cursor:pointer;text-align:left}
+.pod-link:hover{text-decoration:underline}
+.pod-link.mono{font-family:var(--font-mono);font-size:12.5px}
+.pod-item-desc{max-width:150px}
+.pod-preview-hint{margin:-6px 0 10px;font-size:12px;color:var(--color-text-tertiary)}
+.pod-page .pod-lang{margin-right:4px}
+.pod-page .pod-lang button{padding:2px 10px;font-size:11px}
+.pod-doc-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:48px 16px;border:1px dashed var(--color-border-default);border-radius:var(--radius-lg);background:var(--color-surface-raised);text-align:center}
+.pod-doc-empty svg{width:28px;height:28px;fill:none;stroke:var(--color-text-tertiary);stroke-width:1.2}
+.pod-doc-empty-name{font-size:13px;font-weight:500;color:var(--color-text-primary)}
+.pod-doc-empty a{font-size:12px;color:var(--color-action)}
+.pod-bar-note{color:var(--color-text-tertiary)}
+.bdx-nav .bd-step-active.pod-step-cancel .bd-step-dot{background:var(--color-danger-text)}
+.bdx-nav .bd-step-active.pod-step-cancel .bd-step-lbl{color:var(--color-danger-text)}
+
+/* ── Form on the Create Bill pattern (bill-create.css bc-*, 9 Dec 2026) ── */
+.pof-grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 12px}
+.pof-span3{grid-column:1/-1}
+.pof-banner.warn{background:var(--color-warning-surface);color:var(--color-warning-text)}
+.pof-banner.danger{background:var(--color-danger-surface);color:var(--color-danger-text)}
+.pof-book .bc-native-sel,.pof-book{min-width:0}
+.pof-page .bc-row-del[disabled]{opacity:.35;cursor:not-allowed;background:none}
+.pof-att-chip{cursor:pointer}
+.pof-open-file{font-size:12px;color:var(--color-action)}
+.pof-page .pof-approval{font-size:13px;line-height:20px;margin:0}
+.pof-page .pod-preview-hint{margin:0 0 10px}
+.pof-page .pod-lang button{padding:2px 10px;font-size:11px}

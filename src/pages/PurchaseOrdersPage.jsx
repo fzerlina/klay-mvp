@@ -4,75 +4,244 @@ import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
-import { formatDate } from "../lib/format";
+import { formatDateEn } from "../lib/format";
+import { TODAY } from "../lib/clock";
 import {
-  BILLING_LABEL, PO_STATUS_BADGE, PO_STATUS_LABEL, canSignPo, effectiveStatus, poBilling, poTotals,
+  BILLING_LABEL, PO_STATUS_LABEL, canSignPo, effectiveStatus, poBilling, poTotals,
 } from "../lib/purchaseOrders";
 import "./modules.css";
 import "./invoices-ledger.css";
-import "../components/journal-template-menu.css";
+import "./bills-list.css";
 import "./purchase-orders.css";
 
 // Payables › Purchase orders (prototype, 8 Dec 2026 — docs/research/purchase-order §6).
+// 9 Dec 2026: same pattern and layout as the Bills list (production AP design):
+// header + subtitle, tabs, search / Filter drawer / Sort, grid table with
+// selection, pagination and the dark footer.
 //
 // Two status dimensions, side by side and never merged: the record's status
 // (Draft → Waiting approval → Open → Closed / Cancelled) and how much of it is
 // billed. Billed counts approved bills only; a bill still waiting approval
 // shows as "awaiting" under the bar.
 
-const fmtRp = (n) => Math.round(n || 0).toLocaleString("id-ID");
+const fmtIdr = (n) => Number(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatDate = (input) => { const s = formatDateEn(input); return /^\d\s/.test(s) ? "0" + s : s; };
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const TODAY_ISO = isoDay(TODAY);
 
 const TABS = [
   { k: "all", lbl: "All" },
   { k: "draft", lbl: "Draft" },
-  { k: "pending", lbl: "Waiting approval" },
+  { k: "pending", lbl: "Waiting Approval" },
   { k: "open", lbl: "Open" },
   { k: "closed", lbl: "Closed" },
 ];
+// The approver's own view: what's waiting on them first.
+const REVIEWER_TABS = ["pending", "open", "closed"];
 
-function NewPoButton({ disabled, onNew }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+const PILL = { draft: "draft", pending: "review", open: "approved", closed: "closed", cancelled: "cancelled" };
+
+const SORT_LABELS = {
+  "date-desc": "Newest first",
+  "date-asc": "Oldest first",
+  "delivery-asc": "Delivery soonest",
+  "total-desc": "Highest amount",
+  "total-asc": "Lowest amount",
+  "vendor-asc": "Vendor A-Z",
+  "vendor-desc": "Vendor Z-A",
+};
+
+const EMPTY_FILTERS = { vendors: new Set(), billing: new Set(), minAmount: "", maxAmount: "", dateField: "date", dateMode: "range", dateFrom: "", dateTo: "" };
+const isEmptyFilter = (f) => f.vendors.size === 0 && f.billing.size === 0 && f.minAmount === "" && f.maxAmount === "" && f.dateFrom === "" && f.dateTo === "";
+const filterCountOf = (f) => (f.vendors.size ? 1 : 0) + (f.billing.size ? 1 : 0) + (f.minAmount !== "" || f.maxAmount !== "" ? 1 : 0) + (f.dateFrom || f.dateTo ? 1 : 0);
+
+function useClickOutside(ref, onClose) {
   useEffect(() => {
-    if (!open) return undefined;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+  }, [ref, onClose]);
+}
+
+function CreatePoButton({ onNew }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useClickOutside(ref, () => setOpen(false));
   return (
-    <div className="jtm-split" ref={ref}>
-      <button className="lg-btn-brand jtm-split-main" disabled={disabled} onClick={onNew}
-        title={disabled ? "Your role can view purchase orders but not raise them" : "Raise a purchase order"}>
-        <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        New PO
+    <div className="pol-split" ref={ref}>
+      <button type="button" className="bl-btn primary pol-split-main" onClick={onNew}>
+        <svg viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10"/></svg>
+        Create PO
       </button>
-      <button className="lg-btn-brand jtm-split-caret" disabled={disabled} aria-label="More ways to start a PO" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" /></svg>
+      <button type="button" className="bl-btn primary pol-split-caret" aria-label="More ways to start a PO" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <svg viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
       </button>
       {open && (
-        <div className="lg-popover po-new-pop" role="menu">
-          <div className="lg-popover-list">
-            <button className="lg-popover-item" role="menuitem" onClick={() => { setOpen(false); onNew(); }}>Blank PO</button>
-            <button className="lg-popover-item po-new-stub" role="menuitem" disabled>
-              <span>From an approved request</span>
-              <span className="po-soon">Comes with Purchase Requests</span>
-            </button>
-          </div>
+        <div className="bl-menu pol-new-menu" role="menu">
+          <button type="button" className="bl-menu-item" role="menuitem" onClick={() => { setOpen(false); onNew(); }}>Blank PO</button>
+          <button type="button" className="bl-menu-item pol-stub" role="menuitem" disabled>
+            <span>From an approved request</span>
+            <span className="pol-soon">Comes with Purchase Requests</span>
+          </button>
         </div>
       )}
     </div>
   );
 }
 
-function BillingCell({ b, status }) {
-  if (status === "draft" || status === "pending" || status === "cancelled") return <span className="lg-cell-em-dash">—</span>;
+function SortPopover({ value, onPick, onReset, onClose }) {
+  const ref = useRef(null);
+  useClickOutside(ref, onClose);
   return (
-    <div className="po-bill-cell" title={`Rp ${fmtRp(b.billed)} of Rp ${fmtRp(b.ordered)} billed (DPP)`}>
-      <div className="po-bar"><span className={`po-bar-fill ${b.state}`} style={{ width: `${b.pct}%` }} /></div>
-      <div className="po-bill-meta">
-        <span>{BILLING_LABEL[b.state]}{b.state === "partial" ? ` · ${b.pct}%` : ""}</span>
-        {b.awaiting > 0 && <span className="po-bill-await">+ Rp {fmtRp(b.awaiting)} awaiting</span>}
+    <div className="bl-menu bl-sort-menu" ref={ref} role="menu">
+      <div className="bl-menu-title">Sort By</div>
+      {Object.entries(SORT_LABELS).map(([k, lbl]) => (
+        <button type="button" role="menuitemradio" aria-checked={value === k} key={k} className={`bl-menu-item${value === k ? " selected" : ""}`} onClick={() => onPick(k)}>
+          {lbl}
+          {value === k && <svg className="bl-menu-check" viewBox="0 0 12 12" aria-hidden><polyline points="2 6 5 9 10 3"/></svg>}
+        </button>
+      ))}
+      <div className="bl-menu-foot">
+        <button type="button" className="bl-menu-reset" onClick={onReset}>Reset to default</button>
       </div>
+    </div>
+  );
+}
+
+function RowMenu({ row, onClose, onAction, canTransact, canBill }) {
+  const ref = useRef(null);
+  useClickOutside(ref, onClose);
+  const { status } = row;
+  return (
+    <div className="bl-menu bl-row-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="bl-menu-item" onClick={() => onAction("view", row)}>View PO</button>
+      {canTransact && (status === "draft" || status === "open") && <button type="button" className="bl-menu-item" onClick={() => onAction("edit", row)}>Edit</button>}
+      {row.myTurn && <button type="button" className="bl-menu-item" onClick={() => onAction("approve", row)}>Approve</button>}
+      {canBill && status === "open" && <button type="button" className="bl-menu-item" onClick={() => onAction("bill", row)}>Record a bill</button>}
+    </div>
+  );
+}
+
+// Right-side Filter drawer — the Bills drawer, with billing state in place of
+// exceptions / tier and PO date / delivery date as the date fields.
+function FilterDrawer({ values, onChange, vendors: vendorList, onClose }) {
+  const [draft, setDraft] = useState(values);
+  const [vendorSearch, setVendorSearch] = useState("");
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const update = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  const toggleIn = (key, id) => setDraft((d) => {
+    const next = new Set(d[key]);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return { ...d, [key]: next };
+  });
+  const quick = (days) => {
+    const from = new Date(TODAY); from.setDate(TODAY.getDate() - days);
+    update({ dateMode: "range", dateFrom: isoDay(days === 0 ? TODAY : from), dateTo: TODAY_ISO });
+  };
+  const filteredV = vendorList.filter((v) => !vendorSearch || v.name.toLowerCase().includes(vendorSearch.toLowerCase()));
+  const canApply = !(isEmptyFilter(draft) && isEmptyFilter(values));
+  const single = draft.dateMode !== "range";
+
+  return (
+    <>
+      <div className="bl-drawer-backdrop" onClick={onClose} aria-hidden />
+      <aside className="bl-drawer" role="dialog" aria-label="Filter purchase orders">
+        <div className="bl-drawer-hd">
+          <span>Filter</span>
+          <button type="button" className="bl-drawer-x" onClick={onClose} aria-label="Close filter">
+            <svg viewBox="0 0 14 14" aria-hidden><path d="M3 3l8 8M11 3l-8 8"/></svg>
+          </button>
+        </div>
+        <div className="bl-drawer-body">
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Vendor</div>
+            <div className={`bl-fsearch${vendorSearch ? " filled" : ""}`}>
+              <svg viewBox="0 0 14 14" aria-hidden><circle cx="6" cy="6" r="4"/><path d="M9 9l3 3"/></svg>
+              <input value={vendorSearch} onChange={(e) => setVendorSearch(e.target.value)} placeholder="Search Vendor" aria-label="Search vendor" />
+              {vendorSearch && <button type="button" className="bl-fsearch-x" onClick={() => setVendorSearch("")} aria-label="Clear vendor search">×</button>}
+            </div>
+            {filteredV.length === 0 ? (
+              <div className="bl-fempty">
+                <div className="bl-fempty-t">No results for "{vendorSearch}"</div>
+                <div className="bl-fempty-s">No vendors match your search. Try different keywords.</div>
+              </div>
+            ) : (
+              <div className="bl-flist">
+                {filteredV.map((v) => (
+                  <label key={v.id} className="bl-fcheck">
+                    <input type="checkbox" checked={draft.vendors.has(v.id)} onChange={() => toggleIn("vendors", v.id)} />
+                    <span>{v.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Billing</div>
+            <div className="bl-chips">
+              {Object.entries(BILLING_LABEL).map(([k, lbl]) => (
+                <button type="button" key={k} aria-pressed={draft.billing.has(k)} className={`bl-chip${draft.billing.has(k) ? " on" : ""}`} onClick={() => toggleIn("billing", k)}>{lbl}</button>
+              ))}
+            </div>
+          </section>
+
+          <section className="bl-fsec">
+            <div className="bl-fsec-lbl">Amount Range</div>
+            <div className="bl-frange">
+              <input type="number" className="bl-finput mono" placeholder="000" aria-label="Minimum amount" value={draft.minAmount} onChange={(e) => update({ minAmount: e.target.value })} />
+              <span>-</span>
+              <input type="number" className="bl-finput mono" placeholder="000" aria-label="Maximum amount" value={draft.maxAmount} onChange={(e) => update({ maxAmount: e.target.value })} />
+            </div>
+          </section>
+
+          <section className="bl-fsec">
+            <div className="bl-fsec-row">
+              <div className="bl-fsec-lbl">Date</div>
+              <div className="bl-seg" role="group" aria-label="Date field">
+                <button type="button" className={draft.dateField === "date" ? "on" : ""} onClick={() => update({ dateField: "date" })}>PO Date</button>
+                <button type="button" className={draft.dateField === "delivery" ? "on" : ""} onClick={() => update({ dateField: "delivery" })}>Delivery Date</button>
+              </div>
+            </div>
+            <select className="bl-finput bl-fselect" aria-label="Date condition" value={draft.dateMode} onChange={(e) => update({ dateMode: e.target.value, dateTo: e.target.value === "range" ? draft.dateTo : "" })}>
+              <option value="range">range</option>
+              <option value="is">is</option>
+              <option value="before">before</option>
+              <option value="after">after</option>
+            </select>
+            <div className="bl-frange">
+              <input type="date" className="bl-finput" aria-label={single ? "Date" : "From date"} value={draft.dateFrom} onChange={(e) => update({ dateFrom: e.target.value })} />
+              {!single && <span>-</span>}
+              {!single && <input type="date" className="bl-finput" aria-label="To date" value={draft.dateTo} onChange={(e) => update({ dateTo: e.target.value })} />}
+            </div>
+            <div className="bl-chips sm">
+              <button type="button" className="bl-chip" onClick={() => quick(0)}>Today</button>
+              <button type="button" className="bl-chip" onClick={() => quick(7)}>Last 7 Days</button>
+              <button type="button" className="bl-chip" onClick={() => quick(30)}>Last 30 Days</button>
+            </div>
+          </section>
+        </div>
+        <div className="bl-drawer-ft">
+          <button type="button" className="bl-link" onClick={() => setDraft(EMPTY_FILTERS)}>Reset filter</button>
+          <button type="button" className="bl-btn primary" disabled={!canApply} onClick={() => { onChange(draft); onClose(); }}>Apply Filter</button>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function BilledCell({ b, status }) {
+  if (status === "draft" || status === "pending" || status === "cancelled") return <span className="pol-dash">-</span>;
+  return (
+    <div className="pol-billed" title={`IDR ${fmtIdr(b.billed)} of IDR ${fmtIdr(b.ordered)} billed (DPP)`}>
+      <div className="po-bar"><span className={`po-bar-fill ${b.state}`} style={{ width: `${b.pct}%` }} /></div>
+      <div className="pol-billed-meta">{BILLING_LABEL[b.state]}{b.state === "partial" ? ` · ${b.pct}%` : ""}</div>
+      {b.awaiting > 0 && <div className="pol-billed-await">+ IDR {fmtIdr(b.awaiting)} awaiting</div>}
     </div>
   );
 }
@@ -80,22 +249,46 @@ function BillingCell({ b, status }) {
 export default function PurchaseOrdersPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { pos } = usePurchaseOrders();
+  const { pos, approvePo } = usePurchaseOrders();
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { user, hasCapability } = useCurrentUser();
-  const [q, setQ] = useState("");
-  const tab = params.get("tab") || "all";
   const canRaise = hasCapability("purchasing.transact");
+  const canApprove = hasCapability("purchasing.approve");
+  const canBill = hasCapability("ap.transact");
+  const isReviewer = canApprove && !canRaise;
+
+  const [q, setQ] = useState("");
+  const [sortChoice, setSortChoice] = useState(null);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [checked, setChecked] = useState(() => new Set());
+  const [menuFor, setMenuFor] = useState(null);
+  const [pageSize, setPageSize] = useState(20);
+  const [page, setPage] = useState(1);
+  const [rowsMenuOpen, setRowsMenuOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(""), 2400);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const tabs = isReviewer ? TABS.filter((t) => REVIEWER_TABS.includes(t.k)) : TABS;
+  const tab = params.get("tab") || (isReviewer ? "pending" : "all");
+  const sort = sortChoice || "date-desc";
 
   const rows = useMemo(() => pos.map((po) => {
     const billing = poBilling(po, bills);
     const status = effectiveStatus(po, billing);
     const signed = (po.approvals || []).filter((a) => a.round === po.round).length;
+    const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < TODAY_ISO && billing.state !== "full"
+      ? Math.round((TODAY - new Date(`${po.deliveryDate}T00:00:00`)) / 86400000) : 0;
     return {
-      po, billing, status, total: poTotals(po).total,
+      id: po.id, po, billing, status, total: poTotals(po).total,
       vendorName: vendorById(po.vendor)?.name || po.vendor,
-      signed, myTurn: canSignPo(po, user, hasCapability),
+      signed, myTurn: canSignPo(po, user, hasCapability), lateDays,
     };
   }), [pos, bills, vendorById, user, hasCapability]);
 
@@ -106,97 +299,306 @@ export default function PurchaseOrdersPage() {
   }, [rows]);
   const mine = rows.filter((r) => r.myTurn).length;
 
+  const vendorsInCorpus = useMemo(() => {
+    const seen = new Map();
+    for (const r of rows) if (!seen.has(r.po.vendor)) seen.set(r.po.vendor, { id: r.po.vendor, name: r.vendorName });
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [rows]);
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return rows
+    const f = filters;
+    const min = f.minAmount === "" ? null : Number(f.minAmount);
+    const max = f.maxAmount === "" ? null : Number(f.maxAmount);
+    const inDate = (d) => {
+      if (!f.dateFrom && !f.dateTo) return true;
+      if (!d) return false;
+      if (f.dateMode === "is") return d === f.dateFrom;
+      if (f.dateMode === "before") return !f.dateFrom || d < f.dateFrom;
+      if (f.dateMode === "after") return !f.dateFrom || d > f.dateFrom;
+      return (!f.dateFrom || d >= f.dateFrom) && (!f.dateTo || d <= f.dateTo);
+    };
+    const out = rows
       .filter((r) => tab === "all" || r.status === tab)
-      .filter((r) => !needle || [r.po.poNo, r.vendorName, r.po.memo].some((s) => String(s || "").toLowerCase().includes(needle)))
-      .sort((a, b) => (b.po.date || "").localeCompare(a.po.date || "") || b.po.poNo.localeCompare(a.po.poNo));
-  }, [rows, tab, q]);
+      .filter((r) => !needle || [r.po.poNo, r.vendorName, r.po.memo, ...(r.po.lines || []).map((l) => l.desc)].some((s) => String(s || "").toLowerCase().includes(needle)))
+      .filter((r) => f.vendors.size === 0 || f.vendors.has(r.po.vendor))
+      .filter((r) => f.billing.size === 0 || (["open", "closed"].includes(r.status) && f.billing.has(r.billing.state)))
+      .filter((r) => (min == null || r.total >= min) && (max == null || r.total <= max))
+      .filter((r) => inDate(f.dateField === "delivery" ? r.po.deliveryDate : r.po.date));
+    const by = {
+      "date-desc": (a, b) => (b.po.date || "").localeCompare(a.po.date || "") || b.po.poNo.localeCompare(a.po.poNo),
+      "date-asc": (a, b) => (a.po.date || "").localeCompare(b.po.date || "") || a.po.poNo.localeCompare(b.po.poNo),
+      "delivery-asc": (a, b) => (a.po.deliveryDate || "9999").localeCompare(b.po.deliveryDate || "9999"),
+      "total-desc": (a, b) => b.total - a.total,
+      "total-asc": (a, b) => a.total - b.total,
+      "vendor-asc": (a, b) => a.vendorName.localeCompare(b.vendorName),
+      "vendor-desc": (a, b) => b.vendorName.localeCompare(a.vendorName),
+    }[sort];
+    return out.sort(by);
+  }, [rows, tab, q, filters, sort]);
 
-  // What's committed and not yet billed — open POs only.
-  const committed = rows.filter((r) => r.status === "open").reduce((s, r) => s + r.billing.remaining, 0);
+  useEffect(() => { setPage(1); }, [tab, q, filters, sort, pageSize]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const curPage = Math.min(page, pageCount);
+  const pageRows = shown.slice((curPage - 1) * pageSize, curPage * pageSize);
+  const pageNums = (() => {
+    if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);
+    const out = [1];
+    const lo = Math.max(2, curPage - 1), hi = Math.min(pageCount - 1, curPage + 1);
+    if (lo > 2) out.push("…a");
+    for (let i = lo; i <= hi; i++) out.push(i);
+    if (hi < pageCount - 1) out.push("…b");
+    out.push(pageCount);
+    return out;
+  })();
+
+  const pageIds = pageRows.map((r) => r.id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => checked.has(id));
+  const someOnPage = pageIds.some((id) => checked.has(id));
+  const togglePage = () => setChecked((s) => {
+    const next = new Set(s);
+    if (allOnPage) pageIds.forEach((id) => next.delete(id)); else pageIds.forEach((id) => next.add(id));
+    return next;
+  });
+  const toggleOne = (id) => setChecked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const selectedRows = rows.filter((r) => checked.has(r.id));
+  const selectedTotal = selectedRows.reduce((s, r) => s + r.total, 0);
+  const approvable = selectedRows.filter((r) => r.myTurn);
+
+  // What's committed and not yet billed — open POs on this view.
+  const committed = shown.filter((r) => r.status === "open").reduce((s, r) => s + r.billing.remaining, 0);
+
+  const filterCount = filterCountOf(filters);
+  const hasActive = filterCount > 0 || !!q.trim() || !!sortChoice;
+  const resetAll = () => { setFilters(EMPTY_FILTERS); setQ(""); setSortChoice(null); };
+
+  const selectTab = (k) => { setChecked(new Set()); setParams(k === (isReviewer ? "pending" : "all") ? {} : { tab: k }); };
+
+  const onAction = (kind, r) => {
+    setMenuFor(null);
+    if (kind === "view") navigate(`/purchase-orders/${r.id}`);
+    if (kind === "edit") navigate(`/purchase-orders/${r.id}/edit`);
+    if (kind === "bill") navigate(`/bills/new?po=${encodeURIComponent(r.po.poNo)}`);
+    if (kind === "approve") { approvePo(r.id, user.name); setToast(`Approved ${r.po.poNo}`); }
+  };
+  const approveSelected = () => {
+    approvable.forEach((r) => approvePo(r.id, user.name));
+    setToast(`Approved ${approvable.length} PO${approvable.length === 1 ? "" : "s"}${approvable.length < selectedRows.length ? ` · ${selectedRows.length - approvable.length} skipped (not yours to approve)` : ""}`);
+    setChecked(new Set());
+  };
+  const exportCsv = () => {
+    const list = selectedRows.length ? selectedRows : pageRows;
+    const head = ["PO No.", "Vendor", "PO Date", "Delivery Date", "Status", "Billed", "Total (IDR)"];
+    const lines = list.map((r) => [r.po.poNo, r.vendorName, r.po.date, r.po.deliveryDate || "", PO_STATUS_LABEL[r.status], ["open", "closed"].includes(r.status) ? BILLING_LABEL[r.billing.state] : "", r.total]);
+    const csv = [head, ...lines].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a"); a.href = url; a.download = "purchase-orders.csv"; a.click();
+    URL.revokeObjectURL(url);
+    setToast(`Exported ${list.length} PO${list.length === 1 ? "" : "s"}`);
+  };
+
+  const qTrim = q.trim();
 
   return (
-    <div className="lg-page">
+    <div className="lg-page bl-page pol-page">
       <div className="lg-scroll-container">
-        <div className="lg-head lg-head-plain">
-          <div className="lg-head-top">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h1 className="lg-title">Purchase orders</h1>
-            </div>
-            <div className="lg-head-actions">
-              <NewPoButton disabled={!canRaise} onNew={() => navigate("/purchase-orders/new")} />
-            </div>
+        <div className="bl-head">
+          <div>
+            <h1 className="bl-title">Purchase Orders</h1>
+            <p className="bl-sub">
+              {isReviewer
+                ? "Purchase orders waiting on your approval, and what approved ones have been billed."
+                : "Raise purchase orders, get them approved, and track what's been billed against them."}
+            </p>
           </div>
+          {canRaise && <CreatePoButton onNew={() => navigate("/purchase-orders/new")} />}
         </div>
 
-        <div className="lg-table-wrap">
-          <div className="lg-card lg-table-po">
-            <div className="bp-tabs-row">
-              {TABS.map((t) => (
-                <button key={t.k} className={`bp-tab${tab === t.k ? " active" : ""}`} onClick={() => setParams(t.k === "all" ? {} : { tab: t.k })}>
-                  {t.lbl}
-                  <span className="bp-tab-count">{counts[t.k] || 0}</span>
-                  {t.k === "pending" && mine > 0 && <span className="po-mine" title="Waiting on your approval">{mine} for you</span>}
+        <div className="bl-tabs" role="tablist">
+          {tabs.map((t) => (
+            <button type="button" role="tab" aria-selected={tab === t.k} key={t.k} className={`bl-tab${tab === t.k ? " active" : ""}`} onClick={() => selectTab(t.k)}>
+              {t.lbl}
+              <span className="bl-tab-count">{counts[t.k] || 0}</span>
+              {t.k === "pending" && mine > 0 && <span className="pol-mine" title="Waiting on your approval">{mine} for you</span>}
+            </button>
+          ))}
+        </div>
+
+        <div className="bl-body">
+          <div className="bl-toolbar">
+            <div className="bl-search">
+              <svg viewBox="0 0 14 14" aria-hidden><circle cx="6" cy="6" r="4"/><path d="M9 9l3 3"/></svg>
+              <input placeholder="Search PO number, vendor, memo, or item" aria-label="Search purchase orders" value={q} onChange={(e) => setQ(e.target.value)} />
+              {q && <button type="button" className="bl-search-x" onClick={() => setQ("")} aria-label="Clear search">×</button>}
+            </div>
+            <div className="bl-toolbar-right">
+              {hasActive && <button type="button" className="bl-link" onClick={resetAll}>Reset all</button>}
+              <button type="button" className={`bl-btn outline${filterCount > 0 ? " active" : ""}`} onClick={() => { setFilterOpen(true); setSortOpen(false); }}>
+                <svg viewBox="0 0 16 16" aria-hidden><path d="M2.5 3h11l-4.2 5v4.5l-2.6 1V8z"/></svg>
+                Filter
+                {filterCount > 0 && <span className="bl-btn-badge">{filterCount}</span>}
+              </button>
+              <div className="bl-sort-wrap">
+                <button type="button" className="bl-btn outline" aria-haspopup="menu" aria-expanded={sortOpen} onClick={() => setSortOpen(!sortOpen)}>
+                  <svg viewBox="0 0 16 16" aria-hidden><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+                  Sort by: {SORT_LABELS[sort]}
+                  <svg className="bl-caret" viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
                 </button>
-              ))}
+                {sortOpen && (
+                  <SortPopover value={sort} onPick={(v) => { setSortChoice(v); setSortOpen(false); }} onReset={() => { setSortChoice(null); setSortOpen(false); }} onClose={() => setSortOpen(false)} />
+                )}
+              </div>
             </div>
+          </div>
 
-            <div className="lg-filter-row">
-              <label className="lg-search">
-                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search PO no., vendor or memo" aria-label="Search purchase orders" />
-              </label>
-            </div>
+          <div className="bl-table-card">
+            <div className="bl-table-scroll">
+              <div className="bl-grid bl-thead" role="row">
+                <div className="bl-c-check">
+                  <input type="checkbox" className="bl-check" aria-label="Select all purchase orders on this page" checked={allOnPage}
+                    ref={(el) => { if (el) el.indeterminate = someOnPage && !allOnPage; }} onChange={togglePage} disabled={pageIds.length === 0} />
+                </div>
+                <div>PO Number</div>
+                <div>Vendor</div>
+                <div>PO Date</div>
+                <div title="When the vendor is to deliver">Delivery Date</div>
+                <div>Status</div>
+                <div title="Approved bills against this PO, on DPP">Billed</div>
+                <div className="bl-c-total">Total (IDR)</div>
+                <div className="bl-c-action">Action</div>
+              </div>
 
-            <div className="lg-col-header">
-              <div>PO no.</div>
-              <div>Vendor</div>
-              <div>PO date</div>
-              <div title="When the vendor is to deliver">Delivery</div>
-              <div style={{ textAlign: "right" }}>Total (Rp)</div>
-              <div title="Approved bills against this PO, on DPP">Billed</div>
-              <div>Status</div>
-            </div>
-
-            <div>
-              {shown.length === 0 && <div className="lg-empty">No purchase orders here.</div>}
-              {shown.map((r, i) => (
-                <div key={r.po.id} className={`lg-row${i % 2 ? " alt" : ""}`} onClick={() => navigate(`/purchase-orders/${r.po.id}`)}>
-                  <div className="lg-cell-no">{r.po.poNo}</div>
-                  <div className="po-vendor-cell">
-                    <div className="po-vendor-name">{r.vendorName}</div>
-                    <div className="po-vendor-memo">{r.po.memo || "—"}</div>
+              {shown.length === 0 ? (
+                <div className="bl-empty">
+                  {pos.length === 0 ? (
+                    <>
+                      <div className="bl-empty-t">No purchase orders yet</div>
+                      <div className="bl-empty-s">Raise your first PO to commit spend before the vendor bills.</div>
+                    </>
+                  ) : qTrim ? (
+                    <>
+                      <div className="bl-empty-t">No results for "{qTrim}"</div>
+                      <div className="bl-empty-s">No purchase orders match your search. Try different keywords.</div>
+                    </>
+                  ) : filterCount > 0 ? (
+                    <>
+                      <div className="bl-empty-t">No purchase orders match these filters</div>
+                      <div className="bl-empty-s">Try changing or resetting the filters.</div>
+                      <button type="button" className="bl-btn outline sm" onClick={() => setFilters(EMPTY_FILTERS)}>Reset filter</button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="bl-empty-t">Nothing here</div>
+                      <div className="bl-empty-s">No purchase orders in this tab.</div>
+                    </>
+                  )}
+                </div>
+              ) : pageRows.map((r) => (
+                <div key={r.id} className="bl-row-wrap">
+                  <div className={`bl-grid bl-row${checked.has(r.id) ? " checked" : ""}`} role="row" onClick={() => navigate(`/purchase-orders/${r.id}`)}>
+                    <div className="bl-c-check" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" className="bl-check" aria-label={`Select ${r.po.poNo}`} checked={checked.has(r.id)} onChange={() => toggleOne(r.id)} />
+                    </div>
+                    <div className="bl-c-id"><span className="bl-id">{r.po.poNo}</span></div>
+                    <div className="bl-c-vendor">
+                      <span className="bl-vendor">{r.vendorName}</span>
+                      <span className="pol-memo">{r.po.memo || "-"}</span>
+                    </div>
+                    <div className="bl-c-date">{formatDate(r.po.date)}</div>
+                    <div className="bl-c-date">
+                      {r.po.deliveryDate ? formatDate(r.po.deliveryDate) : "-"}
+                      {r.lateDays > 0 && <div className="bl-late">{r.lateDays} day{r.lateDays === 1 ? "" : "s"} late</div>}
+                    </div>
+                    <div className="bl-c-status">
+                      <span className={`bl-pill ${PILL[r.status]}`}>{PO_STATUS_LABEL[r.status]}</span>
+                      {r.status === "pending" && (
+                        <span className={`pol-sub${r.myTurn ? " mine" : ""}`}>{r.myTurn ? "• Your approval" : `• ${r.signed} of ${r.po.required} approved`}</span>
+                      )}
+                      {r.status === "draft" && r.po.rejection && <span className="pol-sub warn">• Rejected, see note</span>}
+                      {r.status === "closed" && r.po.status === "closed" && r.billing.state !== "full" && <span className="pol-sub">• Closed short</span>}
+                    </div>
+                    <BilledCell b={r.billing} status={r.status} />
+                    <div className="bl-c-total">{fmtIdr(r.total)}</div>
+                    <div className="bl-c-action">
+                      <button type="button" className="bl-more" aria-label={`Actions for ${r.po.poNo}`} aria-haspopup="menu" aria-expanded={menuFor === r.id}
+                        onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === r.id ? null : r.id); }}>
+                        <svg viewBox="0 0 16 16" aria-hidden><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
+                      </button>
+                    </div>
                   </div>
-                  <div className="lg-cell-date">{formatDate(r.po.date)}</div>
-                  <div className="lg-cell-date">{r.po.deliveryDate ? formatDate(r.po.deliveryDate) : "—"}</div>
-                  <div className="lg-cell-total"><span className="lg-cell-total-rp">Rp</span>{fmtRp(r.total)}</div>
-                  <BillingCell b={r.billing} status={r.status} />
-                  <div className="po-status-cell">
-                    <span className={`badge badge-${PO_STATUS_BADGE[r.status]}`}>{PO_STATUS_LABEL[r.status]}</span>
-                    {r.status === "pending" && (
-                      <span className={`po-sub${r.myTurn ? " mine" : ""}`}>{r.myTurn ? "Your approval" : `${r.signed} of ${r.po.required} approved`}</span>
-                    )}
-                    {r.status === "draft" && r.po.rejection && <span className="po-sub warn">Rejected — see note</span>}
-                    {r.status === "closed" && r.po.status === "closed" && r.billing.state !== "full" && <span className="po-sub">Closed short</span>}
-                  </div>
+                  {menuFor === r.id && <RowMenu row={r} onClose={() => setMenuFor(null)} onAction={onAction} canTransact={canRaise} canBill={canBill} />}
                 </div>
               ))}
             </div>
+
+            {shown.length > 0 && (
+              <div className="bl-pager">
+                <div className="bl-rows-wrap">
+                  <button type="button" className="bl-btn outline bl-rows-btn" aria-haspopup="menu" aria-expanded={rowsMenuOpen} onClick={() => setRowsMenuOpen(!rowsMenuOpen)}>
+                    {pageSize} Rows
+                    <svg className="bl-caret" viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
+                  </button>
+                  {rowsMenuOpen && (
+                    <div className="bl-menu bl-rows-menu" role="menu">
+                      {[10, 20, 50, 100].map((n) => (
+                        <button type="button" key={n} className={`bl-menu-item${n === pageSize ? " selected" : ""}`} onClick={() => { setPageSize(n); setRowsMenuOpen(false); }}>{n} Rows</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="bl-pages">
+                  {pageNums.map((n) => typeof n === "number" ? (
+                    <button type="button" key={n} className={`bl-page-btn${n === curPage ? " on" : ""}`} aria-current={n === curPage ? "page" : undefined} onClick={() => setPage(n)}>{n}</button>
+                  ) : <span key={n} className="bl-page-gap">…</span>)}
+                </div>
+                <div className="bl-pager-nav">
+                  <button type="button" className="bl-btn outline" disabled={curPage <= 1} onClick={() => setPage(curPage - 1)}>
+                    <svg viewBox="0 0 16 16" aria-hidden><path d="M10 4L6 8l4 4"/></svg>Previous
+                  </button>
+                  <button type="button" className="bl-btn outline" disabled={curPage >= pageCount} onClick={() => setPage(curPage + 1)}>
+                    Next<svg viewBox="0 0 16 16" aria-hidden><path d="M6 4l4 4-4 4"/></svg>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="lg-footer">
-        <div className="lg-footer-left">
-          <span>Showing <span className="lg-footer-num">{shown.length}</span> purchase orders</span>
+      {/* ── Footer: count, committed / selected total, export, bulk approve ── */}
+      <div className="bl-footer">
+        <div className="bl-footer-left">
+          {checked.size > 0 && (
+            <>
+              <span><b className="bl-num">{checked.size}</b> Selected</span>
+              <button type="button" className="bl-fbtn" onClick={() => setChecked(new Set())}>
+                <svg viewBox="0 0 14 14" aria-hidden><path d="M4 4l6 6M10 4l-6 6"/></svg>Clear
+              </button>
+            </>
+          )}
+          <span className="bl-footer-showing">Showing <b className="bl-num">{shown.length}</b> purchase orders</span>
         </div>
-        <div className="lg-footer-right">
-          <span className="lg-footer-lbl" title="What open POs still commit — ordered, not yet billed (DPP)">Committed, not yet billed</span>
-          <span className="lg-footer-total">Rp {fmtRp(committed)}</span>
+        <div className="bl-footer-right">
+          <span className="bl-footer-lbl" title={checked.size ? undefined : "What open POs still commit — ordered, not yet billed (DPP)"}>
+            {checked.size > 0 ? "Subtotal selected" : "Committed, not yet billed"}
+          </span>
+          <span className="bl-footer-total">IDR {fmtIdr(checked.size > 0 ? selectedTotal : committed)}</span>
+          <button type="button" className="bl-fbtn" onClick={exportCsv} disabled={shown.length === 0}>
+            <svg viewBox="0 0 14 14" aria-hidden><path d="M7 2v7M4 6.5L7 9.5l3-3M2.5 12h9"/></svg>
+            {checked.size > 0 ? `Export ${checked.size} Selected` : `Export ${pageRows.length} Visible`}
+          </button>
+          {checked.size > 0 && canApprove && (
+            <button type="button" className="bl-fbtn light" disabled={approvable.length === 0} onClick={approveSelected}
+              title={approvable.length ? undefined : "None of the selected POs are waiting on your approval"}>
+              <svg viewBox="0 0 14 14" aria-hidden><path d="M3 7.5l2.5 2.5L11 4.5"/></svg>
+              Approve POs{approvable.length ? ` (${approvable.length})` : ""}
+            </button>
+          )}
         </div>
       </div>
+
+      {filterOpen && <FilterDrawer values={filters} onChange={setFilters} vendors={vendorsInCorpus} onClose={() => setFilterOpen(false)} />}
+      {toast && <div className="toast show">{toast}</div>}
     </div>
   );
 }
