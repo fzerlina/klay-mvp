@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { effectiveStatus, lineNet as poLineNet, poBilling, poCheckForBill } from "../lib/purchaseOrders";
+import { matchBill, pairLines, poLineBilling, suggestPos } from "../lib/poMatching";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems, isUsableInBills } from "../state/ItemsContext";
@@ -15,6 +16,7 @@ import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
 import { useModuleSettings } from "../state/ModuleSettingsContext";
 import { TAX_CODES } from "../data/seed/taxCodes";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
+import PoMatchRow from "../components/PoMatchRow";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
@@ -237,6 +239,9 @@ const OCR_SAMPLE = {
   invNo: "INV/TSD/2025/04/0148",
   date: "2025-04-22",
   faktur: "010.000-25.20000012",
+  // The PO number printed on the invoice — auto-links when it's an open PO
+  // for this vendor (PO–Invoice Matching, 9 Dec 2026).
+  poNo: "PO/2025/04/0011",
   lines: [
     { desc: "Laptop Dell Latitude 5450", sub: "Intel Core i5-1345U, 16GB RAM, 512GB SSD", kind: "product", kindLabel: "Consumable Product", qty: 5, price: 14500000, acct: "1-6300", taxes: ["ppn"] },
     { desc: "Jasa instalasi & setup jaringan", sub: "Konfigurasi switch, kabel, & access point — 1 lokasi", kind: "service", kindLabel: "Service", qty: 1, price: 8000000, acct: "6-2700", taxes: ["ppn", "pph23"] },
@@ -646,7 +651,11 @@ export default function BillCreatePage() {
   const [date, setDate] = useState(TODAY_ISO);
   const [due, setDue] = useState(addDays(TODAY_ISO, 30));
   const [postingDate, setPostingDate] = useState(TODAY_ISO);
-  const [poNo, setPoNo] = useState("");
+  const [poNo, setPoNoRaw] = useState("");
+  // How the PO got linked: "ocr" (read off the invoice), "po" (Record a bill
+  // on the PO), "suggested" or "picked".
+  const [poLinkedFrom, setPoLinkedFrom] = useState("");
+  const setPoNo = (v) => { setPoNoRaw(v); setPoLinkedFrom("picked"); };
   const [grnNo, setGrnNo] = useState("");
   const [contractNo, setContractNo] = useState("");
   const [items, setItems] = useState(() => [blankLine()]);
@@ -673,7 +682,7 @@ export default function BillCreatePage() {
 
   // Purchase orders (8 Dec 2026): the PO picker, "Record a bill" from a PO
   // (?po=…), and the company's rule for bills without a PO.
-  const { pos, poByNo, requirement: poRule } = usePurchaseOrders();
+  const { pos, poByNo, requirement: poRule, matchTolerance } = usePurchaseOrders();
   const [searchParams] = useSearchParams();
 
   const vendor = useMemo(() => vendors.find((v) => v.id === vendorId), [vendors, vendorId]);
@@ -747,9 +756,19 @@ export default function BillCreatePage() {
     setCurrency("IDR");
     setItems(lines);
     setFakturNo(OCR_SAMPLE.faktur);
+    // The PO number read off the invoice links itself when it's one of this
+    // vendor's open POs; otherwise it stays as typed and the picker says so.
+    const ocrPo = poByNo(OCR_SAMPLE.poNo);
+    if (ocrPo && ocrPo.vendor === OCR_SAMPLE.vendorId && effectiveStatus(ocrPo, poBilling(ocrPo, bills)) === "open") {
+      setPoNo(ocrPo.poNo);
+      setPoLinkedFrom("ocr");
+    } else if (OCR_SAMPLE.poNo) {
+      setPoNo(OCR_SAMPLE.poNo);
+      setPoLinkedFrom("ocr");
+    }
     setAttachments([{ type: "invoice", name: "invoice.pdf", size: "1 MB", fromOCR: true }]);
     setSourceDoc({
-      vendor: v, invNo: OCR_SAMPLE.invNo, date: OCR_SAMPLE.date, due: dueIso, faktur: OCR_SAMPLE.faktur, poNo: "",
+      vendor: v, invNo: OCR_SAMPLE.invNo, date: OCR_SAMPLE.date, due: dueIso, faktur: OCR_SAMPLE.faktur, poNo: OCR_SAMPLE.poNo || "",
       lines: lines.map((l, i) => ({ ...l, net: calcs[i].net, ppn: calcs[i].ppn })),
       dpp: calcs.reduce((s, c) => s + c.net, 0),
       ppn: calcs.reduce((s, c) => s + c.ppn, 0),
@@ -804,26 +823,45 @@ export default function BillCreatePage() {
   const poBlocks = !!vendorId && poCheck.applies && poCheck.blocks;
   const poWarns = !!vendorId && poCheck.applies && poCheck.mode === "warn";
 
+  // ── PO–Invoice Matching (9 Dec 2026) ────────────────────────────────────
+  // Each line paired with a PO line and checked against what's left on it;
+  // docs/research/po-invoice-matching §6. Compared on DPP in IDR.
+  const matchLines = items.map((it, i) => ({ ...it, net: lineNetIdr[i], ppn: toIdr(calcs[i].ppn) }));
+  const match = linkedPo ? matchBill({ billId: null, billLines: matchLines, po: linkedPo, bills, tolerance: matchTolerance }) : null;
+  const poSuggestions = vendorId && !poNo ? suggestPos(matchLines, openPosForVendor, (p) => poBilling(p, bills).remaining, dpp) : [];
+  function setLinePairing(i, value) {
+    if (value === "__not") updateRow(i, { notOnPo: true, poLineId: undefined });
+    else if (value === "__extra") updateRow(i, { notOnPo: false, poLineId: "none" });
+    else updateRow(i, { notOnPo: false, poLineId: value });
+  }
+  function linkSuggested(po) { setPoNoRaw(po.poNo); setPoLinkedFrom("suggested"); }
+
   // "Record a bill" on a PO lands here with ?po=… — vendor, PO and lines
   // come from the PO; the user checks them against the vendor's invoice.
   useEffect(() => {
     const po = poByNo(searchParams.get("po") || "");
     if (!po) return;
     setVendorId(po.vendor);
-    setPoNo(po.poNo);
-    // Nothing billed yet → the PO's lines. Part-billed → one line for the
-    // balance; which lines it covers is PO–Invoice Matching's job (next module).
-    const b = poBilling(po, bills);
-    if (b.billed > 0) {
-      setItems([{ ...blankLine(po.lines[0]?.account || defaultNewRowAcct), desc: `Balance of ${po.poNo}`, price: b.remaining }]);
-    } else {
-      setItems(po.lines.map((l) => ({
+    setPoNoRaw(po.poNo);
+    setPoLinkedFrom("po");
+    // What's left on each PO line, paired to it (PO–Invoice Matching): an
+    // item line by the qty left, a service line by the amount left. Bills
+    // waiting for approval already hold their share.
+    const { rows } = poLineBilling(po, bills);
+    const open = rows.filter((r) => r.left > 0);
+    setItems((open.length ? open : rows).map((r) => {
+      const l = r.line;
+      const untouched = r.billed + r.awaiting === 0;
+      const unit = Math.round(poLineNet(l) / (Number(l.qty) || 1));
+      return {
         ...blankLine(l.account || defaultNewRowAcct),
         desc: l.desc,
-        qty: Number(l.qty) || 1,
-        price: Math.round(poLineNet(l) / (Number(l.qty) || 1)),
-      })));
-    }
+        poLineId: l.id,
+        ...(untouched
+          ? { qty: Number(l.qty) || 1, price: unit }
+          : r.mode === "item" ? { qty: Math.max(0, r.leftQty), price: unit } : { qty: 1, price: Math.max(0, r.left) }),
+      };
+    }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -947,7 +985,7 @@ export default function BillCreatePage() {
     invNo: invNo || "—",
     date, due,
     dpp, ppn, pph23: pph, total,
-    grn: poNo || grnNo ? "matched" : "pending",
+    grn: grnNo ? "recorded" : "none",
     approval: "draft",
     anomalies: [],
     audit: [{ date }],
@@ -997,8 +1035,18 @@ export default function BillCreatePage() {
         list.push({ id: `eng-${f.key}`, severity: f.severity.toLowerCase(), field: FIELD[f.category] || "items", title: f.label, detail: f.message });
       }
     }
+    // PO match differences don't stop Submit: the bill goes for review with
+    // them, and someone who can approve POs accepts each one (or the PO is
+    // updated) before the bill can be approved.
+    if (match) {
+      for (const x of match.issues) {
+        list.push({ id: `match-${x.key}`, match: true, severity: "review", field: "items", title: x.label, detail: x.kind === "extra"
+          ? `${x.message} Pair it with a PO line or mark it as shipping or fees under Line Items — or submit, and a PO approver accepts it.`
+          : `${x.message} You can still submit — a PO approver accepts it on the bill, or fix the line.` });
+      }
+    }
     return list;
-  }, [vendor, invNo, date, total, hasInvoice, balanced, duplicateMatch, variance, ocrConfidence, itemSuggestions, flagDraft, isIdr, rate, currency]);
+  }, [vendor, invNo, date, total, hasInvoice, balanced, duplicateMatch, variance, ocrConfidence, itemSuggestions, flagDraft, isIdr, rate, currency, match]);
 
   const ackable = (sev) => sev === "review" || sev === "advisory";
   const SEV_RANK = { blocking: 3, review: 2, advisory: 1 };
@@ -1038,7 +1086,7 @@ export default function BillCreatePage() {
   // currency bill keeps its currency, rate and original total.
   function buildDraft(approval) {
     if (!vendor) return null;
-    const lines = items.map((it, i) => ({ it, c: calcs[i], netIdr: lineNetIdr[i] })).filter(({ it, c }) => it.desc || c.gross > 0);
+    const lines = items.map((it, i) => ({ it, c: calcs[i], netIdr: lineNetIdr[i], ml: match?.lines[i] })).filter(({ it, c }) => it.desc || c.gross > 0);
     const wht = Object.keys(pphByF);
     return {
       vendor:            vendor.id,
@@ -1065,12 +1113,14 @@ export default function BillCreatePage() {
       sisa:              total,
       netPayable,
       approval,
-      grn:               poNo || grnNo ? "matched" : "pending",
+      grn:               grnNo ? "recorded" : "none",   // no receipt check in the MVP (2-way match)
       attachments:       attachments.map((a) => ({ type: a.type, name: a.name, size: a.size })),
       no_document_flag:          !hasInvoice,
       no_document_justification: !hasInvoice ? noDocJustification.trim() : "",
-      items: lines.map(({ it, c, netIdr }) => ({
+      items: lines.map(({ it, c, netIdr, ml }) => ({
         desc:     it.desc,
+        // The PO line it was matched to, kept so the match doesn't drift.
+        ...(ml?.role === "paired" ? { poLineId: ml.poLineId } : ml?.role === "notOnPo" ? { notOnPo: true } : ml?.role === "extra" ? { poLineId: "none" } : {}),
         kind:     it.kind || undefined,
         qty:      it.qty,
         price:    it.price,
@@ -1089,7 +1139,8 @@ export default function BillCreatePage() {
   }
 
   const canSaveDraft = !!vendor && total > 0;   // drafts allow open exceptions
-  const canSubmit = canSaveDraft && activeExceptions.length === 0 && !poBlocks;
+  const submitBlockers = activeExceptions.filter((e) => !e.match);
+  const canSubmit = canSaveDraft && submitBlockers.length === 0 && !poBlocks;
 
   function onSaveDraft() {
     const draft = buildDraft("draft");
@@ -1105,7 +1156,7 @@ export default function BillCreatePage() {
       setSubmitTried(true);
       setAttnOpen(true);
       formScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-      showToast(poBlocks && activeExceptions.length === 0 ? "Link a purchase order first" : "Resolve the exceptions first");
+      showToast(poBlocks && submitBlockers.length === 0 ? "Link a purchase order first" : "Resolve the exceptions first");
       return;
     }
     const draft = buildDraft("review");
@@ -1198,7 +1249,8 @@ export default function BillCreatePage() {
                           <div className="bc-attn-detail">{e.detail}</div>
                         </div>
                         <div className="bc-attn-actions">
-                          {ackable(e.severity) && (
+                          {e.match && <span className="bc-attn-tag">PO match</span>}
+                          {ackable(e.severity) && !e.match && (
                             <button type="button" className="bc-btn outline sm" onClick={() => resolveFx(e)}>{Ico.check}Resolve</button>
                           )}
                           {e.field && e.field !== "gl" && (
@@ -1286,10 +1338,19 @@ export default function BillCreatePage() {
                     {Ico.chev}
                   </div>
                   {linkedPo && linkedBilling && (
-                    <div className={`bc-help${dpp > linkedBilling.remaining ? " warn" : ""}`}>
-                      {dpp > linkedBilling.remaining
-                        ? `Over the PO by IDR ${fmtNum(dpp - linkedBilling.remaining)} — only IDR ${fmtNum(linkedBilling.remaining)} is left to bill.`
-                        : `IDR ${fmtNum(linkedBilling.remaining)} left to bill on ${linkedPo.poNo}.`}
+                    <div className="bc-help">
+                      {poLinkedFrom === "ocr" ? "Linked from the PO number on the invoice. " : poLinkedFrom === "suggested" ? "Linked from a suggestion. " : ""}
+                      IDR {fmtNum(match?.totals.left ?? linkedBilling.remaining)} left to bill{linkedBilling.awaiting > 0 ? ", after bills waiting for approval" : ""}.
+                    </div>
+                  )}
+                  {poSuggestions.length > 0 && (
+                    <div className="bc-po-suggest">
+                      <span className="bc-po-suggest-lbl">Suggested</span>
+                      {poSuggestions.map(({ po: p, left }) => (
+                        <button key={p.id} type="button" className="bc-po-chip" onClick={() => linkSuggested(p)} title={p.memo || ""}>
+                          <span className="bc-mono">{p.poNo}</span><span className="bc-dot" />IDR {fmtNum(left)} left
+                        </button>
+                      ))}
                     </div>
                   )}
                   {poNo && !linkedPo && <div className="bc-help warn">Read from the invoice, but no PO with this number is in Klay.</div>}
@@ -1333,8 +1394,10 @@ export default function BillCreatePage() {
                       {items.map((it, i) => {
                         const c = calcs[i];
                         const priceMsg = i === varianceLine ? fieldMsgs.price : null;
+                        const ml = match?.lines[i];
                         return (
-                          <tr key={i}>
+                          <Fragment key={i}>
+                          <tr className={ml && ml.status !== "empty" ? "bc-has-po" : ""}>
                             <td>
                               <ProductPicker value={it.desc} products={billableProducts}
                                 onText={(v) => onRowText(i, v)} onPick={(p) => onPickProduct(i, p)}
@@ -1359,6 +1422,14 @@ export default function BillCreatePage() {
                               <button type="button" className="bc-row-del" onClick={() => delRow(i)} aria-label="Remove line">{Ico.x}</button>
                             </td>
                           </tr>
+                          {ml && ml.status !== "empty" && (
+                            <tr className="bc-po-row">
+                              <td colSpan={8}>
+                                <PoMatchRow ml={ml} po={linkedPo} onPair={(v) => setLinePairing(i, v)} />
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         );
                       })}
                     </tbody>
@@ -1532,8 +1603,10 @@ export default function BillCreatePage() {
       {/* ── Footer ─────────────────────────────────────────────────── */}
       <div className="bc-footer">
         <div className="bc-footer-note">
-          {visibleExceptions.length > 0
+          {visibleExceptions.some((e) => !e.match)
             ? <span className="danger">{Ico.danger}Resolve exceptions to submit for review</span>
+            : visibleExceptions.length > 0
+              ? <span className="warn">{Ico.danger}Goes for review with {visibleExceptions.length} PO difference{visibleExceptions.length === 1 ? "" : "s"} to accept</span>
             : poBlocks
               ? <span className="danger">{Ico.danger}Link a purchase order to submit — company policy requires one</span>
               : null}

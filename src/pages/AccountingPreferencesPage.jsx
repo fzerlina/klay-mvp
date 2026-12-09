@@ -733,7 +733,58 @@ function PurchaseOrdersSection() {
             : `${PO_MODE_LABEL[requirement.mode]} — bills from Rp ${requirement.threshold.toLocaleString("id-ID")}, ${exempt.length} vendor${exempt.length === 1 ? "" : "s"} exempt.`}
         </div>
       </div>
+      <MatchToleranceCard canEdit={canEdit} record={record} />
     </Section>
+  );
+}
+
+// PO–Invoice Matching (9 Dec 2026, docs/research/po-invoice-matching §6.5).
+// One line an SME can set: a bill line may come in above its PO line by up to
+// X% AND Rp Y before someone who can approve POs has to accept it. Only a
+// bill that is HIGHER counts; a lower one always passes. Qty never goes over.
+const MATCH_PCTS = [0, 0.005, 0.01, 0.02, 0.05, 0.1];
+const pctLabel = (p) => `${(p * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
+function MatchToleranceCard({ canEdit, record }) {
+  const { matchTolerance: tol, setMatchTolerance } = usePurchaseOrders();
+  const [amountText, setAmountText] = useState(String(tol.amount));
+  const commitAmount = () => {
+    const amount = Math.max(0, parseInt(amountText.replace(/\D/g, ""), 10) || 0);
+    setAmountText(String(amount));
+    if (amount === tol.amount) return;
+    record(`Price difference allowed on a bill: ${rupiah(tol.amount)} → ${rupiah(amount)}`);
+    setMatchTolerance((t) => ({ ...t, amount }));
+  };
+  return (
+    <div className="pp-setting-card">
+      <div className="pp-setting-pad">
+        <div className="pp-setting-title">Bills above their PO</div>
+        <p className="pp-setting-desc">
+          How far a bill line may come in above its PO line before someone who can approve POs has to accept the difference.
+          Both limits must hold. A bill below the PO always passes; a quantity above what&apos;s left on the PO never does.
+        </p>
+        <div className="cp-grid ap-basics">
+          <label className="cp-field">
+            <span>Up to</span>
+            <select value={tol.pct} disabled={!canEdit}
+              onChange={(e) => { const pct = Number(e.target.value); record(`Price difference allowed on a bill: ${pctLabel(tol.pct)} → ${pctLabel(pct)}`); setMatchTolerance((t) => ({ ...t, pct })); }}>
+              {MATCH_PCTS.map((p) => <option key={p} value={p}>{p === 0 ? "0% — any difference" : pctLabel(p)}</option>)}
+            </select>
+          </label>
+          <label className="cp-field">
+            <span>And up to (IDR)</span>
+            <input inputMode="numeric" value={Number(amountText || 0).toLocaleString("id-ID")} disabled={!canEdit}
+              onChange={(e) => setAmountText(e.target.value.replace(/\D/g, ""))} onBlur={commitAmount}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} aria-label="Largest difference in rupiah" />
+            <em>Differences of Rp 100 or less always pass (rounding).</em>
+          </label>
+        </div>
+      </div>
+      <div className="pp-setting-status on">
+        {tol.pct === 0
+          ? "Any amount above the PO needs to be accepted."
+          : `A bill line up to ${pctLabel(tol.pct)} and ${rupiah(tol.amount)} above its PO line goes through; more needs to be accepted.`}
+      </div>
+    </div>
   );
 }
 

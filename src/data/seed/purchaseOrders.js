@@ -7,6 +7,9 @@
 //   PO/2025/03/0002 ← BILL004  fully billed → closes itself
 //   PO/2025/03/0003 ← BILL016  partly billed
 //   PO/2025/04/0004 ← BILL021  open; its bill is still waiting approval
+//   PO/2025/04/0011 ← the invoice Create Bill's demo scan reads (PO–Invoice
+//                     Matching, 9 Dec 2026): laptops match, the installation
+//                     is billed above the PO, the cables aren't on it.
 //
 // Lines: `account` for a service or expense, `itemId` for a catalogue item.
 // `taxKey` is one of PO_TAX_CHOICES (lib/purchaseOrders.js).
@@ -141,7 +144,7 @@ export const PURCHASE_ORDERS = [
     approvals: [], required: 2, round: 1,
     requiredReasons: [
       { key: "band", delta: 1, text: "Base 1 — the total falls in the single-approval band" },
-      { key: "first_po", delta: 1, text: "+1 — first PO to this vendor" },
+      { key: "new_scope", delta: 1, text: "+1 — a 12-month service contract" },
     ],
     audit: [
       ev("created", "PO created", "Dimas Prasetyo", "2025-04-21"),
@@ -180,5 +183,22 @@ export const PURCHASE_ORDERS = [
     attachments: [],
     approvals: [], required: 0, round: 0,
     audit: [ev("created", "PO created", "Dimas Prasetyo", "2025-04-23")],
+  },
+  {
+    id: "po-0011", poNo: "PO/2025/04/0011", status: "open",
+    vendor: "V008", date: "2025-04-14", deliveryDate: "2025-04-21", terms: "NET 30", shipTo: "company",
+    noteToVendor: "Instalasi di kantor Jakarta, lantai 5.", memo: "Laptops for the new finance hires, with network setup.",
+    createdBy: "Dimas Prasetyo", approvedAt: "2025-04-15",
+    lines: [
+      L("l1", "Laptop Dell Latitude 5450", 5, "unit", 14500000, "1-6300"),
+      L("l2", "Jasa instalasi & setup jaringan", 1, "paket", 7500000, "6-2700"),
+    ],
+    attachments: [{ name: "Quote-TSD-Laptops-0414.pdf", size: 188000 }],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-15", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Dimas Prasetyo", "2025-04-14"),
+      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-14"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-15"),
+    ],
   },
 ];

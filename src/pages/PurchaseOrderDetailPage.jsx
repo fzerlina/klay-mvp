@@ -8,6 +8,7 @@ import { useCurrentUser } from "../state/CurrentUserContext";
 import { COA_BY_CODE } from "../data/seed/coa";
 import { COMPANY } from "../data/seed/company";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
+import { billMatchState, poLineBilling } from "../lib/poMatching";
 import { formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import {
@@ -106,7 +107,7 @@ export default function PurchaseOrderDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { state: navState } = useLocation();
-  const { pos, poById, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo } = usePurchaseOrders();
+  const { pos, poById, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, matchTolerance } = usePurchaseOrders();
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { itemById } = useItems();
@@ -128,6 +129,8 @@ export default function PurchaseOrderDetailPage() {
 
   const po = poById(id);
   const billing = useMemo(() => (po ? poBilling(po, bills) : null), [po, bills]);
+  // Per PO line: ordered, billed, held by bills waiting for approval, left (PO–Invoice Matching).
+  const lineBilling = useMemo(() => (po ? poLineBilling(po, bills) : null), [po, bills]);
   const goBack = () => navigate("/purchase-orders");
   if (!po) {
     return (
@@ -360,7 +363,7 @@ export default function PurchaseOrderDetailPage() {
                   <div className="bdx-card-head">
                     <div>
                       <h2 className="bdx-card-title">Billing</h2>
-                      <div className="bdx-card-sub">Counts approved bills, on DPP. A draft bill counts for nothing yet.</div>
+                      <div className="bdx-card-sub">On DPP. Approved bills are billed; bills waiting for approval hold their share; a draft counts for nothing yet.</div>
                     </div>
                     <span className={`bdx-pill ${BILL_PILL[billing.state]}`}>{BILLING_LABEL[billing.state]}</span>
                   </div>
@@ -369,18 +372,48 @@ export default function PurchaseOrderDetailPage() {
                     <span>{billing.pct}%</span>
                   </div>
                   <div className="po-bar"><span className={`po-bar-fill ${billing.state}`} style={{ width: `${billing.pct}%` }} /></div>
+                  {lineBilling && (
+                    <div className="bdx-table-box" style={{ marginTop: 16 }}>
+                      <table className="pob-table">
+                        <thead><tr><th>PO line</th><th className="r">Ordered</th><th className="r">Billed</th><th className="r">Awaiting approval</th><th className="r">Left</th></tr></thead>
+                        <tbody>
+                          {lineBilling.rows.map((r) => (
+                            <tr key={r.line.id}>
+                              <td>
+                                <div>{r.line.desc}</div>
+                                <div className="sub">{r.mode === "item" ? "Item · matched on qty and unit price" : "Service · matched on amount"}</div>
+                              </td>
+                              <td className="r mono">{fmt2(r.ordered)}{r.mode === "item" && <div className="sub">{r.orderedQty} {r.line.unit}</div>}</td>
+                              <td className="r mono">{r.billed ? fmt2(r.billed) : "-"}{r.mode === "item" && r.billedQty > 0 && <div className="sub">{r.billedQty} {r.line.unit}</div>}</td>
+                              <td className="r mono">{r.awaiting ? fmt2(r.awaiting) : "-"}{r.mode === "item" && r.awaitingQty > 0 && <div className="sub">{r.awaitingQty} {r.line.unit}</div>}</td>
+                              <td className={`r mono${r.left < 0 ? " pob-neg" : r.left === 0 ? " pob-left0" : ""}`}>{r.left < 0 ? `−${fmt2(-r.left)}` : fmt2(r.left)}{r.mode === "item" && <div className="sub">{r.leftQty} {r.line.unit}</div>}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        {lineBilling.unassigned > 0 && (
+                          <tfoot><tr><td colSpan={5} className="sub">IDR {fmt2(lineBilling.unassigned)} billed as "Balance of {po.poNo}" — counted on the PO total, not a line.</td></tr></tfoot>
+                        )}
+                      </table>
+                    </div>
+                  )}
                   {billing.linked.length === 0 ? (
                     <div className="pod-empty">No bills linked yet.</div>
                   ) : (
                     <div className="bdx-table-box" style={{ marginTop: 16 }}>
                       <table className="bdx-table">
-                        <thead><tr><th>Bill</th><th>Invoice Date</th><th>Status</th><th className="r">DPP (IDR)</th></tr></thead>
+                        <thead><tr><th>Bill</th><th>Invoice Date</th><th>Status</th><th>PO match</th><th className="r">DPP (IDR)</th></tr></thead>
                         <tbody>
                           {billing.linked.map((b) => (
                             <tr key={b.id}>
                               <td><button type="button" className="pod-link mono" onClick={() => navigate(`/bills/${b.id}`)}>{b.invNo !== "—" ? b.invNo : b.id}</button></td>
                               <td>{fmtDate(b.date)}</td>
                               <td><span className={`bdx-pill ${b.approval === "approved" ? "posted" : b.approval === "review" ? "review" : "draft"}`}>{b.approval === "approved" ? "Approved" : b.approval === "review" ? "Awaiting approval" : "Draft, not counted"}</span></td>
+                              <td>{(() => {
+                                const ms = billMatchState(b, po, bills, matchTolerance);
+                                if (!ms) return "-";
+                                const cls = { matched: "posted", within: "review", accepted: "draft", exception: "hold" }[ms.state];
+                                return <span className={`bdx-pill ${cls}`} title={ms.m.issues.map((x) => x.label).join(" · ")}>{ms.label}</span>;
+                              })()}</td>
                               <td className="r mono">{fmt2(b.dpp)}</td>
                             </tr>
                           ))}

@@ -5,6 +5,7 @@ import { useApprovalWorkflows } from "./ApprovalWorkflowsContext";
 import {
   DEFAULT_PO_REQUIREMENT, isoLocal, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
 } from "../lib/purchaseOrders";
+import { DEFAULT_MATCH_TOLERANCE } from "../lib/poMatching";
 
 // Purchase orders and the "PO required" rule for bills (Settings → General
 // Settings → Purchase orders). Who approves a PO is read from Settings →
@@ -22,6 +23,9 @@ export function PurchaseOrdersProvider({ children }) {
   // The saved PO workflow — what a PO submitted now is held to.
   const policy = useApprovalWorkflows().workflows.purchase_order;
   const [requirement, setRequirement] = useState(DEFAULT_PO_REQUIREMENT);
+  // PO–Invoice Matching: how far above the PO a bill may go before someone
+  // has to accept the difference (General Settings → Purchase orders).
+  const [matchTolerance, setMatchTolerance] = useState(DEFAULT_MATCH_TOLERANCE);
 
   const patch = useCallback((id, fn) => setPos((prev) => prev.map((p) => (p.id === id ? fn(p) : p))), []);
 
@@ -137,8 +141,8 @@ export function PurchaseOrdersProvider({ children }) {
 
   const value = useMemo(() => ({
     pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo,
-    policy, requirement, setRequirement,
-  }), [pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, policy, requirement]);
+    policy, requirement, setRequirement, matchTolerance, setMatchTolerance,
+  }), [pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, policy, requirement, matchTolerance]);
 
   return <PurchaseOrdersContext.Provider value={value}>{children}</PurchaseOrdersContext.Provider>;
 }

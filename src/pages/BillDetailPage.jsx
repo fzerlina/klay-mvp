@@ -38,6 +38,8 @@ import { TODAY } from "../lib/clock";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { poCheckForBill } from "../lib/purchaseOrders";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
+import PoMatchRow from "../components/PoMatchRow";
+import { matchBill } from "../lib/poMatching";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
@@ -1094,7 +1096,7 @@ const TIER_OF = Object.fromEntries(FX_TIERS.map((t) => [t.key, t]));
 // Where a rule flag points on the page, by its category.
 const FX_TARGET = { Vendor: "vendor", Tax: "items", "Transaction risk": "items", Workflow: "info", Documents: "attachments", "Purchase order": "poNo" };
 
-function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed, onOverride, onConfirmField, onLocate }) {
+function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed, onOverride, onConfirmField, onLocate, canAcceptMatch, onAcceptMatch, onOpenPo }) {
   const [collapsed, setCollapsed] = useState(false);
   const all = [...(items || [])].sort((a, b) => FX_TIERS.findIndex((t) => t.key === a.severity) - FX_TIERS.findIndex((t) => t.key === b.severity));
 
@@ -1116,9 +1118,18 @@ function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed,
   );
   const actions = (f) => {
     if (f.status && f.status !== "open") {
-      return <span className="bdx-attn-done">{f.status === "overridden" ? "Overridden" : "Resolved"}</span>;
+      return <span className="bdx-attn-done">{f.doneLabel || (f.status === "overridden" ? "Overridden" : "Resolved")}</span>;
     }
     if (f.source === "status") return null;
+    // PO differences: accepted by a PO approver, or fixed on the PO.
+    if (f.source === "match") {
+      return (
+        <>
+          {onOpenPo && <button type="button" className="bdx-btn outline sm" onClick={() => onOpenPo(f.poId)}>Update PO</button>}
+          {canAcceptMatch && <button type="button" className="bdx-btn outline sm" onClick={() => onAcceptMatch(f)}>Accept difference</button>}
+        </>
+      );
+    }
     if (f.severity === SEVERITY.BLOCKING) {
       if (f.overridable && canOverride && f.source !== "field") {
         return <button type="button" className="bdx-btn outline sm" onClick={() => onOverride(f)}>Override</button>;
@@ -1336,7 +1347,7 @@ export default function BillDetailPage() {
   const { closedThrough, autoAssignLateBills, nextOpenPeriod } = useClosePeriod();
   const { hasLevel, hasCapability, level, user } = useCurrentUser();
   const { vendorById, versionsOf } = useVendors();
-  const { requirement: poRule } = usePurchaseOrders();
+  const { requirement: poRule, poByNo: findPo, matchTolerance } = usePurchaseOrders();
   // ?tab=payment opens straight on a tab (the task hub links there).
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(() => {
@@ -1524,7 +1535,34 @@ export default function BillDetailPage() {
       status: overridden ? "overridden" : reviewed ? "reviewed" : "open",
     });
   }
-  const attentionItems = [...statusItems, ...poItems, ...flags.map((f) => ({ ...f, source: "rule" })), ...fieldItems];
+  // PO–Invoice Matching (9 Dec 2026, docs/research/po-invoice-matching §6).
+  // Each difference above the company tolerance is an item here. On a draft
+  // it's Need Review (Submit goes ahead); once the bill is in review it's
+  // Blocking — the bill can't be approved until someone who can approve POs,
+  // and didn't create the bill, accepts it with a reason, or the PO is
+  // updated so the difference goes away. Accepted items stay listed.
+  const matchPo = bill.poNo && bill.poNo !== "—" ? findPo(bill.poNo) : null;
+  const match = matchPo ? matchBill({ billId: bill.id, billLines: bill.items || [], po: matchPo, bills, tolerance: matchTolerance }) : null;
+  const matchAccepted = Object.fromEntries((bill.matchAccepted || []).map((a) => [a.key, a]));
+  const billCreator = (bill.audit || []).find((a) => a.type === "created")?.by;
+  const canAcceptMatch = hasCapability("purchasing.approve") && billCreator !== user?.name;
+  const matchItems = (match && bill.approval !== "approved" && !bill.je_number ? match.issues : []).map((x) => {
+    const acc = matchAccepted[x.key];
+    return {
+      id: `match:${x.key}`, matchKey: x.key, source: "match", category: "Purchase order", fields: ["items"],
+      label: x.label,
+      message: acc
+        ? `${x.message} Accepted by ${acc.by}: “${acc.reason}”.`
+        : bill.approval === "draft"
+          ? `${x.message} Submit as is and someone who can approve POs accepts it, or fix the line.`
+          : `${x.message} Someone who can approve POs${billCreator ? ` (not ${billCreator}, who created the bill)` : ""} accepts it with a reason — or update ${matchPo.poNo}.`,
+      severity: bill.approval === "draft" ? SEVERITY.REVIEW : SEVERITY.BLOCKING,
+      status: acc ? "overridden" : "open",
+      doneLabel: "Accepted",
+      poId: matchPo.id,
+    };
+  });
+  const attentionItems = [...statusItems, ...poItems, ...matchItems, ...flags.map((f) => ({ ...f, source: "rule" })), ...fieldItems];
 
   // Post gate: any OPEN blocking item (rule or field). Overridden rule flags drop
   // out; RED field items clear when their value is fixed in the Detail form.
@@ -1536,6 +1574,19 @@ export default function BillDetailPage() {
     ? "Everything looks good — nothing to review."
     : null;
 
+  function onAcceptMatch(f) {
+    const reason = window.prompt(`Accept “${f.label}” on this bill? Say why — logged on the bill.`);
+    if (!reason || !reason.trim()) return;
+    const by = user?.name || "Finance Manager";
+    const at = nowAuditStamp().date;
+    updateBill(bill.id, { matchAccepted: [...(bill.matchAccepted || []).filter((a) => a.key !== f.matchKey), { key: f.matchKey, by, at, reason: reason.trim() }] }, {
+      type:   "override",
+      action: `Accepted PO difference — ${f.label}: ${reason.trim()}`,
+      by,
+      ...nowAuditStamp(),
+    });
+    showToast(`Accepted “${f.label}”`);
+  }
   function onMarkReviewed(f) {
     const ack = [...(bill.review_ack || [])];
     if (!ack.includes(f.id)) ack.push(f.id);
@@ -1873,6 +1924,9 @@ export default function BillDetailPage() {
                 onOverride={onOverrideFlag}
                 onConfirmField={confirmFields}
                 onLocate={locate}
+                canAcceptMatch={canAcceptMatch}
+                onAcceptMatch={onAcceptMatch}
+                onOpenPo={hasCapability("purchasing.transact") ? (poId) => navigate(`/purchase-orders/${poId}/edit`) : null}
               />
 
               <section className="bdx-card" data-fx="info">
@@ -1933,7 +1987,7 @@ export default function BillDetailPage() {
                     <RefRow
                       label="Goods Receipt"
                       value={bill.grnNo}
-                      extra={bill.grn && bill.grn !== "matched" ? <span className={`bdx-pill ${bill.grn === "mismatch" ? "hold" : "review"}`}>{GRN_LABEL[bill.grn]}</span> : null}
+                      extra={bill.grn === "pending" || bill.grn === "mismatch" ? <span className={`bdx-pill ${bill.grn === "mismatch" ? "hold" : "review"}`}>{GRN_LABEL[bill.grn]}</span> : null}
                     />
                     <RefRow label="Contract" value={bill.contractNo} />
                     <RefRow label="Faktur Pajak" value={bill.fakturNo} />
@@ -1943,6 +1997,15 @@ export default function BillDetailPage() {
 
               <section className="bdx-card" data-fx="items">
                 <h2 className="bdx-card-title">Item Details</h2>
+                {match && (
+                  <div className="bdx-match-sum">
+                    <span>Matched against <button type="button" className="bd-ref-link" onClick={() => navigate(`/purchase-orders/${matchPo.id}`)}>{matchPo.poNo}</button></span>
+                    <span>·</span>
+                    <span>{match.lines.filter((l) => l.status === "matched" || l.status === "within").length} of {match.lines.length} line{match.lines.length === 1 ? "" : "s"} match</span>
+                    {match.within.count > 0 && <><span>·</span><span>{match.within.count} within tolerance (+IDR {fmt2(match.within.amount)})</span></>}
+                    {match.issues.length > 0 && <><span>·</span><span>{match.issues.filter((x) => matchAccepted[x.key]).length} of {match.issues.length} difference{match.issues.length === 1 ? "" : "s"} accepted</span></>}
+                  </div>
+                )}
                 <div className="bdx-table-box">
                   <div className="bdx-table-scroll">
                     <table className="bdx-table bdx-items">
@@ -1959,7 +2022,8 @@ export default function BillDetailPage() {
                       </thead>
                       <tbody>
                         {bill.items.map((item, i) => (
-                          <tr key={i}>
+                          <Fragment key={i}>
+                          <tr className={match?.lines[i] ? "bdx-has-po" : ""}>
                             <td className="bdx-item-desc">
                               <div className="bdx-item-name" title={item.desc}>{item.desc}</div>
                               <div className="bdx-item-sub">{item.acctName ? `${item.acct} · ${item.acctName}` : item.acct}</div>
@@ -1971,6 +2035,15 @@ export default function BillDetailPage() {
                             <td className="r"><ItemTax item={item} /></td>
                             <td className="r mono">{fmt2(item.lineTotal != null ? item.lineTotal : item.subtotal)}</td>
                           </tr>
+                          {match?.lines[i] && (
+                            <tr className="bdx-po-row">
+                              <td colSpan={7}>
+                                <PoMatchRow ml={match.lines[i]} po={matchPo}
+                                  accepted={match.issues.some((x) => x.lineIndex === i && matchAccepted[x.key])} />
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
