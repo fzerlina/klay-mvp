@@ -742,6 +742,7 @@ function PurchaseOrdersSection() {
 // One line an SME can set: a bill line may come in above its PO line by up to
 // X% AND Rp Y before someone who can approve POs has to accept it. Only a
 // bill that is HIGHER counts; a lower one always passes. Qty never goes over.
+// Default 0% / Rp 0 (SME, 10 Dec 2026): any difference is held for approval.
 const MATCH_PCTS = [0, 0.005, 0.01, 0.02, 0.05, 0.1];
 const pctLabel = (p) => `${(p * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
 function MatchToleranceCard({ canEdit, record }) {

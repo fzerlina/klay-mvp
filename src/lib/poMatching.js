@@ -12,14 +12,18 @@
 //     line. Drafts don't reserve anything; they only warn each other.
 //   • A difference passes when it is within the company tolerance — X% AND
 //     Rp Y, only when the bill is HIGHER than the PO. Rp 100 or less always
-//     passes (rounding).
-//   • Lines that are expected not to be on a PO (shipping, stamp duty) are
-//     left out of the check. Anything else unpaired is an "Extra line".
+//     passes (rounding). The default is 0% / Rp 0 (SME, 10 Dec 2026): any
+//     difference holds the bill until someone authorised accepts it.
+//   • Small extra costs that aren't on the PO (shipping, stamp duty) may sit
+//     on the bill as their own line, but still need accepting ("Extra cost").
+//     They don't count against the PO total.
+//   • Goods that aren't on the PO ("Goods not on the PO") should be added to
+//     the PO first, or the line is approved like a bill without a PO.
 //   • PPN is compared as an amount (12% × 11/12 and 11% give the same PPN).
 
 import { lineNet as poLineNet, linkedBills, poTotals } from "./purchaseOrders";
 
-export const DEFAULT_MATCH_TOLERANCE = { pct: 0.02, amount: 500000 };
+export const DEFAULT_MATCH_TOLERANCE = { pct: 0, amount: 0 };
 export const ROUNDING = 100;
 
 // Lines that normally aren't on the PO. Tax isn't a line on Klay bills (it's
@@ -174,12 +178,21 @@ export function matchBill({ billId, billLines, po, bills, tolerance = DEFAULT_MA
     const base = { index: i, ...pair, billNet: net, billQty: qty };
     if (!net && !l.desc) return { ...base, status: "empty" };
 
-    if (pair.role === "notOnPo") return { ...base, status: "notOnPo" };
+    if (pair.role === "notOnPo") {
+      if (net > ROUNDING) {
+        issues.push({
+          key: `cost:${i}`, kind: "cost", lineIndex: i, amount: net,
+          label: "Extra cost — not on the PO",
+          message: `“${l.desc || `Line ${i + 1}`}” (IDR ${fmt(net)}) isn't on ${po.poNo}. Small costs like shipping or stamp duty can stay on the bill, but need accepting.`,
+        });
+      }
+      return { ...base, status: "cost" };
+    }
 
     if (pair.role === "extra") {
       issues.push({
         key: `extra:${i}`, kind: "extra", lineIndex: i, amount: net,
-        label: "Extra line — not on the PO",
+        label: "Goods not on the PO",
         message: `“${l.desc || `Line ${i + 1}`}” (IDR ${fmt(net)}) isn't on ${po.poNo}.`,
       });
       return { ...base, status: "extra" };

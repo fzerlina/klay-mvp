@@ -344,7 +344,7 @@ Items marked **(Q)** have an open question in §7.
    2. Otherwise **suggest** up to 3 of the vendor's open POs, ranked by remaining amount vs bill DPP and line-description overlap.
    3. Otherwise the existing picker.
    - A PO from another vendor warns and offers to switch the bill's vendor.
-   - **One PO per bill** in the MVP; many bills per PO. **(Q)**
+   - **One PO per bill** in the MVP; many bills per PO. *SME, 10 Dec: confirmed. Several POs on one bill is rare.*
 2. **Line pairing** in Item Details, once a PO is linked:
    - Each bill line pairs with one PO line, auto-suggested by item, then description, then price. The user can change the pair.
    - Lines show **Bill / PO / Difference**, with an "Issues only" toggle when the bill has more than 5 lines.
@@ -352,9 +352,10 @@ Items marked **(Q)** have an open question in §7.
    - **Service · account lines:** compared on amount only.
    - A paired line takes its account or item from the PO line.
 3. **Lines not on the PO:**
-   - PPN, PPh, shipping (*ongkos kirim*) and stamp duty (*meterai*) are **excluded by default** and labelled "Not on PO".
-   - Any other unpaired line is an **"Extra line"** item to accept (with a reason) or pair.
-   - "Add to PO" is later.
+   - PPN and PPh aren't bill lines, so they're never paired.
+   - Shipping (*ongkos kirim*) and stamp duty (*meterai*) are an **"Extra cost"**: they can stay on the bill as their own line and don't count against the PO total, but **still need accepting** by someone who can approve POs. *(SME, 10 Dec. This replaces "excluded by default".)*
+   - Any other unpaired line is **"Goods not on the PO"**: add it to the PO first (Update PO), or someone who can approve POs **approves the line like a bill without a PO**, with a reason. *(SME, 10 Dec.)*
+   - "Add to PO" from the bill is later.
 4. **Checks**, all on DPP:
    - **Qty:** billed qty can't exceed the PO line's remaining qty.
    - **Price / amount:** unit price (items) or amount (services) above the PO by more than the tolerance.
@@ -362,12 +363,13 @@ Items marked **(Q)** have an open question in §7.
    - **PPN:** compared as an amount, flagged only if it differs by more than Rp 100 (rounding).
 5. **Tolerance**, a company setting in General Settings › Purchase orders, next to "Bills without a PO":
    - One line: "Allow a price difference up to **X%** and **Rp Y**". Over-only. Both limits must hold.
-   - Suggested defaults: 2% and Rp 500.000. **(Q)**
-   - Qty tolerance is 0. **(Q)**
+   - Default **0% and Rp 0**: any difference holds the bill until someone authorised accepts it. *(SME, 10 Dec. Replaces the suggested 2% and Rp 500.000. Syahroni asked to confirm.)* A company can still set its own tolerance.
+   - Qty tolerance is 0.
+   - Billing less than the PO quantity is partial billing, not a difference. *What the SME meant by "lower quantity is most common" is still open (§7 Q10).*
    - Differences of Rp 100 or less always pass.
    - Per-vendor override is later.
 6. **Exceptions** become **Needs Your Attention** items on the bill:
-   - "Price above PO", "Qty above PO", "Over the PO total", "Extra line", "PPN differs".
+   - "Price above PO", "Qty above PO", "Over the PO total", "Extra cost", "Goods not on the PO", "PPN differs".
    - Each shows the Rp at stake and locates the line.
    - **Severity:** above tolerance is **Blocking** for Submit; within tolerance is an info note ("2 lines within tolerance, Rp 180.000 above the PO").
    - **Resolve with:**
@@ -395,11 +397,13 @@ Items marked **(Q)** have an open question in §7.
     - several POs per bill
     - per-vendor tolerance
     - "Add to PO" / learn matching rule
-    - down payment deduction
+    - down payment deduction. *SME, 10 Dec: when it comes, a down payment doesn't reduce what's left to bill on the PO. It's deducted from the bill total when the bill arrives.*
     - Coretax input-VAT cross-check
     - auto-close by age
 
 ## 7. Open questions (for Michael / SME)
+
+**Answered by the SME (Fidya, 10 Dec 2026):** Q1 (default 0, no tolerance for now), Q3 (someone with approval authority), Q5 (rare), Q8 (shipping and stamp duty can be extra lines but need approval; goods not on the PO → revise the PO or treat as a bill without a PO), Q9 (stays out; DP is deducted from the bill total, not from the PO's qty). Still open: Q2, Q4, Q6, Q7, Q10.
 
 1. **Tolerance defaults.**
    - Proposal: 2% and Rp 500.000, over-only.
@@ -416,6 +420,7 @@ Items marked **(Q)** have an open question in §7.
 7. **PPN mismatch:** flag only an amount difference, or also a PO/bill tax-code difference (11% vs 12% × 11/12)?
 8. **Excluded-by-default lines:** is PPN + PPh + shipping + stamp duty the right list? Should shipping count against the PO when the PO has a shipping line?
 9. **Down payment (*uang muka*):** if the PO module adds down payments, matching must deduct them on the bill and match the down-payment tax invoice. Confirm it stays out for now.
+10. **"Lower quantity is most common" (asked in Slack, 10 Dec):** does it mean partial billing (the rest comes on a later bill, no approval needed), short delivery (the rest never comes, so the PO closes short), or a bill that doesn't match what was received (needs goods receipt, 3-way)?
 
 ## 8. Caveats on the evidence
 

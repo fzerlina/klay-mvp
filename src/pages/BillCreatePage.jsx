@@ -1041,8 +1041,10 @@ export default function BillCreatePage() {
     if (match) {
       for (const x of match.issues) {
         list.push({ id: `match-${x.key}`, match: true, severity: "review", field: "items", title: x.label, detail: x.kind === "extra"
-          ? `${x.message} Pair it with a PO line or mark it as shipping or fees under Line Items — or submit, and a PO approver accepts it.`
-          : `${x.message} You can still submit — a PO approver accepts it on the bill, or fix the line.` });
+          ? `${x.message} Pair it with a PO line or add it to the PO first — or submit, and a PO approver approves the line like a bill without a PO.`
+          : x.kind === "cost"
+            ? `${x.message} You can still submit — a PO approver accepts it on the bill.`
+            : `${x.message} You can still submit — a PO approver accepts it on the bill, or fix the line.` });
       }
     }
     return list;

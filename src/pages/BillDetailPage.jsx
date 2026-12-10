@@ -1126,7 +1126,7 @@ function ReviewChecklist({ items, okMessage, canReview, canOverride, onReviewed,
       return (
         <>
           {onOpenPo && <button type="button" className="bdx-btn outline sm" onClick={() => onOpenPo(f.poId)}>Update PO</button>}
-          {canAcceptMatch && <button type="button" className="bdx-btn outline sm" onClick={() => onAcceptMatch(f)}>Accept difference</button>}
+          {canAcceptMatch && <button type="button" className="bdx-btn outline sm" onClick={() => onAcceptMatch(f)}>{f.matchKind === "extra" ? "Approve without PO" : f.matchKind === "cost" ? "Accept cost" : "Accept difference"}</button>}
         </>
       );
     }
@@ -1548,17 +1548,20 @@ export default function BillDetailPage() {
   const canAcceptMatch = hasCapability("purchasing.approve") && billCreator !== user?.name;
   const matchItems = (match && bill.approval !== "approved" && !bill.je_number ? match.issues : []).map((x) => {
     const acc = matchAccepted[x.key];
+    const who = `Someone who can approve POs${billCreator ? ` (not ${billCreator}, who created the bill)` : ""}`;
     return {
-      id: `match:${x.key}`, matchKey: x.key, source: "match", category: "Purchase order", fields: ["items"],
+      id: `match:${x.key}`, matchKey: x.key, matchKind: x.kind, source: "match", category: "Purchase order", fields: ["items"],
       label: x.label,
       message: acc
-        ? `${x.message} Accepted by ${acc.by}: “${acc.reason}”.`
+        ? `${x.message} ${x.kind === "extra" ? "Approved without a PO" : "Accepted"} by ${acc.by}: “${acc.reason}”.`
         : bill.approval === "draft"
-          ? `${x.message} Submit as is and someone who can approve POs accepts it, or fix the line.`
-          : `${x.message} Someone who can approve POs${billCreator ? ` (not ${billCreator}, who created the bill)` : ""} accepts it with a reason — or update ${matchPo.poNo}.`,
+          ? `${x.message} Submit as is and someone who can approve POs ${x.kind === "extra" ? "approves the line" : "accepts it"}, or fix the line.`
+          : x.kind === "extra"
+            ? `${x.message} ${who} approves the line with a reason — or add it to ${matchPo.poNo}.`
+            : `${x.message} ${who} accepts it with a reason — or update ${matchPo.poNo}.`,
       severity: bill.approval === "draft" ? SEVERITY.REVIEW : SEVERITY.BLOCKING,
       status: acc ? "overridden" : "open",
-      doneLabel: "Accepted",
+      doneLabel: x.kind === "extra" ? "Approved without PO" : "Accepted",
       poId: matchPo.id,
     };
   });
@@ -1575,17 +1578,20 @@ export default function BillDetailPage() {
     : null;
 
   function onAcceptMatch(f) {
-    const reason = window.prompt(`Accept “${f.label}” on this bill? Say why — logged on the bill.`);
+    const noPo = f.matchKind === "extra";
+    const reason = window.prompt(noPo
+      ? `Approve this line without a PO? Say why — logged on the bill.`
+      : `Accept “${f.label}” on this bill? Say why — logged on the bill.`);
     if (!reason || !reason.trim()) return;
     const by = user?.name || "Finance Manager";
     const at = nowAuditStamp().date;
     updateBill(bill.id, { matchAccepted: [...(bill.matchAccepted || []).filter((a) => a.key !== f.matchKey), { key: f.matchKey, by, at, reason: reason.trim() }] }, {
       type:   "override",
-      action: `Accepted PO difference — ${f.label}: ${reason.trim()}`,
+      action: noPo ? `Approved line without a PO — ${f.label}: ${reason.trim()}` : `Accepted PO difference — ${f.label}: ${reason.trim()}`,
       by,
       ...nowAuditStamp(),
     });
-    showToast(`Accepted “${f.label}”`);
+    showToast(noPo ? "Line approved without a PO" : `Accepted “${f.label}”`);
   }
   function onMarkReviewed(f) {
     const ack = [...(bill.review_ack || [])];
