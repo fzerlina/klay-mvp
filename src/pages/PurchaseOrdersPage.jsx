@@ -9,6 +9,7 @@ import { TODAY } from "../lib/clock";
 import {
   BILLING_LABEL, PO_STATUS_LABEL, canSignPo, effectiveStatus, poBilling, poTotals,
 } from "../lib/purchaseOrders";
+import { billMatchState } from "../lib/poMatching";
 import "./modules.css";
 import "./invoices-ledger.css";
 import "./bills-list.css";
@@ -235,13 +236,17 @@ function FilterDrawer({ values, onChange, vendors: vendorList, onClose }) {
   );
 }
 
-function BilledCell({ b, status }) {
+// PO–Invoice Matching (10 Dec 2026): bills awaiting approval with a
+// difference against this PO — still to accept, or already accepted.
+function BilledCell({ b, status, match }) {
   if (status === "draft" || status === "pending" || status === "cancelled") return <span className="pol-dash">-</span>;
   return (
     <div className="pol-billed" title={`IDR ${fmtIdr(b.billed)} of IDR ${fmtIdr(b.ordered)} billed (DPP)`}>
       <div className="po-bar"><span className={`po-bar-fill ${b.state}`} style={{ width: `${b.pct}%` }} /></div>
       <div className="pol-billed-meta">{BILLING_LABEL[b.state]}{b.state === "partial" ? ` · ${b.pct}%` : ""}</div>
       {b.awaiting > 0 && <div className="pol-billed-await">+ IDR {fmtIdr(b.awaiting)} awaiting</div>}
+      {match.open > 0 && <div className="pol-billed-match warn">{match.open} difference{match.open === 1 ? "" : "s"} to accept</div>}
+      {match.open === 0 && match.accepted > 0 && <div className="pol-billed-match">Differences accepted</div>}
     </div>
   );
 }
@@ -249,7 +254,7 @@ function BilledCell({ b, status }) {
 export default function PurchaseOrdersPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { pos, approvePo } = usePurchaseOrders();
+  const { pos, approvePo, matchTolerance } = usePurchaseOrders();
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { user, hasCapability } = useCurrentUser();
@@ -283,14 +288,25 @@ export default function PurchaseOrdersPage() {
     const billing = poBilling(po, bills);
     const status = effectiveStatus(po, billing);
     const signed = (po.approvals || []).filter((a) => a.round === po.round).length;
-    const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < TODAY_ISO && billing.state !== "full"
+    // Late = past delivery and not all billed yet. Bills awaiting approval
+    // count here: the vendor has delivered and invoiced, it's on us now.
+    const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < TODAY_ISO && billing.billed + billing.awaiting < billing.ordered
       ? Math.round((TODAY - new Date(`${po.deliveryDate}T00:00:00`)) / 86400000) : 0;
+    const match = { open: 0, accepted: 0 };
+    for (const b of billing.linked) {
+      if (b.approval !== "review") continue;
+      const ms = billMatchState(b, po, bills, matchTolerance);
+      if (!ms) continue;
+      const acc = new Set((b.matchAccepted || []).map((a) => a.key));
+      match.open += ms.m.issues.filter((x) => !acc.has(x.key)).length;
+      match.accepted += ms.m.issues.filter((x) => acc.has(x.key)).length;
+    }
     return {
-      id: po.id, po, billing, status, total: poTotals(po).total,
+      id: po.id, po, billing, status, total: poTotals(po).total, match,
       vendorName: vendorById(po.vendor)?.name || po.vendor,
       signed, myTurn: canSignPo(po, user, hasCapability), lateDays,
     };
-  }), [pos, bills, vendorById, user, hasCapability]);
+  }), [pos, bills, vendorById, user, hasCapability, matchTolerance]);
 
   const counts = useMemo(() => {
     const c = { all: rows.length };
@@ -517,7 +533,7 @@ export default function PurchaseOrdersPage() {
                       {r.status === "draft" && r.po.rejection && <span className="pol-sub warn">• Rejected, see note</span>}
                       {r.status === "closed" && r.po.status === "closed" && r.billing.state !== "full" && <span className="pol-sub">• Closed short</span>}
                     </div>
-                    <BilledCell b={r.billing} status={r.status} />
+                    <BilledCell b={r.billing} status={r.status} match={r.match} />
                     <div className="bl-c-total">{fmtIdr(r.total)}</div>
                     <div className="bl-c-action">
                       <button type="button" className="bl-more" aria-label={`Actions for ${r.po.poNo}`} aria-haspopup="menu" aria-expanded={menuFor === r.id}

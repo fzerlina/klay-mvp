@@ -70,6 +70,8 @@
 .pol-billed{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:7px}
 .pol-billed-meta{font-size:11px;line-height:14px;color:var(--color-text-secondary)}
 .pol-billed-await{font-size:11px;line-height:14px;color:var(--color-warning-text)}
+.pol-billed-match{font-size:11px;line-height:14px;color:var(--color-text-tertiary)}
+.pol-billed-match.warn{color:var(--color-danger-text);font-weight:600}
 .bl-pill.closed{background:var(--color-surface-sunken-dark);color:var(--color-text-primary)}
 .bl-pill.cancelled{background:var(--color-danger-surface);color:var(--color-danger-text)}
 

@@ -11,6 +11,15 @@
 //                     Matching, 9 Dec 2026): laptops match, the installation
 //                     is billed above the PO, the cables aren't on it.
 //
+// Matching cases (SME answers, 10 Dec 2026). Each bill is awaiting approval,
+// so nothing is posted and the GL is untouched:
+//   PO/2025/03/0003 ← BILL212  second bill for the rest of the AC repairs
+//                     (1 PO billed across several bills)
+//   PO/2025/04/0012 ← BILL209  box price above the PO → difference to accept
+//   PO/2025/04/0013 ← BILL210  shipping on the bill → extra cost to accept
+//   PO/2025/04/0014 ← BILL211  HDMI cables not on the PO → approved without PO
+//   PO/2025/04/0015 ← BILL213  45 boxes of tiles billed, 40 ordered → qty above
+//
 // Lines: `account` for a service or expense, `itemId` for a catalogue item.
 // `taxKey` is one of PO_TAX_CHOICES (lib/purchaseOrders.js).
 
@@ -199,6 +208,68 @@ export const PURCHASE_ORDERS = [
       ev("created", "PO created", "Dimas Prasetyo", "2025-04-14"),
       ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-14"),
       ev("approved", "Approved", "Sari Dewanti", "2025-04-15"),
+    ],
+  },
+  // ── Matching cases (10 Dec 2026) ─────────────────────────────────────────
+  {
+    id: "po-0012", poNo: "PO/2025/04/0012", status: "open",
+    vendor: "V006", date: "2025-04-08", deliveryDate: "2025-04-16", terms: "NET 30", shipTo: "company",
+    noteToVendor: "Kirim ke gudang Cikarang.", memo: "Shipping boxes and tape for April orders.",
+    createdBy: "Dimas Prasetyo", approvedAt: "2025-04-09",
+    lines: [
+      L("l1", "Medium Cardboard Box", 4000, "pcs", 3800, "1-1300", { itemId: "ITM013" }),
+      L("l2", "Clear Packing Tape 2 inch", 100, "roll", 9000, "1-1300", { itemId: "ITM016" }),
+    ],
+    attachments: [{ name: "Penawaran-KemasanNusantara-0408.pdf", size: 121000 }],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-09", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Dimas Prasetyo", "2025-04-08"),
+      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-08"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-09"),
+    ],
+  },
+  {
+    id: "po-0013", poNo: "PO/2025/04/0013", status: "open",
+    vendor: "V007", date: "2025-04-09", deliveryDate: "2025-04-18", terms: "NET 30", shipTo: "company",
+    noteToVendor: "Desain final terlampir. Kirim ke kantor Jakarta.", memo: "2026 desk calendars for customers.",
+    createdBy: "Budi Santoso", approvedAt: "2025-04-10",
+    lines: [L("l1", "Kalender meja 2026, 13 lembar", 500, "pcs", 35000, "6-1200")],
+    attachments: [{ name: "Desain-Kalender-2026.pdf", size: 2400000 }],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-10", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Budi Santoso", "2025-04-09"),
+      ev("submitted", "Submitted for approval — needs 1", "Budi Santoso", "2025-04-09"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-10"),
+    ],
+  },
+  {
+    id: "po-0014", poNo: "PO/2025/04/0014", status: "open",
+    vendor: "V020", date: "2025-04-11", deliveryDate: "2025-04-18", terms: "NET 30", shipTo: "company",
+    noteToVendor: "", memo: "Second monitors for the finance team.",
+    createdBy: "Dimas Prasetyo", approvedAt: "2025-04-11",
+    lines: [L("l1", "Monitor 24\" IPS Full HD", 10, "unit", 2400000, "1-6300")],
+    attachments: [{ name: "Penawaran-AgungElektronik-Monitor.pdf", size: 96000 }],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-11", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Dimas Prasetyo", "2025-04-11"),
+      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-11"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-11"),
+    ],
+  },
+  {
+    id: "po-0015", poNo: "PO/2025/04/0015", status: "open",
+    vendor: "V002", date: "2025-04-14", deliveryDate: "2025-04-21", terms: "NET 15", shipTo: "company",
+    noteToVendor: "Diantar ke gudang produksi.", memo: "Cleaning supplies for the production floor.",
+    createdBy: "Budi Santoso", approvedAt: "2025-04-14",
+    lines: [
+      L("l1", "Nitrile Gloves", 40, "box", 85000, "6-2500", { itemId: "ITM011" }),
+      L("l2", "Industrial Cleaning Fluid", 20, "jerigen", 120000, "6-2500", { itemId: "ITM012" }),
+    ],
+    attachments: [],
+    approvals: [], required: 0, round: 1,
+    audit: [
+      ev("created", "PO created", "Budi Santoso", "2025-04-14"),
+      ev("approved", "Approved on submit — below the approval band", "Budi Santoso", "2025-04-14"),
     ],
   },
 ];
