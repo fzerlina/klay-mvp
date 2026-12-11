@@ -274,4 +274,17 @@ export const BILLS = [
     {desc:"Nitrile Gloves",kind:"product",qty:45,price:85000,subtotal:3825000,ppnRate:0.11,ppn:420750,pph:0,lineTotal:4245750,acct:"6-2500",acctName:"Office Supplies",poLineId:"l1"},
     {desc:"Industrial Cleaning Fluid",kind:"product",qty:20,price:120000,subtotal:2400000,ppnRate:0.11,ppn:264000,pph:0,lineTotal:2664000,acct:"6-2500",acctName:"Office Supplies",poLineId:"l2"},
   ],audit:[{type:"created",action:"Bill created",by:"Andi Prasetyo",date:"2025-04-21",time:"10:40"},{type:"submitted",action:"Submitted for approval",by:"Andi Prasetyo",date:"2025-04-21",time:"10:55"}]},
+  // Short qty (SME, 11 Dec 2026):
+  //   BILL214  PO/2025/04/0016  150 of 200 shirts, approved (not posted). The bill
+  //            is fine; the rest is overdue, so the PO suggests closing short.
+  //   BILL215  PO/2025/04/0017  bills 30 sets, GRN-215 says 28 → on hold until
+  //            checked against the GRN (approve, or the vendor revises).
+  {id:"BILL214",vendor:"V007",vendorName:"CV Percetakan Maju",initials:"PM",poNo:"PO/2025/04/0016",invNo:"INV-V007-20250412",date:"2025-04-12",due:"2025-05-12",grn:"recorded",dpp:12750000,ppn:1402500,ppnRate:0.11,pph23:0,pphRate:0,total:14152500,sisa:14152500,approval:"approved",pay:"unpaid",isAI:false,keterangan:"First 150 shirts — the vendor ran out of fabric for the rest.",discountDueDate:"",grnNo:"GRN-214",contractNo:"",bankReconStatus:"",paymentDate:"",paymentTime:"",items:[
+    {desc:"Kaos polo seragam, bordir logo",kind:"product",qty:150,price:85000,subtotal:12750000,ppnRate:0.11,ppn:1402500,pph:0,lineTotal:14152500,acct:"6-1200",acctName:"Marketing & Advertising",poLineId:"l1"},
+  ],audit:[{type:"created",action:"Bill created",by:"Andi Prasetyo",date:"2025-04-12",time:"11:20"},{type:"submitted",action:"Submitted for approval",by:"Andi Prasetyo",date:"2025-04-12",time:"11:30"},{type:"approved",action:"Approved — ready to post",by:"Sari Dewanti",date:"2025-04-14",time:"09:15"}]},
+  {id:"BILL215",vendor:"V020",vendorName:"PT Agung Elektronik",initials:"AE",poNo:"PO/2025/04/0017",invNo:"INV-V020-20250416",date:"2025-04-16",due:"2025-05-16",grn:"mismatch",dpp:10500000,ppn:1155000,ppnRate:0.11,pph23:0,pphRate:0,total:11655000,sisa:11655000,approval:"review",pay:"unpaid",isAI:false,keterangan:"Keyboard & mouse sets for the call centre.",discountDueDate:"",grnNo:"GRN-215",contractNo:"",bankReconStatus:"",paymentDate:"",paymentTime:"",
+    onHold:{reason:"Qty differs from goods received — GRN-215 shows 28 of 30 sets. Check before paying: approve, or ask the vendor to revise the invoice.",by:"Sari Dewanti",since:"2025-04-18"},
+    items:[
+    {desc:"Keyboard & mouse wireless set",kind:"product",qty:30,price:350000,subtotal:10500000,ppnRate:0.11,ppn:1155000,pph:0,lineTotal:11655000,acct:"1-6300",acctName:"Office Equipment",poLineId:"l1"},
+  ],audit:[{type:"created",action:"Bill created",by:"Rina Kusuma",date:"2025-04-16",time:"14:05"},{type:"submitted",action:"Submitted for approval",by:"Rina Kusuma",date:"2025-04-16",time:"14:20"},{type:"hold",action:"Put on hold: Qty differs from goods received — GRN-215 shows 28 of 30 sets.",by:"Sari Dewanti",date:"2025-04-18",time:"10:30"}]},
 ];

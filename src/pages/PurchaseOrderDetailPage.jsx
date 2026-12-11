@@ -154,7 +154,9 @@ export default function PurchaseOrderDetailPage() {
   const by = user.name;
   const say = (m) => setToast(m);
   const committed = ["open", "closed"].includes(status);
-  const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < isoLocal(TODAY) && billing.state !== "full"
+  // Same rule as the PO list: past delivery and approved + awaiting bills
+  // don't cover the PO yet.
+  const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < isoLocal(TODAY) && billing.billed + billing.awaiting < billing.ordered
     ? Math.round((TODAY - new Date(`${po.deliveryDate}T00:00:00`)) / 86400000) : 0;
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -210,8 +212,19 @@ export default function PurchaseOrderDetailPage() {
   if (status === "draft" && po.rejection) {
     attn.push({ k: "rejected", sev: "blocking", label: `Rejected by ${po.rejection.by}`, msg: `${fmtDate(po.rejection.at)} — “${po.rejection.note}”. Change it and submit again.`, target: "items" });
   }
-  if (lateDays > 0) {
-    attn.push({ k: "late", sev: "review", label: "Delivery overdue", msg: `Due ${fmtDate(po.deliveryDate)}, ${lateDays} day${lateDays === 1 ? "" : "s"} ago, and not fully billed. Check with the vendor.`, target: "info" });
+  // Short delivery (SME, 11 Dec 2026): the bill for what arrived is fine; the
+  // approval is closing the PO short — by purchasing, with a reason.
+  const closeAct = actions.find((a) => a.k === "close");
+  if (lateDays > 0 && billing.billed > 0) {
+    const left = billing.ordered - billing.billed - billing.awaiting;
+    attn.push({
+      k: "late", sev: "review", label: "Delivery overdue — close short?",
+      msg: `Due ${fmtDate(po.deliveryDate)}, ${lateDays} day${lateDays === 1 ? "" : "s"} ago. ${billing.pct}% billed, IDR ${fmt2(left)} not billed yet. If the vendor won't send the rest, close the PO short with a reason; if it's still coming, check with the vendor.`,
+      target: "billing",
+      act: closeAct ? { label: "Close short", run: closeAct.run } : null,
+    });
+  } else if (lateDays > 0) {
+    attn.push({ k: "late", sev: "review", label: "Delivery overdue", msg: `Due ${fmtDate(po.deliveryDate)}, ${lateDays} day${lateDays === 1 ? "" : "s"} ago, and nothing billed yet. Check with the vendor.`, target: "info" });
   }
   if (billing.state === "over") {
     attn.push({ k: "over", sev: "blocking", label: "Over-billed", msg: `Approved bills exceed the PO by IDR ${fmt2(billing.billed - billing.ordered)}.`, target: "billing" });
@@ -282,6 +295,7 @@ export default function PurchaseOrderDetailPage() {
                             <div className="bdx-attn-msg">{a.msg}</div>
                           </div>
                           <div className="bdx-attn-acts">
+                            {a.act && <button type="button" className="bdx-btn outline sm" onClick={a.act.run}>{a.act.label}</button>}
                             <button type="button" className="bdx-locate" onClick={() => locate(a.target)} aria-label={`Show ${a.label} on the page`} title="Show on the page">
                               <svg viewBox="0 0 16 16" aria-hidden><circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2L13 13"/></svg>
                             </button>

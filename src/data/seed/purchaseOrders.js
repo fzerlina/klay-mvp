@@ -18,7 +18,11 @@
 //   PO/2025/04/0012 ← BILL209  box price above the PO → difference to accept
 //   PO/2025/04/0013 ← BILL210  shipping on the bill → extra cost to accept
 //   PO/2025/04/0014 ← BILL211  HDMI cables not on the PO → approved without PO
-//   PO/2025/04/0015 ← BILL213  45 boxes of tiles billed, 40 ordered → qty above
+//   PO/2025/04/0015 ← BILL213  45 boxes of gloves billed, 40 ordered → qty above
+//   PO/2025/04/0016 ← BILL214  approved for 150 of 200 shirts, rest overdue →
+//                     "close short?" on the PO (approval is on the PO)
+//   PO/2025/04/0017 ← BILL215  bill says 30 sets, GRN says 28 → bill on hold
+//                     (approval is on the bill)
 //
 // Lines: `account` for a service or expense, `itemId` for a catalogue item.
 // `taxKey` is one of PO_TAX_CHOICES (lib/purchaseOrders.js).
@@ -270,6 +274,38 @@ export const PURCHASE_ORDERS = [
     audit: [
       ev("created", "PO created", "Budi Santoso", "2025-04-14"),
       ev("approved", "Approved on submit — below the approval band", "Budi Santoso", "2025-04-14"),
+    ],
+  },
+  // Short delivery (SME, 11 Dec 2026): 150 of 200 shirts arrived and were
+  // billed; the rest is overdue → the PO suggests closing short.
+  {
+    id: "po-0016", poNo: "PO/2025/04/0016", status: "open",
+    vendor: "V007", date: "2025-04-02", deliveryDate: "2025-04-11", terms: "NET 30", shipTo: "company",
+    noteToVendor: "Bordir logo di dada kiri. Ukuran sesuai lampiran.", memo: "Polo shirts for the sales event team.",
+    createdBy: "Dimas Prasetyo", approvedAt: "2025-04-03",
+    lines: [L("l1", "Kaos polo seragam, bordir logo", 200, "pcs", 85000, "6-1200")],
+    attachments: [{ name: "Ukuran-Kaos-Event.xlsx", size: 24000 }],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-03", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Dimas Prasetyo", "2025-04-02"),
+      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-02"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-03"),
+    ],
+  },
+  // Bill ≠ goods received (SME, 11 Dec 2026): 28 of 30 sets received, the
+  // bill says 30 → the bill is on hold until checked against the GRN.
+  {
+    id: "po-0017", poNo: "PO/2025/04/0017", status: "open",
+    vendor: "V020", date: "2025-04-07", deliveryDate: "2025-04-15", terms: "NET 30", shipTo: "company",
+    noteToVendor: "", memo: "Wireless keyboard & mouse sets for the call centre.",
+    createdBy: "Budi Santoso", approvedAt: "2025-04-07",
+    lines: [L("l1", "Keyboard & mouse wireless set", 30, "set", 350000, "1-6300")],
+    attachments: [],
+    approvals: [{ by: "Sari Dewanti", at: "2025-04-07", round: 1 }], required: 1, round: 1,
+    audit: [
+      ev("created", "PO created", "Budi Santoso", "2025-04-07"),
+      ev("submitted", "Submitted for approval — needs 1", "Budi Santoso", "2025-04-07"),
+      ev("approved", "Approved", "Sari Dewanti", "2025-04-07"),
     ],
   },
 ];

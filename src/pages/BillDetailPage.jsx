@@ -10,7 +10,7 @@ import {
   workflowStatus,
   statusCause,
   STATUS_LABEL,
-  DEMO_OVERRIDES,
+  overrideOf,
   isApPeriodLocked,
   billPeriod,
 } from "../lib/billStatus";
@@ -1509,7 +1509,7 @@ export default function BillDetailPage() {
   // and don't need a hand-rolled entry. "Exception" is no longer a status
   // either — those bills' problems surface as ordinary review flags.
   const wsState = workflowStatus(bill);
-  const ovState = DEMO_OVERRIDES[bill.id] || {};
+  const ovState = overrideOf(bill) || {};
   const statusItems = [];
   if (wsState === "ON_HOLD") {
     statusItems.push({ id: "status:hold", source: "status", severity: SEVERITY.REVIEW, label: "On hold", message: ovState.onHold?.reason ? `On hold — ${ovState.onHold.reason}` : statusCause(bill), status: "open" });
@@ -1726,8 +1726,17 @@ export default function BillDetailPage() {
       case "Record payment":
         setPaying(true);
         break;
+      // A bill on hold goes back to Pending Review once someone approves it
+      // after the check, or the vendor's revised invoice is in.
+      case "Release hold": {
+        const note = window.prompt("Release the hold? Say what was resolved — logged on the bill.", "Checked against the goods receipt — OK to approve");
+        if (!note || !note.trim()) break;
+        updateBill(bill.id, { onHold: false }, { type: "released", action: `Hold released: ${note.trim()}`, by: user?.name || FM_USER, ...stamp });
+        showToast(`${bill.id} released — back in review`);
+        break;
+      }
       default:
-        // DEMO_OVERRIDES-driven actions (Release hold, Edit & resubmit, etc.)
+        // Other DEMO_OVERRIDES-driven actions (Edit & resubmit, etc.)
         // can't fully mutate state without making the override map reactive
         // — that's Phase J territory. Acknowledge with a toast.
         showToast(`${label} — ${bill.id} (demo)`);
@@ -1737,6 +1746,19 @@ export default function BillDetailPage() {
   function onSecondary(label) {
     const stamp = nowAuditStamp();
     switch (label) {
+      // On hold (SME, 11 Dec 2026): e.g. the bill's qty differs from what was
+      // received — don't pay until it's checked against the goods receipt,
+      // then approve it or ask the vendor for a revised invoice.
+      case "Put on hold": {
+        const suggested = bill.grn === "mismatch" || (bill.poNo && bill.poNo !== "—")
+          ? "Qty differs from goods received — check against the GRN before paying"
+          : "";
+        const reason = window.prompt("Put this bill on hold? Say why — it isn't approved or paid until the hold is released.", suggested);
+        if (!reason || !reason.trim()) break;
+        updateBill(bill.id, { onHold: { reason: reason.trim(), by: user?.name || FM_USER, since: stamp.date } }, { type: "hold", action: `Put on hold: ${reason.trim()}`, by: user?.name || FM_USER, ...stamp });
+        showToast(`${bill.id} on hold`);
+        break;
+      }
       case "Return to AP":
         updateBill(bill.id, { approval: "draft" }, {
           type:   "returned",

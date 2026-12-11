@@ -365,7 +365,7 @@ Items marked **(Q)** have an open question in §7.
    - One line: "Allow a price difference up to **X%** and **Rp Y**". Over-only. Both limits must hold.
    - Default **0% and Rp 0**: any difference holds the bill until someone authorised accepts it. *(SME, 10 Dec. Replaces the suggested 2% and Rp 500.000. Syahroni asked to confirm.)* A company can still set its own tolerance.
    - Qty tolerance is 0.
-   - Billing less than the PO quantity is partial billing, not a difference. *What the SME meant by "lower quantity is most common" is still open (§7 Q10).*
+   - Billing less than the PO quantity is partial billing, not a difference. Answered 11 Dec (§7 Q10): short delivery is approved on the PO (close short, by purchasing, with a reason); a bill that differs from what was received is approved on the bill (on hold until checked against the GRN).
    - Differences of Rp 100 or less always pass.
    - Per-vendor override is later.
 6. **Exceptions** become **Needs Your Attention** items on the bill:
@@ -403,7 +403,7 @@ Items marked **(Q)** have an open question in §7.
 
 ## 7. Open questions (for Michael / SME)
 
-**Answered by the SME (Fidya, 10 Dec 2026):** Q1 (default 0, no tolerance for now), Q3 (someone with approval authority), Q5 (rare), Q8 (shipping and stamp duty can be extra lines but need approval; goods not on the PO → revise the PO or treat as a bill without a PO), Q9 (stays out; DP is deducted from the bill total, not from the PO's qty). Still open: Q2, Q4, Q6, Q7, Q10.
+**Answered by the SME (Fidya, 10 Dec 2026):** Q1 (default 0, no tolerance for now), Q3 (someone with approval authority), Q5 (rare), Q8 (shipping and stamp duty can be extra lines but need approval; goods not on the PO → revise the PO or treat as a bill without a PO), Q9 (stays out; DP is deducted from the bill total, not from the PO's qty). Still open: Q2, Q4, Q6, Q7. **11 Dec:** Q10 answered — all three cases happen, approved in different places (see Q10).
 
 1. **Tolerance defaults.**
    - Proposal: 2% and Rp 500.000, over-only.
@@ -421,6 +421,7 @@ Items marked **(Q)** have an open question in §7.
 8. **Excluded-by-default lines:** is PPN + PPh + shipping + stamp duty the right list? Should shipping count against the PO when the PO has a shipping line?
 9. **Down payment (*uang muka*):** if the PO module adds down payments, matching must deduct them on the bill and match the down-payment tax invoice. Confirm it stays out for now.
 10. **"Lower quantity is most common" (asked in Slack, 10 Dec):** does it mean partial billing (the rest comes on a later bill, no approval needed), short delivery (the rest never comes, so the PO closes short), or a bill that doesn't match what was received (needs goods receipt, 3-way)?
+    - **Answer (Fidya, 11 Dec 2026):** (a) partial billing → no approval. (b) short delivery → the bill is fine (6 received, 6 billed); the approval is closing the PO short, usually by purchasing, with a reason. (c) bill ≠ received → the bill goes on hold, isn't paid until checked against the GRN, then someone approves it or the vendor revises the invoice. "b gets approved on the PO, c gets approved on the bill." Prototype: "Delivery overdue — close short?" on the PO; manual hold on the bill (no GRN record in the MVP).
 
 ## 8. Caveats on the evidence
 

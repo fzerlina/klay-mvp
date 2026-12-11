@@ -26,6 +26,16 @@ export const DEMO_OVERRIDES = {
   BILL012: { opened: { daysAgo: 1, fieldsFlagged: 0 } },
 };
 
+// The override that applies to a bill: the demo table, unless the bill itself
+// was put on hold (bill.onHold = { reason, by, since }) or released
+// (bill.onHold === false) from Bill Detail (11 Dec 2026).
+export function overrideOf(b) {
+  const ov = DEMO_OVERRIDES[b?.id];
+  if (b?.onHold) return { ...(ov || {}), state: "ON_HOLD", onHold: b.onHold };
+  if (b?.onHold === false && ov?.state === "ON_HOLD") { const { state, onHold, ...rest } = ov; return rest; }
+  return ov;
+}
+
 export const STATUS_LABEL = {
   DRAFT:          "Draft",
   PENDING_REVIEW: "Pending Review",
@@ -65,7 +75,7 @@ export function billPeriod(b) {
 // Single workflow_status derived from the existing (approval × pay) seed plus
 // the DEMO_OVERRIDES table. Bills List + Bill Detail both render from this.
 export function workflowStatus(b) {
-  const ov = DEMO_OVERRIDES[b.id];
+  const ov = overrideOf(b);
   // Status = the journal lifecycle stage only (Draft / Pending Review / Approved
   // / Posted / Paid) plus ON_HOLD, which is a real (paused) status. "Returned"
   // and "Exception" are NOT statuses — "Returned" is a REVIEW-tier exception in
@@ -98,7 +108,7 @@ export function returnedReason(b) {
 // right now" — opened/not-opened for review, return reason, hold reason,
 // payment scheduled, days late, etc.
 export function statusCause(b) {
-  const ov = DEMO_OVERRIDES[b.id] || {};
+  const ov = overrideOf(b) || {};
   const ws = workflowStatus(b);
   const dpd = daysSince(b.due);
   switch (ws) {
@@ -165,7 +175,7 @@ export function urgencyScore(b, flags) {
   let s = 0;
   const ws = workflowStatus(b);
   const dpd = daysSince(b.due);
-  const ov = DEMO_OVERRIDES[b.id] || {};
+  const ov = overrideOf(b) || {};
 
   // 1) Exception tier — the dominant signal. BLOCKING beats REVIEW-only beats
   //    clean, absolutely; the flag count nudges ordering within a tier.
