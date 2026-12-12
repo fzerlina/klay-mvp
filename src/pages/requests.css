@@ -1,0 +1,56 @@
+/* Purchase & Expense Requests (12 Dec 2026 draft). The pages follow Bills /
+   Purchase orders: bills-list.css (bl-*), bill-create.css (bc-*),
+   bill-detail-prod.css (bdx-*) and purchase-orders.css (pol-/pof-/pod-*).
+   Only the request-specific bits are here. */
+
+/* ── List ─────────────────────────────────────────────────────────────── */
+.bl-page.rq-page{--bl-cols:32px minmax(176px,1fr) minmax(220px,2fr) 104px minmax(180px,1.2fr) minmax(116px,1fr) 56px}
+.rq-page .bl-grid{min-width:900px}
+.rq-type{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;font-size:10px;line-height:16px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
+.rq-type.purchase{background:var(--color-action-wash);color:var(--color-action)}
+.rq-type.expense{background:var(--color-surface-sunken-dark);color:var(--color-text-secondary)}
+.rq-who{display:block;font-size:13px;line-height:20px;color:var(--color-text-primary);font-weight:500}
+.rq-filters{display:inline-flex;gap:6px;align-items:center}
+.rq-tab-note{margin-left:6px}
+
+/* ── New request choice ─────────────────────────────────────────────────── */
+.rq-choice .method-sub{min-height:54px}
+
+/* ── Form ──────────────────────────────────────────────────────────────── */
+.rq-form .bc-form{max-width:1080px;margin:0 auto}
+.rq-grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 12px}
+.rq-span2{grid-column:1 / -1}
+.rq-paidby{display:flex;gap:8px;flex-wrap:wrap}
+.rq-paidby label{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid var(--color-border-default);border-radius:8px;cursor:pointer;font-size:13px;line-height:20px;flex:1;min-width:220px}
+.rq-paidby label.on{border-color:var(--color-action);background:var(--color-action-wash)}
+.rq-paidby small{display:block;color:var(--color-text-tertiary);font-size:12px;line-height:18px}
+.rq-lines td{vertical-align:top}
+.rq-receipt{display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--color-action);cursor:pointer;white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.rq-receipt svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:2}
+.rq-receipt.missing{color:var(--color-danger-text)}
+.rq-line-note{margin-top:4px;font-size:11px;line-height:15px;color:var(--color-text-tertiary)}
+.rq-line-note.warn{color:var(--color-warning-text)}
+.rq-line-note.danger{color:var(--color-danger-text)}
+.rq-faktur{display:flex;align-items:center;gap:4px;margin-top:4px;font-size:11px;line-height:15px;color:var(--color-text-secondary);white-space:nowrap}
+.rq-scan{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px dashed var(--color-border-strong,var(--color-border-default));border-radius:8px;background:var(--color-surface-sunken);margin-bottom:12px;font-size:13px;line-height:20px}
+.rq-scan-txt{flex:1;color:var(--color-text-secondary)}
+.rq-scan-txt strong{color:var(--color-text-primary)}
+
+/* ── Detail ────────────────────────────────────────────────────────────── */
+.rq-doc-list{display:flex;flex-direction:column;gap:6px}
+.rq-je-lines td.r{white-space:nowrap}
+.rq-muted{font-size:12px;line-height:20px;color:var(--color-text-tertiary)}
+.rq-po-row{display:flex;justify-content:space-between;gap:12px;font-size:13px;line-height:20px;padding:6px 0;border-top:1px solid var(--color-border-subtle,var(--color-border-default))}
+.rq-po-row:first-child{border-top:none}
+
+/* ── Settings › Expense Categories ─────────────────────────────────────── */
+.rq-cat-table{width:100%;border-collapse:collapse;font-size:13px;line-height:20px}
+.rq-cat-table th{text-align:left;font-size:12px;font-weight:500;color:var(--color-text-tertiary);padding:8px 10px;border-bottom:1px solid var(--color-border-default);white-space:nowrap}
+.rq-cat-table td{padding:8px 10px;border-bottom:1px solid var(--color-border-default);vertical-align:middle}
+.rq-cat-table input[type="text"]{width:100%}
+.rq-cat-table .rq-num{width:130px;text-align:right;font-family:var(--font-mono)}
+.rq-cat-table tr.off td{opacity:.55}
+.rq-cat-body{padding:0 32px 32px;max-width:1120px}
+.rq-cat-card{border:1px solid var(--color-border-default);border-radius:10px;background:var(--color-surface-base);overflow:visible}
+.rq-cat-foot{display:flex;justify-content:space-between;align-items:center;padding:12px 10px}
+.rq-cat-note{margin:0 0 16px;font-size:13px;line-height:20px;color:var(--color-text-secondary)}

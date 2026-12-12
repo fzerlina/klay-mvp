@@ -39,7 +39,7 @@ export function PurchaseOrdersProvider({ children }) {
     if (req.count === 0) {
       return {
         ...po, status: "open", required: 0, requiredReasons: req.reasons, approverNames: [], approvals: [], round, approvedAt: today(), rejection: null,
-        audit: [...(po.audit || []), ev("approved", "Approved on submit — no approval workflow for POs", by)],
+        audit: [...(po.audit || []), ev("approved", req.fromRequest ? `Approved on submit — ${req.reasons[0].text.replace(/ — approved on submit$/, "")}` : "Approved on submit — no approval workflow for POs", by)],
       };
     }
     // Whoever raised the PO never signs it, even when the workflow names them

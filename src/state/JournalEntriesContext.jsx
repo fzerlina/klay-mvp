@@ -6,6 +6,7 @@ import { NON_BANK_JES } from "../data/seed/nonBankAccounts";
 import { ADJUSTING_JES } from "../data/seed/adjustingEntries";
 import { EQUITY_JES } from "../data/seed/equityEntries";
 import { CONSTRUCTION_JES } from "../data/seed/taxExtras";
+import { REQUEST_JES } from "../data/seed/requests";
 import { TODAY } from "../lib/clock";
 
 const JournalEntriesContext = createContext(null);
@@ -43,7 +44,7 @@ export function JournalEntriesProvider({ children }) {
   // plus March 2025's adjusting entries (seed/adjustingEntries.js), plus the
   // capital, dividend and loan journals (seed/equityEntries.js), plus PPh 4(2)
   // construction journals (seed/taxExtras.js).
-  const [entries, setEntries] = useState(() => [...SEED_JES, ...PAYMENT_HISTORY_JES, ...LEDGER_BACKFILL_JES, ...NON_BANK_JES, ...ADJUSTING_JES, ...EQUITY_JES, ...CONSTRUCTION_JES]);
+  const [entries, setEntries] = useState(() => [...SEED_JES, ...PAYMENT_HISTORY_JES, ...LEDGER_BACKFILL_JES, ...NON_BANK_JES, ...ADJUSTING_JES, ...EQUITY_JES, ...CONSTRUCTION_JES, ...REQUEST_JES]);
   // A draft staged from another page (e.g. a stock adjustment) for the Journal
   // Entry page to open pre-filled: { memo, lines: [{account_code, debit, credit, description}] }.
   const [pendingDraft, setPendingDraft] = useState(null);

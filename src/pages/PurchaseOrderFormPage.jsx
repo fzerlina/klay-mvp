@@ -15,6 +15,8 @@ import {
   LINE_TYPE_LABEL, PO_TAX_CHOICES, approvalContext, isoLocal, lineNet, lineTypeOf, linkedBills, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
 } from "../lib/purchaseOrders";
 import { isServiceItem } from "../data/seed/items";
+import { useRequests } from "../state/RequestsContext";
+import { fromRequestCheck, orderedByLine } from "../lib/requests";
 import "./modules.css";
 import "./bill-detail.css";
 import "./bill-create.css";
@@ -83,23 +85,31 @@ export default function PurchaseOrderFormPage() {
   const { items } = useItems();
   const { user } = useCurrentUser();
   const editing = id ? poById(id) : null;
+  // From an approved purchase request (12 Dec 2026 draft): ?request=<id> fills
+  // the form with what's left to order on each of its lines. One request can
+  // become several POs — remove the lines another vendor will supply.
+  const { requestById, logPoRaised } = useRequests();
+  const fromReq = requestById(editing?.requestId || params.get("request") || "");
+  const reqSeed = !editing && fromReq ? orderedByLine(fromReq, pos).filter((r) => r.leftQty > 0) : null;
   const isOpenEdit = editing?.status === "open";
   const { bills } = useBills();
   // Ramp's rule: once a bill is linked the vendor can't change.
   const vendorLocked = isOpenEdit && linkedBills(editing, bills).length > 0;
 
-  const [vendor, setVendor] = useState(editing?.vendor || "");
+  const [vendor, setVendor] = useState(editing?.vendor || (reqSeed ? fromReq.vendor || "" : ""));
   const [date, setDate] = useState(editing?.date || iso(TODAY));
-  const [deliveryDate, setDeliveryDate] = useState(editing?.deliveryDate || iso(addDays(TODAY, 14)));
+  const [deliveryDate, setDeliveryDate] = useState(editing?.deliveryDate || (reqSeed && fromReq.neededBy) || iso(addDays(TODAY, 14)));
   const [terms, setTerms] = useState(editing?.terms || "NET 30");
-  const [shipTo, setShipTo] = useState(editing?.shipTo || "company");
-  const [shipToOther, setShipToOther] = useState(editing?.shipToOther || "");
-  const [memo, setMemo] = useState(editing?.memo || "");
+  const [shipTo, setShipTo] = useState(editing?.shipTo || (reqSeed ? fromReq.deliverTo || "company" : "company"));
+  const [shipToOther, setShipToOther] = useState(editing?.shipToOther || (reqSeed ? fromReq.deliverToOther || "" : ""));
+  const [memo, setMemo] = useState(editing?.memo || (reqSeed ? `${fromReq.purpose} (${fromReq.no})` : ""));
   const [noteToVendor, setNoteToVendor] = useState(editing?.noteToVendor || "");
   const [lines, setLines] = useState(() => (editing?.lines?.length
     ? editing.lines.map((l) => ({ kind: l.itemId ? "item" : "account", itemId: "", ...l, lineType: lineTypeOf(l) }))
-    : [blankLine()]));
-  const [attachments, setAttachments] = useState(editing?.attachments || []);
+    : reqSeed?.length
+      ? reqSeed.map((r) => ({ ...blankLine(), kind: "account", lineType: r.line.lineType || "goods", desc: r.line.desc, qty: r.leftQty, unit: r.line.unit || "", price: Number(r.line.price) || 0, requestLineId: r.line.id }))
+      : [blankLine()]));
+  const [attachments, setAttachments] = useState(editing?.attachments || (reqSeed ? fromReq.attachments || [] : []));
   const [showErrors, setShowErrors] = useState(false);
   const [lang, setLang] = useState("id");
   const [previewOpen, setPreviewOpen] = useState(true);
@@ -116,19 +126,21 @@ export default function PurchaseOrderFormPage() {
   const [aiFilled, setAiFilled] = useState(false);
   const fileRef = useRef(null);
 
-  const activeVendors = useMemo(() => vendors.filter((v) => v.status === "active").sort((a, b) => a.name.localeCompare(b.name)), [vendors]);
+  const activeVendors = useMemo(() => vendors.filter((v) => v.status === "active" && !v.employeeOf).sort((a, b) => a.name.localeCompare(b.name)), [vendors]);
   const activeItems = useMemo(() => items.filter((i) => i.status === "active"), [items]);
   const v = vendorById(vendor);
   const poNo = editing?.poNo || nextPoNumber(pos, date);
 
   const draft = {
     vendor, date, deliveryDate, terms, shipTo, shipToOther, memo, noteToVendor, lines, attachments,
+    ...(fromReq ? { requestId: fromReq.id, requestNo: fromReq.no } : {}),
     ...(isUpload ? { source: "upload", uploadedFile, uploadedNo: uploadedNo.trim() } : {}),
   };
   const totals = poTotals(draft);
   // Editing an approved PO: it was approved before, at its current vendor.
   const history = editing?.approvedAt ? { approvedAt: editing.approvedAt, previous: { vendor: editing.vendor } } : {};
-  const ctx = approvalContext({ ...draft, id: editing?.id, ...history }, pos, v);
+  const fromRequest = fromReq ? fromRequestCheck(fromReq, { id: editing?.id, vendor }, pos, totals.dpp) : null;
+  const ctx = { ...approvalContext({ ...draft, id: editing?.id, ...history }, pos, v), fromRequest };
   const req = requiredPoApprovals(totals.total, ctx, policy);
   const reapproval = isOpenEdit ? reapprovalReasons(editing, { ...editing, ...draft }) : [];
 
@@ -207,15 +219,16 @@ export default function PurchaseOrderFormPage() {
     if (mode !== "draft" && !canSubmit) { setShowErrors(true); return; }
     const by = user.name;
     if (editing) {
-      const ctxNow = approvalContext({ ...editing, ...payload(), ...history }, pos, v);
+      const ctxNow = { ...approvalContext({ ...editing, ...payload(), ...history }, pos, v), fromRequest };
       savePo(editing.id, payload(), { by, submit: mode === "submit", ctx: ctxNow });
       navigate(`/purchase-orders/${editing.id}`, { state: { toast: isOpenEdit ? (reapproval.length ? "Sent back for approval" : "Changes saved") : mode === "submit" ? "Submitted" : "Draft saved" } });
       return;
     }
     const created = createPo(payload(), { by, submit: mode === "submit", ctx });
+    if (fromReq) logPoRaised(fromReq.id, by, created.poNo, fromRequest?.within ? "Within the request — approved on submit" : fromRequest?.text);
     navigate(`/purchase-orders/${created.id}`, { state: { toast: mode === "submit" ? (created.status === "open" ? "Approved on submit" : "Submitted for approval") : "Draft saved" } });
   }
-  const leave = () => navigate(editing ? `/purchase-orders/${editing.id}` : "/purchase-orders");
+  const leave = () => navigate(editing ? `/purchase-orders/${editing.id}` : fromReq ? `/requests/${fromReq.id}` : "/purchase-orders");
 
   const previewStatus = isOpenEdit ? (reapproval.length ? "pending" : "open") : "draft";
   const previewPo = {
@@ -231,7 +244,7 @@ export default function PurchaseOrderFormPage() {
     : canSubmit
       ? (isOpenEdit
         ? (reapproval.length ? "Saving sends it back for approval" : "Changes apply straight away")
-        : req.count === 0 ? "No approval workflow — approved when you submit" : `Needs ${req.count} approval${req.count === 1 ? "" : "s"} after you submit`)
+        : req.fromRequest ? "Within the approved request — approved when you submit" : req.count === 0 ? "No approval workflow — approved when you submit" : `Needs ${req.count} approval${req.count === 1 ? "" : "s"} after you submit`)
       : isUpload && !uploadedFile ? "Upload the PO PDF to continue" : "Pick a vendor and add at least one line to continue";
 
   return (
@@ -302,6 +315,20 @@ export default function PurchaseOrderFormPage() {
                 </div>
               </div>
             )}
+            {fromReq && !editing && (
+              <div className={`bc-banner pof-banner${fromRequest && !fromRequest.within ? " warn" : ""}`}>
+                {Ico.info}
+                <div>
+                  <div className="bc-banner-title">From {fromReq.no} — {fromReq.requester.name}</div>
+                  <div className="bc-banner-sub">
+                    Lines are filled with what's left to order on the request. Remove the lines another vendor will supply and raise a second PO for them.
+                    {" "}{fromRequest?.within
+                      ? <>While it stays within the request (IDR {fmt2(fromRequest.headroom)} left, {fromReq.vendor ? "same vendor" : "any vendor"}), the request was the approval: <strong>approved on submit</strong>.</>
+                      : <>{fromRequest?.text}.</>}
+                  </div>
+                </div>
+              </div>
+            )}
             {isOpenEdit && (
               <div className={`bc-banner pof-banner${reapproval.length ? " warn" : ""}`}>
                 {Ico.info}
@@ -356,7 +383,7 @@ export default function PurchaseOrderFormPage() {
                 ) : (
                   <div className="bc-fld">
                     <label>Source</label>
-                    <input className="bc-input" value="Klay PO template" disabled readOnly title="POs from an approved request come with Purchase Requests" />
+                    <input className="bc-input" value={fromReq ? `From ${fromReq.no}` : "Klay PO template"} disabled readOnly />
                   </div>
                 )}
                 <div className="bc-fld pof-span3">
@@ -509,7 +536,9 @@ export default function PurchaseOrderFormPage() {
             <section className="bc-card">
               <h3 className="bc-card-title">Approval</h3>
               <div className="pof-approval">
-                {req.count === 0
+                {req.fromRequest
+                  ? <><strong>No approval needed</strong> — it comes from an approved request and stays within it, so it's approved when you submit.</>
+                  : req.count === 0
                   ? <><strong>No approval needed</strong> — no approval workflow is set up for POs, so it's approved when you submit.</>
                   : <><strong>Needs {req.count} approval{req.count === 1 ? "" : "s"}</strong>{req.count > 1 ? (req.order === "in" ? ", one after another" : ", in any order") : ""} — set in <Link to="/approval/purchase_order">Approval Workflow</Link>. Whoever raised the PO never approves it.</>}
                 {req.reasons.length > 0 && (

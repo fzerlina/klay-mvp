@@ -10,6 +10,8 @@ import {
   BILLING_LABEL, PO_PROGRESS_LABEL, canSignPo, effectiveStatus, poBilling, poProgress, poTotals,
 } from "../lib/purchaseOrders";
 import { billMatchState } from "../lib/poMatching";
+import { useRequests } from "../state/RequestsContext";
+import { orderingState, requestHeadroom } from "../lib/requests";
 import "./modules.css";
 import "./invoices-ledger.css";
 import "./bills-list.css";
@@ -68,9 +70,10 @@ function useClickOutside(ref, onClose) {
 
 // Create PO: the same one-step start as Create Invoice (12 Dec 2026) — upload
 // a PO already raised elsewhere (Klay reads it and records it), or fill in
-// Klay's PO template. One template only; the "From an approved request" route
-// returns with Purchase Requests.
-function CreatePoChoice({ onPick, onClose }) {
+// Klay's PO template. 12 Dec 2026 draft: a third way, from an approved
+// purchase request — pick the request, the form comes filled in.
+function CreatePoChoice({ onPick, onClose, toOrder = [] }) {
+  const [step, setStep] = useState("choose");
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
@@ -106,6 +109,26 @@ function CreatePoChoice({ onPick, onClose }) {
             <span className="method-tag man">Klay PO template</span>
           </button>
         </div>
+        {step === "choose" ? (
+          <button type="button" className="pol-from-req" onClick={() => setStep("request")} disabled={toOrder.length === 0}>
+            <span>
+              <strong>From an approved request</strong>
+              <small>{toOrder.length ? `${toOrder.length} approved purchase request${toOrder.length === 1 ? "" : "s"} to order. The PO comes filled in, and within the request it's approved on submit.` : "No approved purchase requests waiting to be ordered."}</small>
+            </span>
+            {toOrder.length > 0 && <svg viewBox="0 0 16 16" aria-hidden><path d="M6 3l5 5-5 5"/></svg>}
+          </button>
+        ) : (
+          <div className="pol-req-pick" role="list" aria-label="Approved purchase requests">
+            {toOrder.map((r) => (
+              <button type="button" role="listitem" key={r.id} className="pol-req-row" onClick={() => onPick("request", r.id)}>
+                <span className="pol-req-no">{r.no}</span>
+                <span className="pol-req-what"><strong>{r.purpose}</strong><small>{r.requester.name} · {r.dept}{r.state === "partial" ? " · part ordered" : ""}</small></span>
+                <span className="pol-req-amt">IDR {r.left.toLocaleString("id-ID")}<small>left to order</small></span>
+              </button>
+            ))}
+            <button type="button" className="pod-link" onClick={() => setStep("choose")}>Back</button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -281,6 +304,12 @@ export default function PurchaseOrdersPage() {
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const { pos, approvePo, matchTolerance } = usePurchaseOrders();
+  // Approved purchase requests not fully ordered — Create PO › From a request.
+  const { requests } = useRequests();
+  const requestsToOrder = useMemo(() => requests
+    .filter((r) => r.type === "purchase" && r.status === "approved")
+    .map((r) => ({ ...r, state: orderingState(r, pos).state, left: requestHeadroom(r, pos) }))
+    .filter((r) => r.state !== "ordered" && r.left > 0), [requests, pos]);
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { user, hasCapability } = useCurrentUser();
@@ -647,7 +676,8 @@ export default function PurchaseOrdersPage() {
       {choiceOpen && (
         <CreatePoChoice
           onClose={() => setChoiceOpen(false)}
-          onPick={(how) => { setChoiceOpen(false); navigate(how === "upload" ? "/purchase-orders/new?mode=upload" : "/purchase-orders/new"); }}
+          toOrder={requestsToOrder}
+          onPick={(how, reqId) => { setChoiceOpen(false); navigate(how === "request" ? `/purchase-orders/new?request=${reqId}` : how === "upload" ? "/purchase-orders/new?mode=upload" : "/purchase-orders/new"); }}
         />
       )}
       {toast && <div className="toast show">{toast}</div>}

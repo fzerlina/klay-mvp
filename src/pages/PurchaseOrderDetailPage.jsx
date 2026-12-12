@@ -16,6 +16,8 @@ import {
   PO_PROGRESS_LABEL, PO_TAX_BY_KEY, approvalContext, LINE_TYPE_LABEL, canSignPo, closedByLine, closedReason, lineTypeOf, poApproversLeft,
   effectiveStatus, isoLocal, lineNet, poBilling, poProgress, poTotals,
 } from "../lib/purchaseOrders";
+import { useRequests } from "../state/RequestsContext";
+import { fromRequestCheck } from "../lib/requests";
 import "./modules.css";
 import "./bill-detail.css";
 import "./bill-detail-prod.css";
@@ -148,6 +150,7 @@ export default function PurchaseOrderDetailPage() {
   const { vendorById } = useVendors();
   const { itemById } = useItems();
   const { user, hasCapability } = useCurrentUser();
+  const { requestById } = useRequests();
   const [tab, setTab] = useState("detail");
   const [lang, setLang] = useState("id");
   const [dlg, setDlg] = useState(null);
@@ -180,6 +183,8 @@ export default function PurchaseOrderDetailPage() {
   }
 
   const vendor = vendorById(po.vendor);
+  // Raised from a purchase request (12 Dec 2026 draft).
+  const fromReq = po.requestId ? requestById(po.requestId) : null;
   const status = effectiveStatus(po, billing);
   const progress = poProgress(po, billing);
   // Open: what a short close would take off each line. Closed short: what it did.
@@ -218,7 +223,7 @@ export default function PurchaseOrderDetailPage() {
   if (status === "draft" && canTransact) {
     actions.push({ k: "cancel", label: "Cancel PO", kind: "danger", run: () => setDlg({ title: `Cancel ${po.poNo}?`, body: "Nothing has been billed against it. It stays on record as Cancelled.", placeholder: "Why it's no longer needed", confirm: "Cancel PO", danger: true, onConfirm: (r) => { cancelPo(po.id, by, r); say("Cancelled"); } }) });
     actions.push({ k: "edit", label: "Edit", kind: "ghost", run: () => navigate(`/purchase-orders/${po.id}/edit`) });
-    actions.push({ k: "submit", label: "Submit for Approval", kind: "primary", run: () => { submitPo(po.id, by, approvalContext(po, pos, vendor)); say("Submitted"); } });
+    actions.push({ k: "submit", label: "Submit for Approval", kind: "primary", run: () => { submitPo(po.id, by, { ...approvalContext(po, pos, vendor), fromRequest: fromReq ? fromRequestCheck(fromReq, po, pos, poTotals(po).dpp) : null }); say("Submitted"); } });
   }
   if (status === "pending" && mySign) {
     actions.push({ k: "reject", label: "Reject", kind: "danger", run: () => setDlg({ title: `Reject ${po.poNo}?`, body: `It goes back to ${po.createdBy} as a draft with your note. They can change it and submit again.`, placeholder: "What needs to change — e.g. get a second quote", confirm: "Reject", danger: true, onConfirm: (r) => { rejectPo(po.id, by, r); say("Rejected — back to draft"); } }) });
@@ -390,7 +395,9 @@ export default function PurchaseOrderDetailPage() {
                     <Kv label="Status" value={<span className={`bdx-pill ${PROGRESS_PILL[progress]}`}>{PO_PROGRESS_LABEL[progress]}</span>} />
                     <Kv label="Billed" value={committed ? `${billing.pct}% · IDR ${fmt2(billing.billed)} of ${fmt2(billing.ordered)}` : "-"} />
                     <Kv label="Deliver To" value={shipTo} />
-                    <Kv label="Source" value={isUploaded ? "Uploaded PDF" : "Klay PO template"} />
+                    <Kv label="Source" value={fromReq
+                      ? <button type="button" className="pod-link" onClick={() => navigate(`/requests/${fromReq.id}`)}>From {fromReq.no} · {fromReq.requester.name}</button>
+                      : isUploaded ? "Uploaded PDF" : "Klay PO template"} />
                     {isUploaded && <Kv label="Number on the PDF" value={po.uploadedNo || "-"} mono />}
                     <Kv label="Memo" value={po.memo || "-"} />
                   </div>

@@ -26,6 +26,7 @@ const I = {
   wallet: <svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="12" rx="2"/><circle cx="12" cy="13" r="2.5"/><path d="M6 10v6M18 10v6"/></svg>,
   building: <svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/></svg>,
   branch: <svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10"/><path d="M18 9c0 5-12 3-12 8"/></svg>,
+  request: <svg viewBox="0 0 24 24"><path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg>,
   check: <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>,
   cog: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>,
 };
@@ -39,6 +40,10 @@ const NAV_GROUPS = [
     { label: "Reports", to: "/reports", module: "reports", icon: I.reports },
   ] },
   { label: "Payables", items: [
+    // Purchase & Expense Requests (12 Dec 2026 draft): first in the flow
+    // (request → PO → bill → payment). Everyone raises them, so no module
+    // gate; someone without AP sees Payables with only Requests in it.
+    { label: "Requests", to: "/requests", icon: I.request },
     { label: "Purchase orders", to: "/purchase-orders", module: "purchasing", icon: I.doc },
     { label: "Bills", to: "/bills", module: "ap", icon: I.bills },
     { label: "Payment", to: "/payments", module: "ap", icon: I.payment },
@@ -76,6 +81,7 @@ const SETTINGS = [
     { key: "fixedAssets", label: "Fixed Assets", to: "/settings/fixed-assets" },
     { key: "itemSettings", label: "Items", to: "/settings/items" },
     { key: "invoiceTemplates", label: "Invoice Templates", to: "/settings/invoice-templates" },
+    { key: "expenseCategories", label: "Expense Categories", to: "/settings/expense-categories" },
     { key: "reconciliation", label: "Reconciliation", to: "/settings/reconciliation" },
   ] },
 ];

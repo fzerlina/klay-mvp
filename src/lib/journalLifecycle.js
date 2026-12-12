@@ -80,7 +80,9 @@ function blockedLine(je) {
 }
 
 // Entries other screens wrote. They change where they came from.
-const SOURCE_TYPES = new Set(["bill", "ap_bill", "bill_payment", "invoice", "invoice_payment", "payment", "bank_reconciliation", "inventory_movement"]);
+// An approved expense request writes its journal (12 Dec 2026 draft): Finance
+// posts it, but a change goes back to the request.
+const SOURCE_TYPES = new Set(["bill", "ap_bill", "bill_payment", "invoice", "invoice_payment", "payment", "bank_reconciliation", "inventory_movement", "expense_request"]);
 export const isSystemEntry = (je) => SOURCE_TYPES.has(je.reference_type);
 
 // Written by another screen, but reversed here. The bank reconciliation never

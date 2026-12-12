@@ -73,6 +73,11 @@ import { ApprovalWorkflowsProvider } from "./state/ApprovalWorkflowsContext";
 import PurchaseOrdersPage from "./pages/PurchaseOrdersPage";
 import PurchaseOrderFormPage from "./pages/PurchaseOrderFormPage";
 import PurchaseOrderDetailPage from "./pages/PurchaseOrderDetailPage";
+import RequestsPage from "./pages/RequestsPage";
+import RequestFormPage from "./pages/RequestFormPage";
+import RequestDetailPage from "./pages/RequestDetailPage";
+import ExpenseCategoriesPage from "./pages/ExpenseCategoriesPage";
+import { RequestsProvider } from "./state/RequestsContext";
 import { PaymentsProvider } from "./state/PaymentsContext";
 import { BankReconProvider } from "./state/BankReconContext";
 import { NonBankReconProvider } from "./state/NonBankReconContext";
@@ -169,6 +174,7 @@ export default function App() {
             <PeopleProvider>
             <ModuleSettingsProvider>
             <JournalEntriesProvider>
+            <RequestsProvider>
             <ClosePeriodProvider>
             {/* Fixed Assets is one module — the register and its schedule
                 engine (lib/fixedAssets.js) live in a single AssetsContext,
@@ -201,6 +207,12 @@ export default function App() {
                 <Route path="/purchase-orders/new" element={<RequireLevel module="purchasing" level="transact" action="raise purchase orders"><PurchaseOrderFormPage /></RequireLevel>} />
                 <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
                 <Route path="/purchase-orders/:id/edit" element={<RequireLevel module="purchasing" level="transact" action="edit purchase orders"><PurchaseOrderFormPage /></RequireLevel>} />
+                {/* Purchase & Expense Requests (12 Dec 2026 draft) — anyone can raise one */}
+                <Route path="/requests" element={<RequestsPage />} />
+                <Route path="/requests/new" element={<RequestFormPage />} />
+                <Route path="/requests/:id" element={<RequestDetailPage />} />
+                <Route path="/requests/:id/edit" element={<RequestFormPage />} />
+                <Route path="/settings/expense-categories" element={<ExpenseCategoriesPage />} />
                 <Route path="/bills" element={<BillsPage />} />
                 <Route path="/bills/new" element={<RequireLevel module="ap" level="transact" action="create bills"><BillCreatePage /></RequireLevel>} />
                 <Route path="/bills/:id" element={<BillDetailPage />} />
@@ -283,6 +295,7 @@ export default function App() {
             </PaymentsProvider>
             </AssetsProvider>
             </ClosePeriodProvider>
+            </RequestsProvider>
             </JournalEntriesProvider>
             </ModuleSettingsProvider>
             </PeopleProvider>

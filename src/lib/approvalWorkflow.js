@@ -61,6 +61,25 @@ export const WORKFLOW_MODULES = [
     trigger: "When a purchase order is submitted for review", outcome: "Approved",
     caps: ["purchasing.approve"],
   },
+  // Purchase & Expense Requests (12 Dec 2026, draft — docs/research/
+  // purchase-expense-request §7). Two cards rather than two gates on one card,
+  // so the hub and the editor stay as they are. Approvers are named people per
+  // amount band; "the requester's supervisor" needs a reporting line Klay
+  // doesn't have yet (§8 Q3).
+  {
+    key: "purchase_request", group: "transactions", title: "Purchase Requests", page: "Purchase Request Approval",
+    noun: "purchase request", plural: "purchase requests", article: "a", icon: "request",
+    desc: "Set who approves requests to buy something before purchasing orders it.",
+    trigger: "When a purchase request is submitted", outcome: "Approved — to order",
+    caps: ["purchasing.approve"],
+  },
+  {
+    key: "expense_request", group: "transactions", title: "Expense Requests", page: "Expense Request Approval",
+    noun: "expense request", plural: "expense requests", article: "an", icon: "expense",
+    desc: "Set who approves expense claims before Finance books and pays them.",
+    trigger: "When an expense request is submitted", outcome: "Approved — journal to post",
+    caps: ["ap.approve", "gl.approve"],
+  },
   {
     key: "vendor", group: "records", title: "Vendor", page: "Vendor Approval",
     noun: "vendor", plural: "vendors", article: "a", icon: "vendor",
@@ -246,6 +265,20 @@ export function seedWorkflows() {
     thresholds: [
       { id: "po0", from: 0, approvers: ["U002"], order: "in" },
       { id: "po1", from: 50000000, approvers: ["U002", "U010"], order: "in" },
+    ],
+  };
+  // Bands from the Jurnal SOP blog's typical Indonesian bands; approvers are
+  // the existing personas (no supervisor field yet).
+  wf.purchase_request = {
+    thresholds: [
+      { id: "pr0", from: 0, approvers: ["U002"], order: "in" },
+      { id: "pr1", from: 10000000, approvers: ["U002", "U010"], order: "in" },
+    ],
+  };
+  wf.expense_request = {
+    thresholds: [
+      { id: "er0", from: 0, approvers: ["U002"], order: "in" },
+      { id: "er1", from: 2000000, approvers: ["U002", "U010"], order: "in" },
     ],
   };
   wf.vendor = { thresholds: [{ id: "v0", from: 0, approvers: ["U002", "U010"], order: "in" }] };

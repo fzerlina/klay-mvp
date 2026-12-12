@@ -153,6 +153,11 @@ export function closedReason(po, billing) {
 // is approved when it's submitted.
 //   ctx is kept for the callers' shape; the workflow has no extra rules.
 export function requiredPoApprovals(amount, ctx = {}, workflow = null) {
+  // From an approved purchase request (12 Dec 2026 draft): the request was
+  // the approval while the PO stays within it (lib/requests fromRequestCheck).
+  if (ctx?.fromRequest?.within) {
+    return { count: 0, uncapped: 0, capped: false, approvers: [], order: "in", fromRequest: true, reasons: [{ key: "request", text: ctx.fromRequest.text }] };
+  }
   const r = workflow && isSetUp(workflow) ? evaluate(workflow, amount) : null;
   if (!r) {
     return {
