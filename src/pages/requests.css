@@ -33,7 +33,9 @@
 .rq-line-note.danger{color:var(--color-danger-text)}
 .rq-faktur{display:flex;align-items:center;gap:4px;margin-top:4px;font-size:11px;line-height:15px;color:var(--color-text-secondary);white-space:nowrap}
 .rq-scan{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px dashed var(--color-border-strong,var(--color-border-default));border-radius:8px;background:var(--color-surface-sunken);margin-bottom:12px;font-size:13px;line-height:20px}
+.rq-scan > svg{width:22px;height:22px;flex-shrink:0;fill:none;stroke:var(--color-text-tertiary);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .rq-scan-txt{flex:1;color:var(--color-text-secondary)}
+.rq-scan .bc-btn{flex-shrink:0;white-space:nowrap}
 .rq-scan-txt strong{color:var(--color-text-primary)}
 
 /* ── Detail ────────────────────────────────────────────────────────────── */
