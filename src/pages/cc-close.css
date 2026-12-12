@@ -52,3 +52,13 @@
 .ccc-cat-sub { font-size: 11px; line-height: 16px; color: var(--color-text-tertiary); }
 .ccc-cat[data-state="blocking"] .ccc-cat-sub { color: var(--color-danger-text); }
 .ccc-cat[data-state="clear"] .ccc-cat-sub { color: var(--color-success-text); }
+
+/* "Your tasks" — the individual section under the company close card. */
+.ccc-section-title {
+  display: flex; align-items: center; gap: 8px; margin: 24px 0 0;
+  font-family: var(--font-heading); font-size: 16px; line-height: 22px; font-weight: 400; color: var(--color-text-primary);
+}
+.ccc-section-count {
+  font-family: var(--font-mono); font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: var(--radius-full);
+  background: var(--color-surface-sunken); color: var(--color-text-secondary);
+}

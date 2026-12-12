@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useNavigate, NavLink, useSearchParams } from "react-router-dom";
+import { useMemo } from "react";
+import { useNavigate, NavLink } from "react-router-dom";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useBills } from "../state/BillsContext";
@@ -10,7 +10,6 @@ import { useClosePeriod } from "../state/ClosePeriodContext";
 import { ROLES } from "../data/seed/roles";
 import { buildAgingLines } from "../lib/apAging";
 import { computeHomeTasks } from "../lib/homeTasks";
-import { computeHomeInsights } from "../lib/homeInsights";
 import { formatRupiah, formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import { periodPresets } from "../lib/reportPeriods";
@@ -27,7 +26,6 @@ import {
 import "./home.css";
 import "./cc-close.css";
 import "./klay-impact.css";
-import "./insights.css";
 import "./modules.css";
 
 const SEV_META = {
@@ -68,20 +66,6 @@ function TaskCard({ task, onOpen }) {
         {task.amount ? <span className="hm-task-amt">{formatRupiah(task.amount)}</span> : null}
         <span className="hm-task-cta">{task.cta} →</span>
       </span>
-    </button>
-  );
-}
-
-function InsightCard({ insight, onOpen }) {
-  return (
-    <button type="button" className="ins-card" data-tone={insight.tone} onClick={onOpen}>
-      <span className="ins-rail" aria-hidden />
-      <span className="ins-head">
-        <span className="ins-headline">{insight.headline}</span>
-        <span className="ins-label">{insight.label}</span>
-      </span>
-      <span className="ins-detail">{insight.detail}</span>
-      <span className="ins-cta">{insight.cta} →</span>
     </button>
   );
 }
@@ -218,45 +202,11 @@ function TasksPanel({ hub, navigate }) {
   );
 }
 
-// ── Insights panel — what the data shows, links back to the ledger ──────────
-function InsightsPanel({ hub, navigate }) {
-  const { groups } = hub;
-  return (
-    <div className="hm-body">
-      {groups.length === 0 ? (
-        <div className="hm-empty">
-          <div className="hm-empty-ico" aria-hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" />
-            </svg>
-          </div>
-          <div className="hm-empty-title">Nothing to surface yet</div>
-          <div className="hm-empty-sub">Analytics for the modules you can access will appear here as their data grows.</div>
-        </div>
-      ) : (
-        groups.map((g) => (
-          <section key={g.key} className="hm-group">
-            <header className="hm-group-head">
-              <span className="hm-group-title">{g.label}</span>
-              <span className="hm-group-count">{g.insights.length}</span>
-              <NavLink to={g.to} className="hm-group-open">Open {g.label} →</NavLink>
-            </header>
-            <div className="ins-grid">
-              {g.insights.map((i) => (
-                <InsightCard key={i.id} insight={i} onOpen={() => navigate(i.to)} />
-              ))}
-            </div>
-          </section>
-        ))
-      )}
-    </div>
-  );
-}
-
-// Command Center — the single work-hub landing (MoM 2026-07-10). Merges the two
-// capability-scoped registries into one page with a tab per lens:
-//   • Your Tasks (homeTasks.js)  — the work to DO, ranked by severity.
-//   • Insights   (homeInsights.js) — what the data SHOWS, links into the ledger.
+// Command Center — the single work-hub landing (MoM 2026-07-10), one dashboard
+// with no tabs (12 Dec 2026):
+//   • Company close — the entity view, the same for everyone.
+//   • Your tasks (homeTasks.js) — the person's own work, ranked by severity.
+// Insights (homeInsights.js) is off the page for now; /insights lands here.
 // Distinct from the /close "Close Command Center", which is the period-close board.
 export default function CommandCenterPage() {
   const navigate = useNavigate();
@@ -282,10 +232,6 @@ export default function CommandCenterPage() {
     }),
     [bills, invoices, entries, agingLines, requestStatusOf, payments, closedThrough, autoAssignLateBills, hasCapability, reconOverlay],
   );
-  const insightHub = useMemo(
-    () => computeHomeInsights({ agingLines, invoices, can }),
-    [agingLines, invoices, can],
-  );
   // Klay Impact, year to date — the day-1 proof of value (Michael, 16 Nov 2026).
   // The report offers YTD and since inception only (18 Nov), so the strip uses YTD.
   const impact = useMemo(() => {
@@ -293,25 +239,14 @@ export default function CommandCenterPage() {
     return summarizeImpact(p);
   }, []);
 
-  // Tab lens — defaults to Your Tasks. The retired /insights route redirects
-  // here with ?tab=insights so its deep-links land on the right lens. We leave
-  // the param in the URL (shareable, and survives the dev StrictMode remount).
-  const [params] = useSearchParams();
-  const [tab, setTab] = useState(params.get("tab") === "insights" ? "insights" : "tasks");
-
   const firstName = (user.name || "").trim().split(/\s+/)[0] || "there";
   const roleLabel = primaryRoleLabel(user.roleKeys);
   const { taskCount, groupCount, bySeverity } = taskHub;
-  const insightCount = insightHub.count;
   const s = (n) => (n === 1 ? "" : "s");
 
-  const lede = tab === "tasks"
-    ? (taskCount > 0
-        ? <>You have <strong>{taskCount}</strong> open task{s(taskCount)} across <strong>{groupCount}</strong> area{s(groupCount)}.{bySeverity.blocking > 0 ? " Start with anything marked blocking." : ""}</>
-        : <>You're all caught up — nothing needs your attention right now.</>)
-    : (insightCount > 0
-        ? <>What the data shows right now — <strong>{insightCount}</strong> insight{s(insightCount)} across <strong>{insightHub.groupCount}</strong> area{s(insightHub.groupCount)}. Each links back into the ledger.</>
-        : <>No insights surfaced for your role right now. As Bills, Invoices, and the ledger fill up, patterns appear here.</>);
+  const lede = taskCount > 0
+    ? <>You have <strong>{taskCount}</strong> open task{s(taskCount)} across <strong>{groupCount}</strong> area{s(groupCount)}.{bySeverity.blocking > 0 ? " Start with anything marked blocking." : ""}</>
+    : <>You're all caught up — nothing needs your attention right now.</>;
 
   return (
     <div className="lg-page">
@@ -324,9 +259,9 @@ export default function CommandCenterPage() {
               <h1 className="lg-title">Welcome back, {firstName}</h1>
               <p className="hm-lede">{lede}</p>
             </div>
-            <div className="hm-head-tally" aria-hidden={(tab === "tasks" ? taskCount : insightCount) === 0}>
-              <span className="hm-tally-num">{tab === "tasks" ? taskCount : insightCount}</span>
-              <span className="hm-tally-lbl">{tab === "tasks" ? `open task${s(taskCount)}` : `insight${s(insightCount)}`}</span>
+            <div className="hm-head-tally" aria-hidden={taskCount === 0}>
+              <span className="hm-tally-num">{taskCount}</span>
+              <span className="hm-tally-lbl">open task{s(taskCount)}</span>
             </div>
           </div>
 
@@ -343,22 +278,14 @@ export default function CommandCenterPage() {
           {/* Entity view — the company's close, the same for everyone. */}
           <CloseProgressCard reconOverlay={reconOverlay} />
 
-          {/* Lens tabs — Your Tasks (work to do) vs Insights (what the data shows). */}
-          <div className="cc-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "tasks"} className={`cc-tab${tab === "tasks" ? " active" : ""}`} onClick={() => setTab("tasks")}>
-              Your Tasks
-              <span className="cc-tab-count">{taskCount}</span>
-            </button>
-            <button role="tab" aria-selected={tab === "insights"} className={`cc-tab${tab === "insights" ? " active" : ""}`} onClick={() => setTab("insights")}>
-              Insights
-              <span className="cc-tab-count">{insightCount}</span>
-            </button>
-          </div>
+          {/* Individual view — this person's own work. */}
+          <h2 className="ccc-section-title">
+            Your tasks
+            <span className="ccc-section-count">{taskCount}</span>
+          </h2>
         </div>
 
-        {tab === "tasks"
-          ? <TasksPanel hub={taskHub} navigate={navigate} />
-          : <InsightsPanel hub={insightHub} navigate={navigate} />}
+        <TasksPanel hub={taskHub} navigate={navigate} />
       </div>
     </div>
   );

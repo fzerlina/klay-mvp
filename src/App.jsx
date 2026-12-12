@@ -186,7 +186,7 @@ export default function App() {
                 <Route path="/command-center" element={<CommandCenterPage />} />
                 {/* Retired routes — Your Tasks + Insights merged into Command Center. */}
                 <Route path="/dashboard" element={<Navigate to="/command-center" replace />} />
-                <Route path="/insights" element={<Navigate to="/command-center?tab=insights" replace />} />
+                <Route path="/insights" element={<Navigate to="/command-center" replace />} />
                 <Route path="/general-ledger" element={<GeneralLedgerRedirect />} />
                 <Route path="/journal-entry" element={<JournalEntryPage />} />
                 <Route path="/journal-entry/new" element={<RequireLevel module="gl" level="transact" action="prepare journal entries"><JournalEntryFormPage /></RequireLevel>} />
