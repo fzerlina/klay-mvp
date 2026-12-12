@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems } from "../state/ItemsContext";
@@ -9,6 +9,7 @@ import { getActiveAccounts } from "../data/seed/coa";
 import { COMPANY } from "../data/seed/company";
 import AccountCombobox from "../components/AccountCombobox";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
+import UploadedFileView from "../components/UploadedFileView";
 import { TODAY } from "../lib/clock";
 import {
   PO_TAX_CHOICES, approvalContext, isoLocal, lineNet, linkedBills, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
@@ -31,6 +32,16 @@ import "./purchase-orders.css";
 // Editing an OPEN (approved) PO applies directly unless the edit commits more
 // money (higher total, other vendor, new lines); the banner says which before
 // saving.
+//
+// 12 Dec 2026: Create PO starts like Create Invoice — "Upload existing PDF"
+// (?mode=upload) or the one Klay PO template (no mode). An uploaded PO was
+// raised outside Klay: Klay reads it and fills the form, the PDF itself is the
+// Document Preview, and the number printed on it stays as a reference
+// (uploadedNo) next to the PO's own Klay number. It goes through the same
+// approval as a template PO.
+const UPLOAD_EXT = ["pdf", "png", "jpg", "jpeg", "heic"];
+const UPLOAD_MAX = 20 * 1024 * 1024;
+const fmtSize = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 const ACCOUNTS = getActiveAccounts().slice().sort((a, b) => a.code.localeCompare(b.code));
 const TERMS = ["COD", "NET 7", "NET 14", "NET 15", "NET 30", "NET 45", "NET 60"];
@@ -55,11 +66,14 @@ const Ico = {
   draft: <svg viewBox="0 0 24 24" aria-hidden><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>,
   send: <svg viewBox="0 0 24 24" aria-hidden><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>,
   check: <svg viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>,
+  upload: <svg viewBox="0 0 24 24" aria-hidden><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg>,
+  folder: <svg viewBox="0 0 24 24" aria-hidden><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>,
 };
 
 export default function PurchaseOrderFormPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { pos, poById, createPo, savePo, policy } = usePurchaseOrders();
   const { vendors, vendorById } = useVendors();
   const { items } = useItems();
@@ -88,12 +102,25 @@ export default function PurchaseOrderFormPage() {
   const [previewTab, setPreviewTab] = useState("po");
   const formScrollRef = useRef(null);
 
+  // Upload path (Create PO › Upload existing PDF).
+  const isUpload = editing ? editing.source === "upload" : params.get("mode") === "upload";
+  const [uploadedFile, setUploadedFile] = useState(editing?.uploadedFile || null);
+  const [uploadedNo, setUploadedNo] = useState(editing?.uploadedNo || "");
+  const [upload, setUpload] = useState(null);      // { name, size, pct, phase }
+  const [uploadErr, setUploadErr] = useState(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [aiFilled, setAiFilled] = useState(false);
+  const fileRef = useRef(null);
+
   const activeVendors = useMemo(() => vendors.filter((v) => v.status === "active").sort((a, b) => a.name.localeCompare(b.name)), [vendors]);
   const activeItems = useMemo(() => items.filter((i) => i.status === "active"), [items]);
   const v = vendorById(vendor);
   const poNo = editing?.poNo || nextPoNumber(pos, date);
 
-  const draft = { vendor, date, deliveryDate, terms, shipTo, shipToOther, memo, noteToVendor, lines, attachments };
+  const draft = {
+    vendor, date, deliveryDate, terms, shipTo, shipToOther, memo, noteToVendor, lines, attachments,
+    ...(isUpload ? { source: "upload", uploadedFile, uploadedNo: uploadedNo.trim() } : {}),
+  };
   const totals = poTotals(draft);
   // Editing an approved PO: it was approved before, at its current vendor.
   const history = editing?.approvedAt ? { approvedAt: editing.approvedAt, previous: { vendor: editing.vendor } } : {};
@@ -112,9 +139,51 @@ export default function PurchaseOrderFormPage() {
     if (nv?.payment_terms && TERMS.includes(nv.payment_terms)) setTerms(nv.payment_terms);
   };
 
+  // ── Upload: check the file, simulate upload + read, then fill the form ──
+  function onFiles(fileList) {
+    setDragOver(false);
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (files.length > 1) { setUploadErr({ title: "Upload one file at a time", detail: "Drop the PO only — add the vendor quote under Attachment." }); return; }
+    const f = files[0];
+    const ext = (f.name.split(".").pop() || "").toLowerCase();
+    if (!UPLOAD_EXT.includes(ext)) { setUploadErr({ title: "Unsupported file format", detail: `“${f.name}” can't be read. Upload a PDF (.pdf), PNG (.png), JPG (.jpg) or HEIC (.heic).` }); return; }
+    if (f.size > UPLOAD_MAX) { setUploadErr({ title: "File is too large", detail: `“${f.name}” is ${fmtSize(f.size)}. The limit is 20 MB.` }); return; }
+    if (f.size === 0) { setUploadErr({ title: "The file is empty or damaged", detail: `“${f.name}” has no content Klay can read. Export the PO again and retry.` }); return; }
+    setUploadErr(null);
+    const file = { name: f.name, size: f.size, type: f.type, url: URL.createObjectURL(f) };
+    setUpload({ name: f.name, size: fmtSize(f.size), pct: 0, phase: "upload" });
+    setTimeout(() => setUpload((u) => u && { ...u, pct: 50 }), 400);
+    setTimeout(() => setUpload((u) => u && { ...u, pct: 100 }), 900);
+    setTimeout(() => setUpload((u) => u && { ...u, phase: "read" }), 1100);
+    setTimeout(() => { setUpload(null); fillFromPdf(file); }, 2300);
+  }
+
+  // Simulated read of the uploaded PO: a vendor, two lines (a catalogue item
+  // and a service), dates, terms and the number printed on it.
+  function fillFromPdf(file) {
+    const nv = activeVendors.find((x) => x.pkp === "PKP" && x.category === "inventory") || activeVendors.find((x) => x.pkp === "PKP") || activeVendors[0];
+    const it = activeItems.find((x) => x.purchase_price > 0);
+    const pdfDate = iso(addDays(TODAY, -1));
+    setUploadedFile(file);
+    setPreviewOpen(true);
+    setPreviewTab("po");
+    if (nv) pickVendor(nv.id);
+    setDate(pdfDate);
+    setDeliveryDate(iso(addDays(TODAY, 13)));
+    setUploadedNo(`PO/${(nv?.code || "EXT").replace(/[^A-Z0-9]/gi, "")}/${pdfDate.slice(0, 4)}/${pdfDate.slice(5, 7)}/0117`);
+    setLines([
+      ...(it ? [{ ...blankLine(), kind: "item", itemId: it.id, desc: it.name, unit: it.primary_unit || "", qty: 40, price: it.purchase_price }] : []),
+      { ...blankLine(), kind: "account", account: "6-4000", desc: "Delivery and unloading", qty: 1, unit: "trip", price: 750000 },
+    ]);
+    setNoteToVendor("Kirim ke gudang. Mohon sertakan surat jalan.");
+    setAiFilled(true);
+  }
+
   // What still stops a save / submit — the first one shows in the footer.
   const filled = lines.filter((l) => l.desc || l.price || l.account || l.itemId);
   const blocks = [];
+  if (isUpload && !uploadedFile) blocks.push("Upload the PO PDF");
   if (!vendor) blocks.push("Pick a vendor");
   if (!filled.length) blocks.push("Add at least one line");
   filled.forEach((l, i) => {
@@ -150,7 +219,7 @@ export default function PurchaseOrderFormPage() {
     approvals: editing?.approvals || [], round: editing?.round || 0, approvedAt: editing?.approvedAt,
   };
   const bad = (cond) => (showErrors && cond ? " is-blocking" : "");
-  const previewTabs = [{ k: "po", label: `${poNo.replace(/\//g, "-")}.pdf` }, ...attachments.map((a, i) => ({ k: `a${i}`, label: a.name, attach: a }))];
+  const previewTabs = [{ k: "po", label: isUpload ? (uploadedFile?.name || "Uploaded PO") : `${poNo.replace(/\//g, "-")}.pdf` }, ...attachments.map((a, i) => ({ k: `a${i}`, label: a.name, attach: a }))];
   const activeTab = previewTabs.find((t) => t.k === previewTab) || previewTabs[0];
 
   const footNote = blocks[0] && (showErrors || filled.length > 0)
@@ -159,7 +228,7 @@ export default function PurchaseOrderFormPage() {
       ? (isOpenEdit
         ? (reapproval.length ? "Saving sends it back for approval" : "Changes apply straight away")
         : req.count === 0 ? "No approval workflow — approved when you submit" : `Needs ${req.count} approval${req.count === 1 ? "" : "s"} after you submit`)
-      : "Pick a vendor and add at least one line to continue";
+      : isUpload && !uploadedFile ? "Upload the PO PDF to continue" : "Pick a vendor and add at least one line to continue";
 
   return (
     <div className="bd-page bc-page pof-page">
@@ -182,6 +251,44 @@ export default function PurchaseOrderFormPage() {
       <div className={`bc-body${previewOpen ? " split" : ""}`}>
         <div className="bc-form-scroll" ref={formScrollRef}>
           <div className="bc-form">
+            {isUpload && (
+              <>
+                <input ref={fileRef} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.heic,application/pdf,image/png,image/jpeg,image/heic"
+                  onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
+                {!upload ? (
+                  <div className={`bc-upload${dragOver ? " over" : ""}${uploadErr ? " err" : ""}`}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => { e.preventDefault(); onFiles(e.dataTransfer.files); }}>
+                    <div className="bc-upload-ico">{uploadErr ? Ico.danger : Ico.upload}</div>
+                    <div className="bc-upload-txt">
+                      <div className="bc-upload-title">{uploadErr ? uploadErr.title : uploadedFile ? "Upload another PO file to replace this one" : "Upload the PO file to auto-fill this purchase order"}</div>
+                      <div className="bc-upload-sub">{uploadErr ? uploadErr.detail : <>PDF (.pdf), PNG (.png), JPG (.jpg), or HEIC (.heic)<span className="bc-dot" />Max 20 MB</>}</div>
+                    </div>
+                    <button type="button" className="bc-btn primary" onClick={() => fileRef.current?.click()}>{Ico.folder}{uploadErr ? "Try Again" : "Browse Files"}</button>
+                  </div>
+                ) : (
+                  <div className="bc-uploading">
+                    <div className="bc-uploading-row">
+                      <span className="bc-spinner" aria-hidden />
+                      <span className="bc-uploading-lbl">{upload.phase === "read" ? "Reading the PO…" : "Uploading file…"}</span>
+                      <span className="bc-uploading-pct">{upload.phase === "read" ? "" : `${upload.pct}%`}</span>
+                    </div>
+                    <div className="bc-progress"><div className={`bc-progress-fill${upload.phase === "read" ? " indeterminate" : ""}`} style={{ width: `${upload.pct}%` }} /></div>
+                    <div className="bc-uploading-file">{upload.name}<span className="bc-dot" />{upload.size}</div>
+                  </div>
+                )}
+                {aiFilled && (
+                  <div className="bc-banner">
+                    {Ico.info}
+                    <div>
+                      <div className="bc-banner-title">Auto-filled from the uploaded PO</div>
+                      <div className="bc-banner-sub">Check each field against the Document Preview before submitting. Klay gives the PO its own number; the number printed on the PDF stays as a reference.</div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
             {editing?.rejection && editing.status === "draft" && (
               <div className="bc-banner pof-banner danger">
                 {Ico.danger}
@@ -236,10 +343,18 @@ export default function PurchaseOrderFormPage() {
                   <label htmlFor="pof-cur">Currency</label>
                   <input id="pof-cur" className="bc-input" value="IDR" disabled readOnly />
                 </div>
-                <div className="bc-fld">
-                  <label>Source</label>
-                  <input className="bc-input" value="Raised directly" disabled readOnly title="POs from an approved request come with Purchase Requests" />
-                </div>
+                {isUpload ? (
+                  <div className="bc-fld">
+                    <label htmlFor="pof-pdfno">Number on the PDF</label>
+                    <input id="pof-pdfno" className="bc-input bc-mono" type="text" placeholder="As printed on the PO" value={uploadedNo} onChange={(e) => setUploadedNo(e.target.value)} />
+                    <div className="bc-help">Kept as a reference</div>
+                  </div>
+                ) : (
+                  <div className="bc-fld">
+                    <label>Source</label>
+                    <input className="bc-input" value="Klay PO template" disabled readOnly title="POs from an approved request come with Purchase Requests" />
+                  </div>
+                )}
                 <div className="bc-fld pof-span3">
                   <label htmlFor="pof-memo">Memo <span className="bc-opt">internal, not printed</span></label>
                   <input id="pof-memo" className="bc-input" type="text" placeholder="What this is for — e.g. Laptops for the new sales team" value={memo} onChange={(e) => setMemo(e.target.value)} />
@@ -435,7 +550,7 @@ export default function PurchaseOrderFormPage() {
               <div className="bc-preview-head">
                 <div className="bc-preview-title">Document Preview</div>
                 <div className="bc-preview-tools">
-                  {activeTab.k === "po" && (
+                  {activeTab.k === "po" && !isUpload && (
                     <span className="pod-lang" role="radiogroup" aria-label="PDF language">
                       {PDF_LANGS.map((l) => (
                         <button key={l.key} type="button" role="radio" aria-checked={lang === l.key} className={lang === l.key ? "on" : ""} onClick={() => setLang(l.key)}>{l.label}</button>
@@ -451,7 +566,9 @@ export default function PurchaseOrderFormPage() {
                 ))}
               </div>
               <div className="bc-preview-body">
-                {activeTab.k === "po" ? (
+                {activeTab.k === "po" && isUpload ? (
+                  <UploadedFileView file={uploadedFile} emptyText="Upload the PO to see it here. Klay reads it and fills in the form." />
+                ) : activeTab.k === "po" ? (
                   <>
                     <div className="pod-preview-hint">
                       {isOpenEdit ? "Already approved — send the vendor the updated copy after saving." : "The vendor gets this PO once it's approved — until then it prints as a draft."}

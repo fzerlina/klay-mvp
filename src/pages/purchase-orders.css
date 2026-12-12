@@ -54,13 +54,6 @@
 /* ── List on the Bills pattern (bills-list.css bl-*, 9 Dec 2026) ────────── */
 .bl-page.pol-page{--bl-cols:32px minmax(130px,1fr) minmax(150px,1.6fr) 104px 112px 140px minmax(120px,1fr) minmax(116px,1fr) 56px}
 .pol-page .bl-grid{min-width:1064px}
-.pol-split{position:relative;display:inline-flex}
-.pol-split-main{border-top-right-radius:0;border-bottom-right-radius:0}
-.pol-split-caret{padding:0 8px;border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid rgba(255,255,255,.28)}
-.pol-new-menu{top:calc(100% + 4px);right:0;min-width:260px}
-.pol-stub{flex-direction:column;align-items:flex-start!important;gap:2px;color:var(--color-text-disabled)!important;cursor:not-allowed!important}
-.pol-stub:hover{background:none!important}
-.pol-soon{font-size:11px;color:var(--color-text-tertiary)}
 .pol-mine{padding:0 7px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;line-height:16px;font-weight:600}
 .pol-memo{display:block;margin-top:2px;font-size:12px;line-height:18px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pol-sub{font-size:11px;line-height:14px;color:var(--color-text-tertiary);padding-left:6px}
@@ -154,3 +147,13 @@
 .pob-table tfoot td{font-weight:700;border-bottom:none}
 .pob-left0{color:var(--color-text-tertiary)}
 .pob-neg{color:var(--color-danger-text)}
+
+/* ── Uploaded PO (Create PO › Upload existing PDF, 12 Dec 2026) ──────────── */
+.ufv{display:flex;flex-direction:column;gap:8px;height:100%;min-height:520px}
+.ufv-frame{flex:1;width:100%;min-height:520px;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-surface-raised)}
+.ufv-img{display:block;max-width:100%;border:1px solid var(--color-border-default);border-radius:var(--radius-md)}
+.ufv-meta{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--color-text-secondary)}
+.ufv-meta a{color:var(--color-action);text-decoration:none}
+.ufv-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:320px;padding:24px;text-align:center;color:var(--color-text-tertiary);font-size:13px}
+.ufv-empty svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.5}
+.ufv-empty-name{font-weight:500;color:var(--color-text-primary)}

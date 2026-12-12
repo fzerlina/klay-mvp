@@ -13,6 +13,7 @@ import { billMatchState } from "../lib/poMatching";
 import "./modules.css";
 import "./invoices-ledger.css";
 import "./bills-list.css";
+import "./invoice-create.css"; // Create PO choice popup (shared with Create Invoice)
 import "./purchase-orders.css";
 
 // Payables › Purchase orders (prototype, 8 Dec 2026 — docs/research/purchase-order §6).
@@ -64,28 +65,47 @@ function useClickOutside(ref, onClose) {
   }, [ref, onClose]);
 }
 
-function CreatePoButton({ onNew }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  useClickOutside(ref, () => setOpen(false));
+// Create PO: the same one-step start as Create Invoice (12 Dec 2026) — upload
+// a PO already raised elsewhere (Klay reads it and records it), or fill in
+// Klay's PO template. One template only; the "From an approved request" route
+// returns with Purchase Requests.
+function CreatePoChoice({ onPick, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <div className="pol-split" ref={ref}>
-      <button type="button" className="bl-btn primary pol-split-main" onClick={onNew}>
-        <svg viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10"/></svg>
-        Create PO
-      </button>
-      <button type="button" className="bl-btn primary pol-split-caret" aria-label="More ways to start a PO" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <svg viewBox="0 0 16 16" aria-hidden><path d="M4 6l4 4 4-4"/></svg>
-      </button>
-      {open && (
-        <div className="bl-menu pol-new-menu" role="menu">
-          <button type="button" className="bl-menu-item" role="menuitem" onClick={() => { setOpen(false); onNew(); }}>Blank PO</button>
-          <button type="button" className="bl-menu-item pol-stub" role="menuitem" disabled>
-            <span>From an approved request</span>
-            <span className="pol-soon">Comes with Purchase Requests</span>
+    <div className="modal-overlay open" onClick={onClose}>
+      <div className="choice-box ic-choice" role="dialog" aria-modal="true" aria-labelledby="pol-choice-title" onClick={(e) => e.stopPropagation()}>
+        <div className="choice-head">
+          <div className="choice-title" id="pol-choice-title">Create Purchase Order</div>
+          <button type="button" className="choice-close" onClick={onClose} aria-label="Close">
+            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-      )}
+        <div className="method-cards">
+          <button type="button" className="method-card" onClick={() => onPick("upload")}>
+            <div className="method-icon upload">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div className="method-title">Upload existing PDF</div>
+            <div className="method-sub">Already raised the PO elsewhere? Upload the PDF. Klay reads it and records it with the next PO number.</div>
+            <span className="method-tag ai">
+              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
+              Read by Klay AI
+            </span>
+          </button>
+          <button type="button" className="method-card" onClick={() => onPick("template")}>
+            <div className="method-icon manual">
+              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            </div>
+            <div className="method-title">Create PDF from the template</div>
+            <div className="method-sub">Fill in the details and Klay makes the PO PDF, in Bahasa or English. The vendor gets it once it's approved.</div>
+            <span className="method-tag man">Klay PO template</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -253,6 +273,7 @@ function BilledCell({ b, status, match }) {
 
 export default function PurchaseOrdersPage() {
   const navigate = useNavigate();
+  const [choiceOpen, setChoiceOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const { pos, approvePo, matchTolerance } = usePurchaseOrders();
   const { bills } = useBills();
@@ -427,7 +448,12 @@ export default function PurchaseOrdersPage() {
                 : "Raise purchase orders, get them approved, and track what's been billed against them."}
             </p>
           </div>
-          {canRaise && <CreatePoButton onNew={() => navigate("/purchase-orders/new")} />}
+          {canRaise && (
+            <button type="button" className="bl-btn primary" onClick={() => setChoiceOpen(true)}>
+              <svg viewBox="0 0 16 16" aria-hidden><path d="M8 3v10M3 8h10"/></svg>
+              Create PO
+            </button>
+          )}
         </div>
 
         <div className="bl-tabs" role="tablist">
@@ -614,6 +640,12 @@ export default function PurchaseOrdersPage() {
       </div>
 
       {filterOpen && <FilterDrawer values={filters} onChange={setFilters} vendors={vendorsInCorpus} onClose={() => setFilterOpen(false)} />}
+      {choiceOpen && (
+        <CreatePoChoice
+          onClose={() => setChoiceOpen(false)}
+          onPick={(how) => { setChoiceOpen(false); navigate(how === "upload" ? "/purchase-orders/new?mode=upload" : "/purchase-orders/new"); }}
+        />
+      )}
       {toast && <div className="toast show">{toast}</div>}
     </div>
   );

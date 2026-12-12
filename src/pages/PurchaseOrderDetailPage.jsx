@@ -8,6 +8,7 @@ import { useCurrentUser } from "../state/CurrentUserContext";
 import { COA_BY_CODE } from "../data/seed/coa";
 import { COMPANY } from "../data/seed/company";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
+import UploadedFileView from "../components/UploadedFileView";
 import { billMatchState, poLineBilling } from "../lib/poMatching";
 import { formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
@@ -243,7 +244,8 @@ export default function PurchaseOrderDetailPage() {
   };
 
   const attachments = po.attachments || [];
-  const docTabs = [{ k: "po", label: `${po.poNo.replace(/\//g, "-")}.pdf` }, ...attachments.map((a, i) => ({ k: `a${i}`, label: a.name, attach: a }))];
+  const isUploaded = po.source === "upload";
+  const docTabs = [{ k: "po", label: isUploaded ? (po.uploadedFile?.name || "Uploaded PO") : `${po.poNo.replace(/\//g, "-")}.pdf` }, ...attachments.map((a, i) => ({ k: `a${i}`, label: a.name, attach: a }))];
   const activeDoc = docTabs.find((d) => d.k === docTab) || docTabs[0];
   const shipTo = po.shipTo === "other" ? (po.shipToOther || "-") : `${COMPANY.legalName}`;
 
@@ -323,7 +325,8 @@ export default function PurchaseOrderDetailPage() {
                     <Kv label="Status" value={<span className={`bdx-pill ${PILL[status]}`}>{PO_STATUS_LABEL[status]}</span>} />
                     <Kv label="Billing" value={committed ? <span className={`bdx-pill ${BILL_PILL[billing.state]}`}>{BILLING_LABEL[billing.state]}</span> : "-"} />
                     <Kv label="Deliver To" value={shipTo} />
-                    <Kv label="Source" value="Raised directly" />
+                    <Kv label="Source" value={isUploaded ? "Uploaded PDF" : "Klay PO template"} />
+                    {isUploaded && <Kv label="Number on the PDF" value={po.uploadedNo || "-"} mono />}
                     <Kv label="Memo" value={po.memo || "-"} />
                   </div>
                 </div>
@@ -529,7 +532,7 @@ export default function PurchaseOrderDetailPage() {
               <div className="bdx-preview-head">
                 <h2 className="bdx-preview-title">Document Preview</h2>
                 <div className="bdx-preview-tools">
-                  {activeDoc.k === "po" && (
+                  {activeDoc.k === "po" && !isUploaded && (
                     <span className="pod-lang" role="radiogroup" aria-label="PO language">
                       <button type="button" role="radio" aria-checked={lang === "id"} className={lang === "id" ? "on" : ""} onClick={() => setLang("id")}>Bahasa</button>
                       <button type="button" role="radio" aria-checked={lang === "en"} className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>English</button>
@@ -555,7 +558,9 @@ export default function PurchaseOrderDetailPage() {
                   <button key={d.k} type="button" role="tab" aria-selected={activeDoc.k === d.k} className={`bdx-preview-tab${activeDoc.k === d.k ? " active" : ""}`} onClick={() => setDocTab(d.k)}>{d.label}</button>
                 ))}
               </div>
-              {activeDoc.k === "po" ? (
+              {activeDoc.k === "po" && isUploaded ? (
+                <div className="ap-doc-host bdx-preview-doc"><UploadedFileView file={po.uploadedFile} /></div>
+              ) : activeDoc.k === "po" ? (
                 <>
                   <div className="pod-preview-hint">{committed ? "Approvers are filled in from the approval log." : "Prints as a draft until it's approved."}</div>
                   <div className="ap-doc-host bdx-preview-doc">
