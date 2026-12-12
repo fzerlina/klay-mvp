@@ -1,6 +1,7 @@
 /* Command Center — one dashboard (12 Dec 2026). Two unboxed sections on the
-   page background: Company close (entity view, everyone, no drill-down) and
-   Your tasks (the person's own work). */
+   page background: Company close (entity view, everyone) and Your tasks (the
+   person's own work). Company close reuses the Your tasks parts — task tag,
+   severity strip, dots and tones — so the two read as one page. */
 
 .hm-head.lg-head { padding-bottom: 24px; }
 
@@ -11,52 +12,56 @@
   margin: 0; font-family: var(--font-heading); font-size: 18px; line-height: 26px; font-weight: 400;
   color: var(--color-text-primary);
 }
-.cc-sec-period { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
+.cc-sec-period { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
 .cc-sec-meta {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
   font-size: 12px; line-height: 20px; color: var(--color-text-tertiary);
 }
 .cc-sec-meta strong { color: var(--color-text-primary); font-weight: 600; }
 .cc-sec-meta [data-over] { color: var(--color-danger-text); font-weight: 600; }
+/* "See close tasks →" — sits after the target date, same style as "Open Bills →". */
+.cc-sec-link { margin-left: 12px; }
+.ccc-sep { color: var(--color-text-disabled); }
 
 /* Your tasks: the severity strip sits under the section title, not under a
    white header band, so it needs its own bottom rule and spacing. */
 .cc-dash .hm-sev-strip { margin: 0 0 24px; border-bottom: 1px solid var(--color-border-default); }
 
 /* ── Company close ─────────────────────────────────────────────────────── */
-.ccc-status {
-  display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-full);
-  font-size: 11px; line-height: 18px; font-weight: 600;
-}
-.ccc-status[data-tone="danger"] { color: var(--color-danger-text); background: var(--color-danger-surface); }
-.ccc-status[data-tone="warn"]   { color: var(--color-warning-text); background: var(--color-warning-surface); }
-.ccc-status[data-tone="ok"]     { color: var(--color-success-text); background: var(--color-success-surface); }
-.ccc-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.ccc-sep { color: var(--color-text-disabled); }
+/* Status uses .hm-task-tag (the task rows' pill), which has no green tone. */
+.hm-task-tag[data-tone="ok"] { color: var(--color-success-text); background: var(--color-success-surface); }
 
-.ccc-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 14px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
-.ccc-summary strong { font-family: var(--font-mono); font-size: 14px; color: var(--color-text-primary); }
-.ccc-blocking, .ccc-blocking strong { color: var(--color-danger-text); }
+/* Summary — same type as a task row's sub line. */
+.ccc-summary { margin: 0 0 14px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.ccc-summary strong { color: var(--color-text-primary); font-weight: 700; }
+.ccc-summary .ccc-blocking { color: var(--color-danger-text); }
 
-/* Categories: one column each — bar segment on top, label, then the count. */
-.ccc-cats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 4px; }
-.ccc-cat { display: flex; flex-direction: column; min-width: 0; }
-.ccc-seg { height: 6px; border-radius: 3px; background: var(--color-border-strong); margin-bottom: 10px; }
-.ccc-cat[data-state="clear"]    .ccc-seg { background: var(--success-border); }
-.ccc-cat[data-state="open"]     .ccc-seg { background: var(--warning-border); }
-.ccc-cat[data-state="blocking"] .ccc-seg { background: var(--danger-border); }
-.ccc-cat-lbl {
-  padding-right: 12px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--color-text-secondary);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+/* Category strip — mirrors .hm-sev-strip / .hm-sev-cell. */
+.ccc-cats {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default);
 }
-.ccc-cat-val { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; min-width: 0; }
-.ccc-cat-num { font-family: var(--font-mono); font-size: 20px; line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
-.ccc-cat-sub { font-size: 11px; line-height: 16px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccc-cat {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  padding: 16px 20px; border-left: 1px solid var(--color-border-default);
+}
+.ccc-cat:first-child { border-left: none; padding-left: 0; }
+.ccc-cat-top { display: flex; align-items: center; gap: 9px; }
+.ccc-cat[data-state="blocking"] .hm-sev-dot { background: var(--color-danger-text, #A32D2D); }
+.ccc-cat[data-state="open"]     .hm-sev-dot { background: #BA5A0E; }
+.ccc-cat[data-state="clear"]    .hm-sev-dot { background: var(--color-success-text); }
+.ccc-cat-lbl, .ccc-cat-sub { font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccc-cat-lbl { font-weight: 500; color: var(--color-text-secondary); }
+.ccc-cat-sub { color: var(--color-text-tertiary); }
 .ccc-cat[data-state="blocking"] .ccc-cat-sub { color: var(--color-danger-text); }
-.ccc-cat[data-state="clear"] .ccc-cat-num,
-.ccc-cat[data-state="clear"] .ccc-cat-sub { color: var(--color-success-text); }
+.ccc-cat[data-state="clear"]    .ccc-cat-sub { color: var(--color-success-text); }
 
 @media (max-width: 960px) {
-  .ccc-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 4px; }
-  .cc-sec-meta { margin-left: 0; flex-basis: 100%; }
+  .ccc-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ccc-cat:nth-child(3n+1) { border-left: none; padding-left: 0; }
+  .ccc-cat:nth-child(n+4) { border-top: 1px solid var(--color-border-default); }
+  /* Title, period, status and the link stay on one row; the target date drops below. */
+  .cc-sec-link { margin-left: auto; }
+  .cc-sec-meta { order: 1; margin-left: 0; flex-basis: 100%; }
 }

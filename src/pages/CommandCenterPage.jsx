@@ -70,8 +70,8 @@ function TaskCard({ task, onOpen }) {
 // ── Company close — the entity view (Slack with Michael, 11 Dec 2026) ──────
 // How far the company is from closing the period: everyone sees it whatever
 // their role, which is why it sits above the role-scoped Your Tasks lens.
-// MVP shows the count of tasks left per category only: no drill-down. Later a
-// category opens the Close Management module.
+// It shows the count of tasks left per category. The section links to the
+// Close page as a whole (12 Dec 2026); the categories themselves don't link.
 function closeCategories(reconOverlay) {
   const gates = computeGates().map((g) => ({
     id: g.id, label: g.label, left: g.openCount, blocking: g.blockerCount,
@@ -109,32 +109,32 @@ function CloseProgress({ reconOverlay }) {
       <header className="cc-sec-head">
         <h2 className="cc-sec-title">Company close</h2>
         <span className="cc-sec-period">{AP_CLOSE_PERIOD_LABEL}</span>
-        <span className="ccc-status" data-tone={status.tone}><span className="ccc-dot" aria-hidden />{status.text}</span>
+        <span className="hm-task-tag" data-tone={status.tone}>{status.text}</span>
         <span className="cc-sec-meta">
           Target <strong>{AP_CLOSE_TARGET_LABEL}</strong>
           <span className="ccc-sep" aria-hidden>·</span>
           <span data-over={days < 0 || undefined}>{daysText}</span>
         </span>
+        <NavLink to="/close" className="hm-group-open cc-sec-link">See close tasks →</NavLink>
       </header>
 
-      <div className="ccc-summary">
-        <span><strong>{clear}/{cats.length}</strong> categories clear</span>
-        <span className="ccc-sep" aria-hidden>·</span>
-        <span><strong>{left}</strong> task{left === 1 ? "" : "s"} left</span>
-        {blocking > 0 && (<><span className="ccc-sep" aria-hidden>·</span><span className="ccc-blocking"><strong>{blocking}</strong> blocking</span></>)}
-      </div>
+      <p className="ccc-summary">
+        <strong>{clear} of {cats.length}</strong> categories clear · <strong>{left}</strong> task{left === 1 ? "" : "s"} left
+        {blocking > 0 && <> · <strong className="ccc-blocking">{blocking}</strong> blocking</>}
+      </p>
 
-      {/* One column per category: its bar segment, count and state, so the
-          bar and the numbers line up instead of repeating each other. */}
-      <ul className="ccc-cats" role="list" aria-label={`${clear} of ${cats.length} close categories clear`}>
+      {/* Category strip — built like the Your tasks severity strip below it
+          (hairline-divided cells, dot + mono count), with the same tones:
+          red = blocking, orange = needs action, green = clear. */}
+      <ul className="ccc-cats" aria-label={`${clear} of ${cats.length} close categories clear`}>
         {cats.map((c) => (
           <li key={c.id} className="ccc-cat" data-state={catState(c)}>
-            <span className="ccc-seg" aria-hidden />
-            <span className="ccc-cat-lbl">{c.label}</span>
-            <span className="ccc-cat-val">
-              <span className="ccc-cat-num">{c.left === 0 ? "✓" : c.left}</span>
-              <span className="ccc-cat-sub">{catSub(c)}</span>
+            <span className="ccc-cat-top">
+              <span className="hm-sev-dot" aria-hidden />
+              <span className="hm-sev-num">{c.left}</span>
             </span>
+            <span className="ccc-cat-lbl">{c.label}</span>
+            <span className="ccc-cat-sub">{catSub(c)}</span>
           </li>
         ))}
       </ul>
