@@ -1,0 +1,54 @@
+/* Command Center — Company close (entity view). Everyone sees it; MVP has no
+   drill-down, so nothing here is clickable. */
+.ccc {
+  margin-top: 16px; padding: 14px 16px 16px;
+  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+.ccc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ccc-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ccc-eyebrow { font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase; color: var(--color-text-tertiary); }
+.ccc-period { font-family: var(--font-heading); font-size: 16px; line-height: 22px; color: var(--color-text-primary); }
+.ccc-status {
+  display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-full);
+  font-size: 11px; line-height: 18px; font-weight: 600; border: 1px solid;
+}
+.ccc-status[data-tone="danger"] { color: var(--color-danger-text); background: var(--color-danger-surface); border-color: var(--color-danger-border); }
+.ccc-status[data-tone="warn"]   { color: var(--color-warning-text); background: var(--color-warning-surface); border-color: var(--color-warning-border); }
+.ccc-status[data-tone="ok"]     { color: var(--color-success-text); background: var(--color-success-surface); border-color: var(--color-success-border); }
+.ccc-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ccc-meta { display: flex; gap: 6px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
+.ccc-meta strong { color: var(--color-text-primary); font-weight: 600; }
+.ccc-meta [data-over] { color: var(--color-danger-text); font-weight: 600; }
+.ccc-sep { color: var(--color-text-disabled); }
+
+.ccc-progress { margin-top: 12px; }
+.ccc-bar { display: flex; gap: 3px; height: 8px; }
+.ccc-seg { flex: 1; border-radius: 2px; background: var(--color-surface-sunken-dark); }
+.ccc-seg[data-state="clear"]    { background: var(--success-border); }
+.ccc-seg[data-state="open"]     { background: var(--warning-border); }
+.ccc-seg[data-state="blocking"] { background: var(--danger-border); }
+.ccc-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
+.ccc-summary strong { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-primary); }
+.ccc-blocking, .ccc-blocking strong { color: var(--color-danger-text); }
+
+.ccc-cats {
+  list-style: none; margin: 12px 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px;
+}
+.ccc-cat {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-sm);
+  background: var(--color-surface-base);
+}
+.ccc-cat-num {
+  min-width: 26px; text-align: center; font-family: var(--font-mono); font-size: 15px; font-weight: 700;
+  color: var(--color-warning-text);
+}
+.ccc-cat[data-state="blocking"] .ccc-cat-num { color: var(--color-danger-text); }
+.ccc-cat[data-state="clear"] .ccc-cat-num { color: var(--color-success-text); }
+.ccc-cat-body { display: flex; flex-direction: column; min-width: 0; }
+.ccc-cat-lbl { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccc-cat-sub { font-size: 11px; line-height: 16px; color: var(--color-text-tertiary); }
+.ccc-cat[data-state="blocking"] .ccc-cat-sub { color: var(--color-danger-text); }
+.ccc-cat[data-state="clear"] .ccc-cat-sub { color: var(--color-success-text); }

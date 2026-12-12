@@ -15,7 +15,17 @@ import { formatRupiah, formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import { periodPresets } from "../lib/reportPeriods";
 import { summarizeImpact, fmtHours, fmtRpShort } from "../lib/klayImpact";
+import { daysSince } from "../lib/clock";
+import {
+  AP_CLOSE_PERIOD_LABEL,
+  AP_CLOSE_TARGET_DATE,
+  AP_CLOSE_TARGET_LABEL,
+  computeGates,
+  computeReconciliation,
+  computeBankRecon,
+} from "../data/seed/apClose";
 import "./home.css";
+import "./cc-close.css";
 import "./klay-impact.css";
 import "./insights.css";
 import "./modules.css";
@@ -73,6 +83,87 @@ function InsightCard({ insight, onOpen }) {
       <span className="ins-detail">{insight.detail}</span>
       <span className="ins-cta">{insight.cta} →</span>
     </button>
+  );
+}
+
+// ── Company close — the entity view (Slack with Michael, 11 Dec 2026) ──────
+// How far the company is from closing the period: everyone sees it whatever
+// their role, which is why it sits above the role-scoped Your Tasks lens.
+// MVP shows the count of tasks left per category only: no drill-down. Later a
+// category opens the Close Management module.
+function closeCategories(reconOverlay) {
+  const gates = computeGates().map((g) => ({
+    id: g.id, label: g.label, left: g.openCount, blocking: g.blockerCount,
+  }));
+  const recon = computeReconciliation();
+  const subOff = [recon.a, recon.b].filter((x) => !x.withinThreshold).length;
+  const bank = computeBankRecon(reconOverlay);
+  return [
+    ...gates,
+    // Off-threshold subledger checks hold the close, as on the Close board.
+    { id: "subledger", label: "Subledger vs GL", left: subOff, blocking: subOff },
+    { id: "bank", label: "Bank reconciliation", left: bank.unrec, blocking: 0, unit: "account" },
+  ];
+}
+
+function CloseProgressCard({ reconOverlay }) {
+  const cats = useMemo(() => closeCategories(reconOverlay), [reconOverlay]);
+  const left = cats.reduce((a, c) => a + c.left, 0);
+  const blocking = cats.reduce((a, c) => a + c.blocking, 0);
+  const clear = cats.filter((c) => c.left === 0).length;
+  const pct = Math.round((clear / cats.length) * 100);
+  const days = -daysSince(AP_CLOSE_TARGET_DATE);
+  const daysText = days > 0 ? `${days} day${days === 1 ? "" : "s"} left`
+    : days === 0 ? "Due today" : `${Math.abs(days)} day${days === -1 ? "" : "s"} over target`;
+  const status = left === 0
+    ? { tone: "ok", text: "Ready to close" }
+    : blocking > 0 ? { tone: "danger", text: "Blocked" } : { tone: "warn", text: "In progress" };
+
+  return (
+    <section className="ccc" aria-label={`Company close, ${AP_CLOSE_PERIOD_LABEL}`}>
+      <header className="ccc-head">
+        <div className="ccc-id">
+          <span className="ccc-eyebrow">Company close</span>
+          <span className="ccc-period">{AP_CLOSE_PERIOD_LABEL}</span>
+          <span className="ccc-status" data-tone={status.tone}><span className="ccc-dot" aria-hidden />{status.text}</span>
+        </div>
+        <div className="ccc-meta">
+          <span>Target <strong>{AP_CLOSE_TARGET_LABEL}</strong></span>
+          <span className="ccc-sep" aria-hidden>·</span>
+          <span data-over={days < 0 || undefined}>{daysText}</span>
+        </div>
+      </header>
+
+      <div className="ccc-progress">
+        <div className="ccc-bar" role="progressbar" aria-valuemin={0} aria-valuemax={cats.length} aria-valuenow={clear}
+          aria-label={`${clear} of ${cats.length} close categories clear`}>
+          {cats.map((c) => (
+            <span key={c.id} className="ccc-seg" data-state={c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open"} />
+          ))}
+        </div>
+        <div className="ccc-summary">
+          <span><strong>{clear} of {cats.length}</strong> categories clear ({pct}%)</span>
+          <span className="ccc-sep" aria-hidden>·</span>
+          <span><strong>{left}</strong> task{left === 1 ? "" : "s"} left</span>
+          {blocking > 0 && (<><span className="ccc-sep" aria-hidden>·</span><span className="ccc-blocking"><strong>{blocking}</strong> blocking</span></>)}
+        </div>
+      </div>
+
+      <ul className="ccc-cats">
+        {cats.map((c) => (
+          <li key={c.id} className="ccc-cat" data-state={c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open"}>
+            <span className="ccc-cat-num">{c.left === 0 ? "✓" : c.left}</span>
+            <span className="ccc-cat-body">
+              <span className="ccc-cat-lbl">{c.label}</span>
+              <span className="ccc-cat-sub">
+                {c.left === 0 ? "Clear" : c.blocking > 0 ? `${c.blocking} blocking`
+                  : c.unit ? `${c.left} ${c.unit}${c.left === 1 ? "" : "s"} to reconcile` : `${c.left} left`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -248,6 +339,9 @@ export default function CommandCenterPage() {
               <span className="ki-home-go">See impact →</span>
             </button>
           )}
+
+          {/* Entity view — the company's close, the same for everyone. */}
+          <CloseProgressCard reconOverlay={reconOverlay} />
 
           {/* Lens tabs — Your Tasks (work to do) vs Insights (what the data shows). */}
           <div className="cc-tabs" role="tablist">
