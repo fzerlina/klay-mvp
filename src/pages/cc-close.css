@@ -1,64 +1,62 @@
-/* Command Center — Company close (entity view). Everyone sees it; MVP has no
-   drill-down, so nothing here is clickable. */
-.ccc {
-  margin-top: 16px; padding: 14px 16px 16px;
-  border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+/* Command Center — one dashboard (12 Dec 2026). Two unboxed sections on the
+   page background: Company close (entity view, everyone, no drill-down) and
+   Your tasks (the person's own work). */
+
+.hm-head.lg-head { padding-bottom: 24px; }
+
+/* ── Section shell, shared by Company close and Your tasks ─────────────── */
+.cc-sec + .cc-sec { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--color-border-default); }
+.cc-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.cc-sec-title {
+  margin: 0; font-family: var(--font-heading); font-size: 18px; line-height: 26px; font-weight: 400;
+  color: var(--color-text-primary);
 }
-.ccc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ccc-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ccc-eyebrow { font-size: 10px; line-height: 16px; font-weight: 700; text-transform: uppercase; color: var(--color-text-tertiary); }
-.ccc-period { font-family: var(--font-heading); font-size: 16px; line-height: 22px; color: var(--color-text-primary); }
+.cc-sec-period { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
+.cc-sec-meta {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; line-height: 20px; color: var(--color-text-tertiary);
+}
+.cc-sec-meta strong { color: var(--color-text-primary); font-weight: 600; }
+.cc-sec-meta [data-over] { color: var(--color-danger-text); font-weight: 600; }
+
+/* Your tasks: the severity strip sits under the section title, not under a
+   white header band, so it needs its own bottom rule and spacing. */
+.cc-dash .hm-sev-strip { margin: 0 0 24px; border-bottom: 1px solid var(--color-border-default); }
+
+/* ── Company close ─────────────────────────────────────────────────────── */
 .ccc-status {
   display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: var(--radius-full);
-  font-size: 11px; line-height: 18px; font-weight: 600; border: 1px solid;
+  font-size: 11px; line-height: 18px; font-weight: 600;
 }
-.ccc-status[data-tone="danger"] { color: var(--color-danger-text); background: var(--color-danger-surface); border-color: var(--color-danger-border); }
-.ccc-status[data-tone="warn"]   { color: var(--color-warning-text); background: var(--color-warning-surface); border-color: var(--color-warning-border); }
-.ccc-status[data-tone="ok"]     { color: var(--color-success-text); background: var(--color-success-surface); border-color: var(--color-success-border); }
+.ccc-status[data-tone="danger"] { color: var(--color-danger-text); background: var(--color-danger-surface); }
+.ccc-status[data-tone="warn"]   { color: var(--color-warning-text); background: var(--color-warning-surface); }
+.ccc-status[data-tone="ok"]     { color: var(--color-success-text); background: var(--color-success-surface); }
 .ccc-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.ccc-meta { display: flex; gap: 6px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
-.ccc-meta strong { color: var(--color-text-primary); font-weight: 600; }
-.ccc-meta [data-over] { color: var(--color-danger-text); font-weight: 600; }
 .ccc-sep { color: var(--color-text-disabled); }
 
-.ccc-progress { margin-top: 12px; }
-.ccc-bar { display: flex; gap: 3px; height: 8px; }
-.ccc-seg { flex: 1; border-radius: 2px; background: var(--color-surface-sunken-dark); }
-.ccc-seg[data-state="clear"]    { background: var(--success-border); }
-.ccc-seg[data-state="open"]     { background: var(--warning-border); }
-.ccc-seg[data-state="blocking"] { background: var(--danger-border); }
-.ccc-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
-.ccc-summary strong { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-primary); }
+.ccc-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 14px; font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
+.ccc-summary strong { font-family: var(--font-mono); font-size: 14px; color: var(--color-text-primary); }
 .ccc-blocking, .ccc-blocking strong { color: var(--color-danger-text); }
 
-.ccc-cats {
-  list-style: none; margin: 12px 0 0; padding: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px;
+/* Categories: one column each — bar segment on top, label, then the count. */
+.ccc-cats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 4px; }
+.ccc-cat { display: flex; flex-direction: column; min-width: 0; }
+.ccc-seg { height: 6px; border-radius: 3px; background: var(--color-border-strong); margin-bottom: 10px; }
+.ccc-cat[data-state="clear"]    .ccc-seg { background: var(--success-border); }
+.ccc-cat[data-state="open"]     .ccc-seg { background: var(--warning-border); }
+.ccc-cat[data-state="blocking"] .ccc-seg { background: var(--danger-border); }
+.ccc-cat-lbl {
+  padding-right: 12px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--color-text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ccc-cat {
-  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
-  border: 1px solid var(--color-border-default); border-radius: var(--radius-sm);
-  background: var(--color-surface-base);
-}
-.ccc-cat-num {
-  min-width: 26px; text-align: center; font-family: var(--font-mono); font-size: 15px; font-weight: 700;
-  color: var(--color-warning-text);
-}
-.ccc-cat[data-state="blocking"] .ccc-cat-num { color: var(--color-danger-text); }
-.ccc-cat[data-state="clear"] .ccc-cat-num { color: var(--color-success-text); }
-.ccc-cat-body { display: flex; flex-direction: column; min-width: 0; }
-.ccc-cat-lbl { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ccc-cat-sub { font-size: 11px; line-height: 16px; color: var(--color-text-tertiary); }
+.ccc-cat-val { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; min-width: 0; }
+.ccc-cat-num { font-family: var(--font-mono); font-size: 20px; line-height: 28px; font-weight: 700; color: var(--color-text-primary); }
+.ccc-cat-sub { font-size: 11px; line-height: 16px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ccc-cat[data-state="blocking"] .ccc-cat-sub { color: var(--color-danger-text); }
+.ccc-cat[data-state="clear"] .ccc-cat-num,
 .ccc-cat[data-state="clear"] .ccc-cat-sub { color: var(--color-success-text); }
 
-/* "Your tasks" — the individual section under the company close card. */
-.ccc-section-title {
-  display: flex; align-items: center; gap: 8px; margin: 24px 0 0;
-  font-family: var(--font-heading); font-size: 16px; line-height: 22px; font-weight: 400; color: var(--color-text-primary);
-}
-.ccc-section-count {
-  font-family: var(--font-mono); font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: var(--radius-full);
-  background: var(--color-surface-sunken); color: var(--color-text-secondary);
+@media (max-width: 960px) {
+  .ccc-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 4px; }
+  .cc-sec-meta { margin-left: 0; flex-basis: 100%; }
 }

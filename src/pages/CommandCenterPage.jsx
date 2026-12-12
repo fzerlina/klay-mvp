@@ -90,59 +90,53 @@ function closeCategories(reconOverlay) {
   ];
 }
 
-function CloseProgressCard({ reconOverlay }) {
+const catState = (c) => (c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open");
+const catSub = (c) => (c.left === 0 ? "Clear"
+  : c.blocking > 0 ? `${c.blocking} blocking`
+  : c.unit ? `${c.unit}${c.left === 1 ? "" : "s"}` : "left");
+
+function CloseProgress({ reconOverlay }) {
   const cats = useMemo(() => closeCategories(reconOverlay), [reconOverlay]);
   const left = cats.reduce((a, c) => a + c.left, 0);
   const blocking = cats.reduce((a, c) => a + c.blocking, 0);
   const clear = cats.filter((c) => c.left === 0).length;
-  const pct = Math.round((clear / cats.length) * 100);
   const days = -daysSince(AP_CLOSE_TARGET_DATE);
-  const daysText = days > 0 ? `${days} day${days === 1 ? "" : "s"} left`
+  const daysText = days > 0 ? `${days} day${days === 1 ? "" : "s"} to target`
     : days === 0 ? "Due today" : `${Math.abs(days)} day${days === -1 ? "" : "s"} over target`;
   const status = left === 0
     ? { tone: "ok", text: "Ready to close" }
     : blocking > 0 ? { tone: "danger", text: "Blocked" } : { tone: "warn", text: "In progress" };
 
   return (
-    <section className="ccc" aria-label={`Company close, ${AP_CLOSE_PERIOD_LABEL}`}>
-      <header className="ccc-head">
-        <div className="ccc-id">
-          <span className="ccc-eyebrow">Company close</span>
-          <span className="ccc-period">{AP_CLOSE_PERIOD_LABEL}</span>
-          <span className="ccc-status" data-tone={status.tone}><span className="ccc-dot" aria-hidden />{status.text}</span>
-        </div>
-        <div className="ccc-meta">
-          <span>Target <strong>{AP_CLOSE_TARGET_LABEL}</strong></span>
+    <section className="cc-sec" aria-label={`Company close, ${AP_CLOSE_PERIOD_LABEL}`}>
+      <header className="cc-sec-head">
+        <h2 className="cc-sec-title">Company close</h2>
+        <span className="cc-sec-period">{AP_CLOSE_PERIOD_LABEL}</span>
+        <span className="ccc-status" data-tone={status.tone}><span className="ccc-dot" aria-hidden />{status.text}</span>
+        <span className="cc-sec-meta">
+          Target <strong>{AP_CLOSE_TARGET_LABEL}</strong>
           <span className="ccc-sep" aria-hidden>·</span>
           <span data-over={days < 0 || undefined}>{daysText}</span>
-        </div>
+        </span>
       </header>
 
-      <div className="ccc-progress">
-        <div className="ccc-bar" role="progressbar" aria-valuemin={0} aria-valuemax={cats.length} aria-valuenow={clear}
-          aria-label={`${clear} of ${cats.length} close categories clear`}>
-          {cats.map((c) => (
-            <span key={c.id} className="ccc-seg" data-state={c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open"} />
-          ))}
-        </div>
-        <div className="ccc-summary">
-          <span><strong>{clear} of {cats.length}</strong> categories clear ({pct}%)</span>
-          <span className="ccc-sep" aria-hidden>·</span>
-          <span><strong>{left}</strong> task{left === 1 ? "" : "s"} left</span>
-          {blocking > 0 && (<><span className="ccc-sep" aria-hidden>·</span><span className="ccc-blocking"><strong>{blocking}</strong> blocking</span></>)}
-        </div>
+      <div className="ccc-summary">
+        <span><strong>{clear}/{cats.length}</strong> categories clear</span>
+        <span className="ccc-sep" aria-hidden>·</span>
+        <span><strong>{left}</strong> task{left === 1 ? "" : "s"} left</span>
+        {blocking > 0 && (<><span className="ccc-sep" aria-hidden>·</span><span className="ccc-blocking"><strong>{blocking}</strong> blocking</span></>)}
       </div>
 
-      <ul className="ccc-cats">
+      {/* One column per category: its bar segment, count and state, so the
+          bar and the numbers line up instead of repeating each other. */}
+      <ul className="ccc-cats" role="list" aria-label={`${clear} of ${cats.length} close categories clear`}>
         {cats.map((c) => (
-          <li key={c.id} className="ccc-cat" data-state={c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open"}>
-            <span className="ccc-cat-num">{c.left === 0 ? "✓" : c.left}</span>
-            <span className="ccc-cat-body">
-              <span className="ccc-cat-lbl">{c.label}</span>
-              <span className="ccc-cat-sub">
-                {c.left === 0 ? "Clear" : c.blocking > 0 ? `${c.blocking} blocking`
-                  : c.unit ? `${c.left} ${c.unit}${c.left === 1 ? "" : "s"} to reconcile` : `${c.left} left`}
-              </span>
+          <li key={c.id} className="ccc-cat" data-state={catState(c)}>
+            <span className="ccc-seg" aria-hidden />
+            <span className="ccc-cat-lbl">{c.label}</span>
+            <span className="ccc-cat-val">
+              <span className="ccc-cat-num">{c.left === 0 ? "✓" : c.left}</span>
+              <span className="ccc-cat-sub">{catSub(c)}</span>
             </span>
           </li>
         ))}
@@ -151,11 +145,16 @@ function CloseProgressCard({ reconOverlay }) {
   );
 }
 
-// ── Your Tasks panel — work to do, role-scoped (from homeTasks.js) ──────────
-function TasksPanel({ hub, navigate }) {
-  const { bySeverity, groups } = hub;
+// ── Your tasks — work to do, role-scoped (from homeTasks.js) ───────────────
+function TasksSection({ hub, navigate }) {
+  const { bySeverity, groups, taskCount } = hub;
   return (
-    <>
+    <section className="cc-sec">
+      <header className="cc-sec-head">
+        <h2 className="cc-sec-title">Your tasks</h2>
+        <span className="hm-group-count">{taskCount}</span>
+      </header>
+
       {/* Severity strip — quantifies the workload by urgency. */}
       <div className="hm-sev-strip">
         {["blocking", "action", "advisory"].map((k) => (
@@ -167,38 +166,36 @@ function TasksPanel({ hub, navigate }) {
         ))}
       </div>
 
-      <div className="hm-body">
-        {groups.length === 0 ? (
-          <div className="hm-empty">
-            <div className="hm-empty-ico" aria-hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
-            </div>
-            <div className="hm-empty-title">All clear</div>
-            <div className="hm-empty-sub">No open tasks for your role. New work across Bills, Invoices, the ledger, and close will surface here automatically.</div>
+      {groups.length === 0 ? (
+        <div className="hm-empty">
+          <div className="hm-empty-ico" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
           </div>
-        ) : (
-          groups.map((g) => {
-            const gItems = g.tasks.reduce((a, t) => a + t.count, 0);
-            return (
-              <section key={g.key} className="hm-group">
-                <header className="hm-group-head">
-                  <span className="hm-group-title">{g.label}</span>
-                  <span className="hm-group-count">{gItems}</span>
-                  <NavLink to={g.to} className="hm-group-open">Open {g.label} →</NavLink>
-                </header>
-                <div className="hm-tasklist">
-                  {g.tasks.map((t) => (
-                    <TaskCard key={t.id} task={t} onOpen={() => navigate(t.to)} />
-                  ))}
-                </div>
-              </section>
-            );
-          })
-        )}
-      </div>
-    </>
+          <div className="hm-empty-title">All clear</div>
+          <div className="hm-empty-sub">No open tasks for your role. New work across Bills, Invoices, the ledger, and close will surface here automatically.</div>
+        </div>
+      ) : (
+        groups.map((g) => {
+          const gItems = g.tasks.reduce((a, t) => a + t.count, 0);
+          return (
+            <section key={g.key} className="hm-group">
+              <header className="hm-group-head">
+                <span className="hm-group-title">{g.label}</span>
+                <span className="hm-group-count">{gItems}</span>
+                <NavLink to={g.to} className="hm-group-open">Open {g.label} →</NavLink>
+              </header>
+              <div className="hm-tasklist">
+                {g.tasks.map((t) => (
+                  <TaskCard key={t.id} task={t} onOpen={() => navigate(t.to)} />
+                ))}
+              </div>
+            </section>
+          );
+        })
+      )}
+    </section>
   );
 }
 
@@ -274,18 +271,14 @@ export default function CommandCenterPage() {
               <span className="ki-home-go">See impact →</span>
             </button>
           )}
-
-          {/* Entity view — the company's close, the same for everyone. */}
-          <CloseProgressCard reconOverlay={reconOverlay} />
-
-          {/* Individual view — this person's own work. */}
-          <h2 className="ccc-section-title">
-            Your tasks
-            <span className="ccc-section-count">{taskCount}</span>
-          </h2>
         </div>
 
-        <TasksPanel hub={taskHub} navigate={navigate} />
+        <div className="hm-body cc-dash">
+          {/* Entity view — the company's close, the same for everyone. */}
+          <CloseProgress reconOverlay={reconOverlay} />
+          {/* Individual view — this person's own work. */}
+          <TasksSection hub={taskHub} navigate={navigate} />
+        </div>
       </div>
     </div>
   );
