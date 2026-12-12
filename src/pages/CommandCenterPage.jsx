@@ -12,8 +12,6 @@ import { buildAgingLines } from "../lib/apAging";
 import { computeHomeTasks } from "../lib/homeTasks";
 import { formatRupiah, formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
-import { periodPresets } from "../lib/reportPeriods";
-import { summarizeImpact, fmtHours, fmtRpShort } from "../lib/klayImpact";
 import { daysSince } from "../lib/clock";
 import {
   AP_CLOSE_PERIOD_LABEL,
@@ -25,7 +23,6 @@ import {
 } from "../data/seed/apClose";
 import "./home.css";
 import "./cc-close.css";
-import "./klay-impact.css";
 import "./modules.css";
 
 const SEV_META = {
@@ -207,7 +204,7 @@ function TasksSection({ hub, navigate }) {
 // Distinct from the /close "Close Command Center", which is the period-close board.
 export default function CommandCenterPage() {
   const navigate = useNavigate();
-  const { user, hasCapability, can } = useCurrentUser();
+  const { user, hasCapability } = useCurrentUser();
   const { bills } = useBills();
   const { invoices } = useInvoices();
   const { entries } = useJournalEntries();
@@ -229,21 +226,11 @@ export default function CommandCenterPage() {
     }),
     [bills, invoices, entries, agingLines, requestStatusOf, payments, closedThrough, autoAssignLateBills, hasCapability, reconOverlay],
   );
-  // Klay Impact, year to date — the day-1 proof of value (Michael, 16 Nov 2026).
-  // The report offers YTD and since inception only (18 Nov), so the strip uses YTD.
-  const impact = useMemo(() => {
-    const p = periodPresets().find((x) => x.key === "ytd");
-    return summarizeImpact(p);
-  }, []);
 
   const firstName = (user.name || "").trim().split(/\s+/)[0] || "there";
   const roleLabel = primaryRoleLabel(user.roleKeys);
-  const { taskCount, groupCount, bySeverity } = taskHub;
+  const { taskCount } = taskHub;
   const s = (n) => (n === 1 ? "" : "s");
-
-  const lede = taskCount > 0
-    ? <>You have <strong>{taskCount}</strong> open task{s(taskCount)} across <strong>{groupCount}</strong> area{s(groupCount)}.{bySeverity.blocking > 0 ? " Start with anything marked blocking." : ""}</>
-    : <>You're all caught up — nothing needs your attention right now.</>;
 
   return (
     <div className="lg-page">
@@ -254,23 +241,12 @@ export default function CommandCenterPage() {
             <div className="hm-head-id">
               <div className="hm-eyebrow"><SparkleIcon /> {roleLabel} · {formatDateEn(TODAY.toISOString().slice(0, 10))}</div>
               <h1 className="lg-title">Welcome back, {firstName}</h1>
-              <p className="hm-lede">{lede}</p>
             </div>
             <div className="hm-head-tally" aria-hidden={taskCount === 0}>
               <span className="hm-tally-num">{taskCount}</span>
               <span className="hm-tally-lbl">open task{s(taskCount)}</span>
             </div>
           </div>
-
-          {can("reports") && (
-            <button type="button" className="ki-home" onClick={() => navigate("/reports/klay-impact?period=ytd")}>
-              <span className="ki-home-lbl">Klay this year</span>
-              <span className="ki-home-stat"><strong>≈ {fmtHours(impact.totalMinutes)}</strong> saved</span>
-              <span className="ki-home-sep">·</span>
-              <span className="ki-home-stat"><strong>{fmtRpShort(impact.guardedValue)}</strong> guarded</span>
-              <span className="ki-home-go">See impact →</span>
-            </button>
-          )}
         </div>
 
         <div className="hm-body cc-dash">
