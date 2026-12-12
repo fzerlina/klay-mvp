@@ -4,6 +4,7 @@ import { useRequests } from "../state/RequestsContext";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { usePayments } from "../state/PaymentsContext";
 import { useVendors } from "../state/VendorsContext";
+import LineLinkTag from "../components/LineLinkTag";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { employeePayeeOf } from "../data/seed/requests";
 import { formatDateEn } from "../lib/format";
@@ -323,7 +324,7 @@ export default function RequestDetailPage() {
                             const o = ordering?.rows.find((r) => r.line.id === l.id);
                             return (
                               <tr key={l.id}>
-                                <td><div className="bdx-item-name">{l.desc}</div><div className="bdx-item-sub"><span className={`pod-type-tag ${l.lineType === "service" ? "service" : "goods"}`}>{l.lineType === "service" ? "Service" : "Goods"}</span></div></td>
+                                <td><div className="bdx-item-name">{l.desc}</div><div className="bdx-item-sub"><span className={`pod-type-tag ${l.lineType === "service" ? "service" : "goods"}`}>{l.lineType === "service" ? "Service" : "Goods"}</span></div><LineLinkTag line={l} /></td>
                                 <td className="r mono">{fmtQty(l.qty)} {l.unit}</td>
                                 <td className="r mono">{fmt2(l.price)}</td>
                                 <td className="r mono">{fmt2(purchaseLineTotal(l))}</td>

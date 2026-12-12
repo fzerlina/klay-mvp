@@ -225,9 +225,11 @@ export default function App() {
                 <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
                 <Route path="/vendors" element={<VendorsPage />} />
                 <Route path="/vendors/new" element={<RequireLevel module="ap" level="transact" action="add vendors"><VendorCreatePage /></RequireLevel>} />
+                <Route path="/vendors/:id/edit" element={<RequireLevel module="ap" level="transact" action="edit vendors"><VendorCreatePage /></RequireLevel>} />
                 <Route path="/vendors/:id" element={<VendorDetailPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/customers/new" element={<RequireLevel module="ar" level="transact" action="add customers"><CustomerCreatePage /></RequireLevel>} />
+                <Route path="/customers/:id/edit" element={<RequireLevel module="ar" level="transact" action="edit customers"><CustomerCreatePage /></RequireLevel>} />
                 <Route path="/customers/:id" element={<CustomerDetailPage />} />
                 <Route path="/items" element={<ItemsPage />} />
                 <Route path="/items/new" element={<ItemCreatePage />} />

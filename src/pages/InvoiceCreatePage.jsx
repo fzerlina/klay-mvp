@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { CUSTOMERS } from "../data/seed/customers";
 import { useInvoices } from "../state/InvoicesContext";
-import { shipToAddress } from "../state/CustomersContext";
+import { shipToAddress, useCustomers } from "../state/CustomersContext";
 import { formatDate, initials } from "../lib/format";
 import { COA_BY_CODE } from "../data/seed/coa";
 import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
@@ -313,7 +312,9 @@ export default function InvoiceCreatePage() {
   const [attachments, setAttachments] = useState([]);
   const [bankId, setBankId] = useState(RECEIVING_BANKS[0]?.id || "");
 
-  const customer = useMemo(() => CUSTOMERS.find((c) => c.id === custId), [custId]);
+  // Customer Master (12 Dec 2026): the live customer list, Active ones pickable.
+  const { customers } = useCustomers();
+  const customer = useMemo(() => customers.find((c) => c.id === custId), [customers, custId]);
   const bankAccount = RECEIVING_BANKS.find((b) => b.id === bankId);
   const filledItems = items.filter((it) => it.desc);
   const taxOn = layout.totals.includes("tax");
@@ -334,10 +335,17 @@ export default function InvoiceCreatePage() {
     toastTmr.current = setTimeout(() => setToast(""), 2400);
   }
 
+  // "Create Invoice" on a customer in Master Data lands here with ?customer=….
+  useEffect(() => {
+    const cid = params.get("customer");
+    if (cid && customers.some((c) => c.id === cid)) pickCustomer(cid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── Customer, dates, terms ────────────────────────────────────────
   function pickCustomer(id) {
     setCustId(id);
-    const c = CUSTOMERS.find((x) => x.id === id);
+    const c = customers.find((x) => x.id === id);
     if (c?.top) {
       setTerms(c.top);
       setDue(addDays(date, termDays(c.top)));
@@ -377,7 +385,7 @@ export default function InvoiceCreatePage() {
     setTimeout(() => setScanPhase(1), 1300);
     setTimeout(() => setScanPhase(2), 2600);
     setTimeout(() => {
-      const c = CUSTOMERS.find((x) => x.id === "C004");
+      const c = customers.find((x) => x.id === "C004");
       setCustId("C004");
       setCustPO("PO-HMS-2025-007");
       setDate("2025-04-20");
@@ -549,7 +557,7 @@ export default function InvoiceCreatePage() {
       case "reference":
         return <input type="text" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Contract, quotation or project reference" />;
       case "billTo":
-        return <CustomerCombobox value={custId} onChange={pickCustomer} customers={CUSTOMERS} />;
+        return <CustomerCombobox value={custId} onChange={pickCustomer} customers={customers.filter((c) => c.active !== false || c.id === custId)} />;
       case "shipTo":
         return <div className="itf-static">{customer ? shipToAddress(customer) : "From the customer record"}</div>;
       case "attention": {

@@ -178,3 +178,19 @@
 .imc-open-add { margin-top: 2px; height: 22px; padding: 0; border: 0; background: none; font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action); cursor: pointer; }
 .imc-open-add:hover { color: var(--color-action-hover); }
 @media (max-width: 640px) { .imc-open-head, .imc-open-row { grid-template-columns: minmax(0, 1fr) 80px 90px 28px; } }
+
+/* ── Production match (Figma Master Data › Item Master, 12 Dec 2026) ─────────
+   List / form / detail are built on the Master Data kit (md-*). What the kit
+   doesn't carry lives here, prefixed it-. The im-/imc-/imd- rules above stay:
+   Inventory and Asset pages still read some of them. */
+.it-table td { white-space: nowrap; }
+.it-zero { color: var(--color-danger-text); }
+.it-muted { margin: 0; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.it-wh-group h3:empty { display: none; }
+.it-wh-group .md-drawer-group { margin-top: 8px; }
+.it-drawer-search { height: 32px; font-size: 12px; }
+
+/* Form: "+ Add unit conversion" / "+ Add opening stock by warehouse" */
+.it-add { margin-top: 12px; }
+.it-note { margin: 12px 0 0; }
+.it-subbox-title { justify-content: space-between; }

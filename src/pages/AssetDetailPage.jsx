@@ -1,900 +1,728 @@
-import { useState, Fragment } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useMemo, useState, Fragment } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAssets, VER_FIELD_LABEL } from "../state/AssetsContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
+import { useBills } from "../state/BillsContext";
+import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
+import { useVendors } from "../state/VendorsContext";
+import { useJournalEntries } from "../state/JournalEntriesContext";
 import {
-  TYPE_LABELS, TYPE_VERB, TYPE_ORDER, METHOD_LABELS, METHOD_ORDER, RATE_METHODS,
-  DURATION_UNIT_LABELS, COMPUTATION_LABELS, COMPUTATION_ORDER,
-  BOOK_STATUS_TONE, BOOK_STATUS_LEDGER, BOOK_STATUS_SHORT, bookStatusLabel, bookStatusShort, OPERATIONAL_TONE,
-  LIFECYCLE_META, OPERATIONAL_META, operationalStatesForType, operationalApplies,
-  HOLD_REASONS, DEACTIVATION_REASONS, DISPOSAL_REASONS, BOOK_EVENT_LABELS,
-  statusConflicts, assetAccounts, journalLines, bookEventLines, disposalGainLoss,
+  TYPE_LABELS, METHOD_LABELS, DURATION_UNIT_LABELS, COMPUTATION_LABELS,
+  BOOK_STATUS_LEDGER, LIFECYCLE_META, OPERATIONAL_META, operationalApplies,
+  BOOK_EVENT_LABELS, statusConflicts, assetAccounts, journalLines, bookEventLines, disposalGainLoss,
   nextPeriod, categoryLabel, methodBuildsSchedule, durationInMonths, depreciableValue,
+  FISCAL_GROUPS, FISCAL_METHOD_LABELS, FISCAL_PERIOD_LABELS, fiscalApplies, fiscalRate,
+  buildFiscalSchedule, assetGlDims, DIM_ROLES,
 } from "../lib/fixedAssets";
-import { categoriesForType } from "../data/seed/fixedAssets";
-import { formatRupiah, formatRupiahExact, formatDateEn } from "../lib/format";
-import "./vendor-detail.css";
-import "./items.css";
+import { ASSET_ACCOUNT_ROWS_BY_TYPE, assetById as seedAssetById } from "../data/seed/fixedAssets";
+import { DIM_BY_KEY } from "../data/seed/dimensions";
+import { formatDateEn } from "../lib/format";
+import {
+  MdDetailPage, MdVersion, MdKpis, MdCard, MdKvGrid, MdKv, MdAccount, MdActionBar, MdBanner, MdTimeline,
+  MdModal, MdEmpty, MdLifecyclePill, MdPill, MdIcon, MdRowBox, mdIdr,
+} from "../components/MasterData";
+import AssetCreatePage from "./AssetCreatePage";
+import {
+  BookStatusPill, boardWord, periodLabel, ExportBoardModal, MakeInactiveModal, AssetToast, useAssetToast,
+} from "./AssetsPage";
 import "./assets.css";
 
-// ── Fixed Asset Detail ───────────────────────────────────────────────────────
-// Route /assets/:id. Five tabs: Overview · Schedule · Bills History ·
-// Versions · Audit Trail. Schedule folds the posted journal lines into the
-// same table (expand a posted row to see its debit/credit) rather than a
-// separate tab — one place to see what happened in a given period.
+// ── Asset Register — detail ─────────────────────────────────────────────────
+// Route /assets/:id, rebuilt to the production Figma "Master Data" › Asset
+// Register Detail Page (12 Dec 2026): back link, Asset ID, name, tabs
+// Overview · Depreciation/Amortization Board · Fiscal Board · Bill Attached ·
+// Versions · Audit Trail, the version on the right, four KPI cards, and the
+// Status / Identity / Schedule Parameters / Fiscal Configuration / General
+// Ledger Account Set cards. The action bar follows the state: Make Inactive ·
+// Revise Original Value · Edit on an active asset, Reactivate · Edit on an
+// inactive one, Edit on a draft. Edit opens the full-page form in place
+// (?edit=1), as production's Edit Asset does — no extra route.
 //
-// NOTHING ON THIS PAGE IS APPROVAL-GATED. Edits save immediately. What keeps
-// that safe is not a signature but `scheduleLocked` — method, duration,
-// computation, rate, in-service date, type and accounts freeze once a period
-// has posted, and no capability can sign that away. Versions and the audit
-// trail record the rest.
+// NOTHING ON THIS PAGE IS APPROVAL-GATED. What keeps that safe is
+// `scheduleLocked`: method, duration, computation, rate, in-service date, type
+// and accounts freeze once a period has posted (the lock icons), and Versions
+// and the Audit Trail record the rest.
 //
-// THE THREE AXES. The header carries all of them, weighted by consequence:
-// the book status is the pill, the lifecycle only shows when it isn't Active,
-// and the operational status is a muted chip you click to change. The Status
-// card underneath states what each one does — including, for the operational
-// axis, that it does nothing at all to the ledger.
+// Kept from the prototype, which production lacks: the status-conflict
+// banners (floor vs books), the Book Events card with the journal each event
+// moved, the Value Revisions and Disposal cards, and expanding a posted board
+// row to see its debit and credit.
 
-const VER_ORIGIN_VERB = { created: "created", changed: "changed" };
+const OP_TONE = { in_use: "success", idle: "neutral", under_repair: "warning", in_transit: "info", awaiting_disposal: "warning", missing: "danger" };
+const idNum = (n, d = 2) => (n == null || n === "" ? null : Number(n).toLocaleString("id-ID", { maximumFractionDigits: d }));
+const longDate = (iso) => {
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+};
 
-// The header states all three axes and changes none of them. Every status
-// change goes through the Edit form, so there is ONE place a record is
-// altered and one Save that reports what happened — rather than a dated
-// event hiding behind a pill, which read as a field and was not one.
-function BookStatusPill({ asset }) {
-  const tone = BOOK_STATUS_TONE[asset.book_status] || "active";
-  return <span className={`vd-status ${tone}`} title={bookStatusLabel(asset)}>{bookStatusShort(asset)}</span>;
-}
-
-function OperationalPill({ asset }) {
-  const label = OPERATIONAL_META[asset.operational_status]?.label;
-  if (!operationalApplies(asset.type) || !label) return null;
+function Dims({ dims }) {
+  const entries = Object.entries(dims || {}).filter(([, v]) => v);
+  if (!entries.length) return null;
   return (
-    <span
-      className={`vd-status ${OPERATIONAL_TONE[asset.operational_status] || "inactive"}`}
-      title="Operational status — what is happening on the ground. No ledger effect."
-    >
-      {label}
-    </span>
-  );
-}
-function KpiTile({ label, value, hint }) {
-  return (
-    <div>
-      <div className="vd-metric-lbl">{label}</div>
-      <div className="vd-metric-val" style={{ fontSize: 16, lineHeight: "26px", fontWeight: 700 }}>
-        {value == null ? <span className="fa-none">{hint || "Not computable"}</span> : value}
-      </div>
+    <div className="as-dims">
+      {entries.map(([k, v]) => <span key={k} className="as-dim">{DIM_BY_KEY[k]?.label || k}: <b>{v}</b></span>)}
     </div>
   );
 }
 
-// The only dialog left on this page. Every status change moved into the Edit
-// form; a value revision keeps its own because it has something to say before
-// it commits — the new per-period charge, the posted total that does not move,
-// and the end date that does not move either.
+// Revise Original Value — kept from the prototype: it has something to say
+// before it commits (the new per-period charge, the posted total and the end
+// date that do not move).
 function ReviseModal({ asset, onClose, onConfirm, previewValueRevision }) {
   const [newValue, setNewValue] = useState("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-
   const preview = newValue ? previewValueRevision(asset, newValue) : null;
-
-  const lbl = { display: "block", fontSize: 14, lineHeight: "22px", fontWeight: 500, textTransform: "none", letterSpacing: "normal", color: "var(--color-text-primary)", margin: "12px 0 2px" };
-  const inp = { width: "100%", height: 37, boxSizing: "border-box", padding: "7px 11px", border: "1px solid var(--color-border-default)", borderRadius: 6, background: "var(--color-surface-raised)", color: "var(--color-text-primary)", fontSize: 14, lineHeight: "22px" };
-
-  function submit() {
+  const submit = () => {
     setError("");
     const res = onConfirm({ newValue, reason, note });
     if (res && !res.ok) { setError(res.error); return; }
     onClose();
-  }
-
+  };
   return (
-    <div className="vd-modal-overlay" onClick={onClose}>
-      <div className="vd-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="vd-modal-title">Revise Value</div>
-        <div className="vd-modal-body">
-          The effective period is always the next open one — posted charges never move. Refused below
-          what has already been released.
+    <MdModal title="Revise Original Value" onClose={onClose} actions={<>
+      <button type="button" className="md-btn outline neutral" onClick={onClose}>Cancel</button>
+      <button type="button" className="md-btn primary" disabled={!newValue || !reason.trim()} onClick={submit}>Revise</button>
+    </>}>
+      <p>The effective period is always the next open one — posted charges never move. Refused below what has already been released.</p>
+      <div className="as-modal-fld">
+        <label className="md-label" htmlFor="as-rev-val">New Original Value</label>
+        <div className="md-affix">
+          <span className="md-affix-pre">IDR</span>
+          <input id="as-rev-val" inputMode="numeric" value={newValue ? Number(newValue).toLocaleString("id-ID") : ""} placeholder="000" onChange={(e) => setNewValue(e.target.value.replace(/[^0-9]/g, ""))} />
         </div>
-
-        <label style={lbl}>New value (Rp)</label>
-        <input type="number" min="0" value={newValue} onChange={(e) => setNewValue(e.target.value)} style={{ ...inp, fontFamily: "var(--font-mono)" }} />
-        {preview && (
-          <div className="fac-note" style={{ marginTop: 10 }}>
-            Effective <strong>{nextPeriod(preview.last_posted_period || preview.first_period || "")}</strong>. New per-period
-            charge: <strong>{formatRupiahExact(preview.next_charge)}</strong>. Posted total through{" "}
-            {preview.last_posted_period || "—"} stays <strong>{formatRupiahExact(preview.accumulated)}</strong>, unchanged.
-            End date stays <strong>{preview.final_period}</strong>.
-          </div>
-        )}
-
-        <label style={lbl}>Reason</label>
-        <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Freight billed separately after the original invoice" style={inp} />
-        <textarea className="vd-modal-reason" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-        {error && <div style={{ marginTop: 10, color: "var(--color-danger-text)", fontSize: 12, lineHeight: "20px" }}>{error}</div>}
-
-        <div className="vd-modal-actions">
-          <button className="vd-btn" onClick={onClose}>Cancel</button>
-          <button className="vd-btn primary" onClick={submit}>Revise</button>
-        </div>
+        <span className="md-hint">Currently {mdIdr(asset.value_revisions.slice(-1)[0]?.new_value ?? asset.first_value)}.</span>
       </div>
-    </div>
+      {preview && (
+        <div style={{ marginTop: 12 }}>
+          <MdBanner>
+            Effective <b>{periodLabel(nextPeriod(preview.last_posted_period || preview.first_period || ""))}</b>. New per-period charge{" "}
+            <b>{mdIdr(preview.next_charge)}</b>. Posted total through {periodLabel(preview.last_posted_period)} stays{" "}
+            <b>{mdIdr(preview.accumulated)}</b>. End date stays <b>{periodLabel(preview.final_period)}</b>.
+          </MdBanner>
+        </div>
+      )}
+      <div className="as-modal-fld">
+        <label className="md-label" htmlFor="as-rev-reason">Reason</label>
+        <input id="as-rev-reason" className="md-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Freight billed separately after the original invoice" />
+      </div>
+      <div className="as-modal-fld">
+        <label className="md-label" htmlFor="as-rev-note">Note <span className="opt" style={{ fontWeight: 400, fontSize: 11, color: "var(--color-text-tertiary)" }}>optional</span></label>
+        <textarea id="as-rev-note" className="md-textarea" value={note} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      {error && <div className="md-err" style={{ marginTop: 8 }}>{error}</div>}
+    </MdModal>
   );
 }
-const TABS = [["overview", "Overview"], ["schedule", "Schedule"], ["bills", "Bills History"], ["versions", "Versions"], ["audit", "Audit Trail"]];
 
 export default function AssetDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const {
-    assetById, updateAsset, read, reviseValue, previewValueRevision, setOperationalStatus,
-    placeInService, holdForSale, returnToService,
-    deactivateAsset, reactivateAsset, disposeAsset,
-    scheduleLocked, deactivateGuard, operationalEditable, bookStatusTransitions,
-    categoryChangeGuard, closedThrough, changeLog, versionsOf,
+    assetById, read, reviseValue, previewValueRevision, deactivateAsset, reactivateAsset,
+    scheduleLocked, deactivateGuard, categoryChangeGuard, closedThrough, changeLog, versionsOf,
   } = useAssets();
   const { user } = useCurrentUser();
+  const { bills } = useBills();
+  const { poById } = usePurchaseOrders();
+  const { vendorById } = useVendors();
+  const { entries } = useJournalEntries();
   const asset = assetById(id);
 
-  const [tab, setTab] = useState("overview");
-  const [editOpen, setEditOpen] = useState(false);
-  const [form, setForm] = useState(null);
+  // ?tab= opens a tab directly (e.g. a link straight to the Fiscal Board).
+  const [tab, setTab] = useState(() => params.get("tab") || "overview");
   const [modal, setModal] = useState(null);
-  const [expandedPeriod, setExpandedPeriod] = useState(null);
-  const [toast, setToast] = useState("");
-  function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 2600); }
+  const [year, setYear] = useState("all");
+  const [fiscalYear, setFiscalYear] = useState("all");
+  const [expanded, setExpanded] = useState(null);
+  const [recomputed, setRecomputed] = useState(0);
+  const [toast, flash] = useAssetToast();
+
+  const r = asset ? read(asset) : null;
+  // The posted journal for each period, from the journal register — matched
+  // by schedule key, or by the memo the monthly entries carry.
+  const jeByPeriod = useMemo(() => {
+    if (!asset) return {};
+    const kind = asset.type === "fixed_asset" ? "depreciation" : "amortisation";
+    const memo = kind === "depreciation" ? "Monthly depreciation — " : "Monthly amortisation — ";
+    const out = {};
+    for (const je of entries) {
+      if (je.status === "void" || je.status === "deleted") continue;
+      if (je.schedule_key?.startsWith(`${kind}|`)) out[je.schedule_key.split("|")[1]] = je;
+      else if (je.memo?.startsWith(memo)) {
+        const [mon, yr] = je.memo.slice(memo.length).split(" ");
+        const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(mon);
+        if (m >= 0 && yr) out[`${yr}-${String(m + 1).padStart(2, "0")}`] = je;
+      }
+    }
+    return out;
+  }, [entries, asset?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fiscalBoard = useMemo(() => (asset ? buildFiscalSchedule(asset) : { rows: [] }), [asset, recomputed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!asset) {
     return (
-      <div className="vd-page">
-        <div className="vd-empty" style={{ marginTop: 80 }}>
-          Asset not found.{" "}
-          <button className="vd-btn" style={{ marginTop: 14 }} onClick={() => navigate("/assets")}>Back to Fixed Assets</button>
-        </div>
-      </div>
+      <MdDetailPage backLabel="Back to asset register" onBack={() => navigate("/assets")} title="Asset not found">
+        <MdCard><MdEmpty icon="box" title="This asset doesn't exist" body="It may have been removed, or the link is wrong." /></MdCard>
+      </MdDetailPage>
     );
   }
 
-  const r = read(asset);
-  const accounts = assetAccounts(asset).filter((a) => a.code);
+  if (params.get("edit") === "1") {
+    return (
+      <>
+        <AssetCreatePage
+          editAsset={asset}
+          onCancel={() => setParams({}, { replace: true })}
+          onSaved={(msg) => { setParams({}, { replace: true }); flash("Asset saved", msg); }}
+        />
+        <AssetToast toast={toast} />
+      </>
+    );
+  }
+
+  const word = boardWord(asset.type);
+  const wordLower = word.toLowerCase();
   const lock = scheduleLocked(asset);
   const catLock = categoryChangeGuard(asset);
-  const meta = { actor: user.name };
-  const log = changeLog[asset.id] || [];
-  const vlist = versionsOf(asset.id);
-  const gainLoss = asset.disposal ? disposalGainLoss(r, asset.disposal.proceeds) : null;
   const conflicts = statusConflicts(asset);
   const life = LIFECYCLE_META[asset.lifecycle] || LIFECYCLE_META.active;
-
-  // Every action is shown, and a blocked one stays visible but disabled with
-  // the reason in its tooltip — hiding an action teaches nothing about why it
-  // isn't available.
+  const isDraft = asset.lifecycle === "draft";
+  const vlist = versionsOf(asset.id);
+  const currentVersion = vlist[0]?.versionId;
+  const po = asset.po_id ? poById(asset.po_id) : null;
+  const billOf = (bid) => bills.find((b) => b.id === bid);
+  const gainLoss = asset.disposal ? disposalGainLoss(r, asset.disposal.proceeds) : null;
   const deactivateCheck = deactivateGuard(asset);
-  const transitions = bookStatusTransitions(asset);
-  const opEditable = operationalEditable(asset);
-  // Only once something has posted is there history for a revision to protect.
-  // Before that the value is an ordinary edit, in the dialog below.
   const canRevise = asset.lifecycle === "active" && asset.book_status !== "disposed" && r.posted_periods > 0;
+  const reviseBlocked = asset.book_status === "disposed" ? "A disposed asset's value can't be revised."
+    : asset.lifecycle !== "active" ? "Only an active asset's value can be revised."
+      : "Nothing has posted yet, so there is no history to protect — use Edit to change the original value.";
+  const dims = assetGlDims(asset);
+  const accountKeys = new Set((ASSET_ACCOUNT_ROWS_BY_TYPE[asset.type] || []).map(([k]) => k));
+  const accounts = assetAccounts(asset).filter((a) => accountKeys.has(a.key));
+  const hasSchedule = !(r.not_in_service || r.not_depreciated || r.never_ran || isDraft);
+  const currentValue = r.current_value ?? asset.first_value;
 
-  function openEdit() {
-    setForm({
-      name: asset.name || "", description: asset.description || "", category: asset.category || "",
-      serial_no: asset.serial_no || "", subsidiary: asset.subsidiary || "", notes: asset.notes || "",
-      type: asset.type, first_value: asset.first_value ?? "", salvage_value: asset.salvage_value ?? 0,
-      acquisition_date: asset.acquisition_date || "", service_date: asset.service_date || "",
-      method: asset.method, rate: asset.rate ?? "",
-      duration_value: asset.duration_value ?? "", duration_unit: asset.duration_unit,
-      computation: asset.computation,
-      // The three axes. book_to is a DESTINATION, not the current value —
-      // empty means "leave the book status alone", and picking one reveals
-      // whatever that destination needs to be dated and reasoned.
-      lifecycle: asset.lifecycle,
-      inactive_reason: DEACTIVATION_REASONS[0],
-      operational_status: asset.operational_status || "",
-      book_to: "",
-      book_date: "",
-      book_reason: "",
-      book_note: "",
-      proceeds: "",
-      customer: "",
-      fair_value: "",
-    });
-    setEditOpen(true);
-  }
-  const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  // One Save, applied in a deliberate order: fields, then the ground truth,
-  // then the ledger, then the record. Book before lifecycle matters — it is
-  // what lets someone dispose of an asset and archive it in a single save,
-  // since Make Inactive is refused on a live asset but allowed on a disposed
-  // one. Anything that fails stops the rest and keeps the dialog open with the
-  // reason, so a half-applied save is never silently accepted.
-  function saveEdit() {
-    const done = [];
-
-    // The inputs hand back strings; the schedule engine does arithmetic on
-    // these, so they are coerced here rather than one layer deeper where a
-    // string would quietly become NaN mid-walk.
-    const payload = lock.locked ? form : {
-      ...form,
-      first_value: Number(form.first_value) || 0,
-      salvage_value: Number(form.salvage_value) || 0,
-      duration_value: Number(form.duration_value) || 1,
-      rate: form.rate === "" || form.rate == null ? null : Number(form.rate),
-      service_date: form.service_date || null,
-    };
-    const res = updateAsset(asset.id, payload, meta);
-    if (res?.error) { flash(res.error); return; }
-    if (res?.changed?.length) done.push("details");
-
-    const opNext = form.operational_status || null;
-    if (operationalApplies(asset.type) && opNext !== (asset.operational_status || null)) {
-      const r1 = setOperationalStatus(asset.id, { status: opNext, actor: user.name });
-      if (!r1?.ok) { flash(r1.error); return; }
-      done.push("operational status");
-    }
-
-    if (form.book_to) {
-      const fns = {
-        service: () => placeInService(asset.id, { date: form.book_date, note: form.book_note, actor: user.name }),
-        hold: () => holdForSale(asset.id, { reason: form.book_reason, note: form.book_note, fairValue: form.fair_value, actor: user.name }),
-        return: () => returnToService(asset.id, { note: form.book_note, actor: user.name }),
-        dispose: () => disposeAsset(asset.id, {
-          date: form.book_date, reason: form.book_reason,
-          proceeds: Number(form.proceeds) || 0, customer: form.customer, actor: user.name,
-        }),
-      };
-      const t = transitions.find((x) => x.to === form.book_to);
-      if (t && ["service", "dispose"].includes(t.action) && !form.book_date) {
-        flash(t.action === "service" ? "Enter the in-service date." : "Enter the disposal date.");
-        return;
-      }
-      const r2 = t && fns[t.action] ? fns[t.action]() : { ok: false, error: "That book status is not reachable from here." };
-      if (!r2?.ok) { flash(r2.error); return; }
-      done.push("book status");
-    }
-
-    if (form.lifecycle !== asset.lifecycle) {
-      const r3 = form.lifecycle === "inactive"
-        ? deactivateAsset(asset.id, { reason: form.inactive_reason, note: form.book_note, actor: user.name })
-        : reactivateAsset(asset.id, { actor: user.name });
-      if (!r3?.ok) { flash(r3.error); return; }
-      done.push("lifecycle");
-    }
-
-    setEditOpen(false);
-    flash(done.length ? `Saved — ${done.join(", ")}` : "No changes");
-  }
+  const tabs = [
+    { key: "overview", label: "Overview" },
+    { key: "board", label: `${word} Board` },
+    { key: "fiscal", label: "Fiscal Board" },
+    { key: "bills", label: "Bill Attached", count: asset.bills?.length || null },
+    { key: "versions", label: "Versions" },
+    { key: "audit", label: "Audit Trail" },
+  ];
 
   function runRevise(payload) {
     const res = reviseValue(asset.id, { newValue: payload.newValue, reason: payload.reason, note: payload.note, actor: user.name });
-    if (res?.ok) flash("Value revision recorded");
+    if (res?.ok) flash("Value revision recorded", `Effective ${periodLabel(res.revision.effective_period)}. Posted periods are unchanged.`);
     return res;
   }
 
-  return (
-    <div className="vd-page">
-      <div className="vd-scroll">
-        <div className="vd-top">
-          <button className="vd-back" onClick={() => navigate("/assets")}><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6" /></svg></button>
-          <div className="vd-av">{TYPE_LABELS[asset.type]?.slice(0, 2).toUpperCase() || "FA"}</div>
-          <div className="vd-headinfo">
-            <div className="vd-title-row">
-              <div className="vd-title">{asset.name}</div>
-              <BookStatusPill asset={asset} />
-              <OperationalPill asset={asset} />
-              {asset.lifecycle !== "active" && <span className={`fa-life ${life.tone}`}>{life.label}</span>}
-            </div>
-            <div className="vd-sub">{asset.asset_tag} · {TYPE_LABELS[asset.type]} · {TYPE_VERB[asset.type]}</div>
-          </div>
-          <div className="vd-actions">
-            {canRevise && (
-              <button className="vd-btn" onClick={() => setModal(true)}>Revise Value</button>
+  // ── Overview ──
+  const kpis = [
+    {
+      label: "Original Value", value: mdIdr(currentValue),
+      help: "The cost the schedule spreads. A revision changes it from the next open period.",
+      hint: asset.value_revisions.length ? `First recognised at ${mdIdr(asset.first_value)}` : undefined,
+    },
+    {
+      label: `Accumulated ${word}`, value: hasSchedule ? mdIdr(r.accumulated) : "-",
+      help: `${word} posted through the last closed period (${periodLabel(closedThrough)}).`,
+      hint: r.not_depreciated ? "Indefinite life — not amortised" : !hasSchedule ? "No schedule yet" : undefined,
+    },
+    { label: "Book Value", value: r.book_value == null ? "-" : mdIdr(r.book_value), help: "Original value less accumulated, from the schedule." },
+    {
+      label: "This Period's Expense", value: hasSchedule ? mdIdr(r.period_charge) : "-",
+      help: "The charge posted in the last closed period.",
+      hint: hasSchedule && r.last_posted_period ? periodLabel(r.last_posted_period) : undefined,
+    },
+  ];
+
+  const statusRight = [
+    <MdKv key="svc" label="In Service Date" locked={lock.locked} help="The schedule starts here, not at acquisition." value={longDate(asset.service_date)} />,
+    asset.book_status === "held_for_sale" && <MdKv key="hfs" label="Held for Sale Since" locked value={periodLabel(asset.holds?.slice(-1)[0]?.from_period)} />,
+    asset.book_status === "held_for_sale" && <MdKv key="hfr" label="Hold Reason" value={asset.holds?.slice(-1)[0]?.reason} />,
+    asset.disposal && <MdKv key="dd" label="Disposed Date" locked value={longDate(asset.disposal.date)} />,
+    asset.disposal && <MdKv key="dr" label="Disposed Reason" locked value={asset.disposal.reason} />,
+    asset.lifecycle === "inactive" && <MdKv key="ir" label="Inactive Reason" value={asset.inactivation?.reason} />,
+    <MdKv key="ver" label="Current Version" mono value={isDraft ? null : currentVersion} />,
+  ].filter(Boolean);
+
+  const fiscal = asset.fiscal;
+  const fGroup = FISCAL_GROUPS[fiscal?.group];
+
+  const overview = (
+    <>
+      {conflicts.map((c) => (
+        <MdBanner key={c.key} tone={c.tier === "review" ? "warning" : "info"} icon="alert"><b>{c.title}.</b> {c.detail}</MdBanner>
+      ))}
+      {asset.lifecycle === "inactive" && (
+        <MdBanner tone="warning">
+          <b>Made inactive {asset.inactivation?.at ? formatDateEn(asset.inactivation.at) : ""}</b> — {asset.inactivation?.reason}.
+          {asset.inactivation?.note ? ` ${asset.inactivation.note}` : ""} No value moved and no journal was written; Reactivate puts it back in the working register.
+        </MdBanner>
+      )}
+      {isDraft && <MdBanner><b>This is a draft.</b> Nothing posts and no schedule exists until it is saved as an asset — open Edit and choose Save Asset.</MdBanner>}
+
+      {!isDraft && <MdKpis items={kpis} />}
+
+      <MdCard title="Status">
+        <MdKvGrid
+          left={<>
+            <MdKv label="Lifecycle Status" help={life.hint}><MdLifecyclePill status={asset.lifecycle} /></MdKv>
+            <MdKv label="Operational Status" help="What is happening on the ground. No ledger effect.">
+              {!operationalApplies(asset.type) ? <span className="as-muted">Not applicable</span>
+                : asset.operational_status ? <MdPill tone={OP_TONE[asset.operational_status] || "neutral"}>{OPERATIONAL_META[asset.operational_status]?.label}</MdPill> : null}
+            </MdKv>
+            <MdKv label="Book Status" help={isDraft ? "A draft has no book status yet." : BOOK_STATUS_LEDGER[asset.book_status]}>{isDraft ? null : <BookStatusPill asset={asset} />}</MdKv>
+          </>}
+          right={<>{statusRight}</>}
+        />
+      </MdCard>
+
+      <MdCard title="Identity">
+        <MdKvGrid
+          left={<>
+            <MdKv label="Asset ID" mono value={asset.asset_tag} />
+            <MdKv label="Asset Name" value={asset.name} />
+            <MdKv label="Type" locked={lock.locked} help="Asset depreciates; Prepaid and Intangible amortise." value={TYPE_LABELS[asset.type]} />
+            <MdKv label="Category" locked={catLock.blocked} help={catLock.blocked ? catLock.reason : "Resolves the GL account set below."} value={asset.category ? categoryLabel(asset.category) : null} />
+            <MdKv label="Serial Number" mono value={asset.serial_no} />
+          </>}
+          right={<>
+            <MdKv label="Entity Scope" help="The legal entity whose books carry this asset." value={asset.subsidiary} />
+            <MdKv label="Location" value={asset.location} />
+            <MdKv label="Purchase Order">
+              {po ? <button type="button" className="as-link as-mono" onClick={() => navigate(`/purchase-orders/${po.id}`)}>{po.poNo}</button> : asset.po_id || null}
+            </MdKv>
+            <MdKv label="Description" value={asset.description} />
+          </>}
+        />
+      </MdCard>
+
+      <MdCard title="Depreciation/Amortization Schedule Parameters">
+        <MdKvGrid
+          left={<>
+            <MdKv label="Acquisition Date" locked={lock.locked} help="When the cost was incurred." value={longDate(asset.acquisition_date)} />
+            <MdKv label="In Service Date" locked={lock.locked} help="The schedule starts here." value={longDate(asset.service_date)} />
+            <MdKv label="Salvage Value" locked={lock.locked} help="Left on the books at the end of the life." mono value={mdIdr(asset.salvage_value || 0)} />
+            <MdKv label={`${asset.type === "fixed_asset" ? "Depreciable" : "Amortizable"} Value`} locked={lock.locked} help="Original value less salvage — what the schedule spreads." mono value={mdIdr(depreciableValue(currentValue, asset.salvage_value))} />
+          </>}
+          right={<>
+            <MdKv label="Method" locked={lock.locked} value={METHOD_LABELS[asset.method]} />
+            {asset.rate != null && <MdKv label="Rate per Period" locked={lock.locked} mono value={idNum(asset.rate, 4)} />}
+            {methodBuildsSchedule(asset.method) && (
+              <>
+                <MdKv label="Duration" locked={lock.locked} help={asset.duration_unit === "years" ? `${durationInMonths(asset)} months — every schedule charges monthly.` : undefined}
+                  value={asset.duration_value ? `${asset.duration_value} ${DURATION_UNIT_LABELS[asset.duration_unit]}` : null} />
+                <MdKv label="Computation" locked={lock.locked} value={COMPUTATION_LABELS[asset.computation]} />
+              </>
             )}
-            <button className="vd-btn" onClick={openEdit}>Edit</button>
-          </div>
+          </>}
+        />
+        {lock.locked && <div className="md-card-note"><MdIcon name="lock" size="sm" /> {lock.reason}</div>}
+      </MdCard>
+
+      <MdCard title="Fiscal Configuration">
+        {!fiscalApplies(asset.type) ? (
+          <div className="md-hint" style={{ fontSize: 12 }}>A prepaid has no PMK fiscal group — it is deducted over the period it covers.</div>
+        ) : (
+          <MdKvGrid
+            left={<>
+              <MdKv label="Fiscal Group (PMK)" help="Sets the statutory useful life and rate." value={fGroup?.label} />
+              <MdKv label="Method" help="Fiscal method — buildings are straight line only." value={fGroup ? FISCAL_METHOD_LABELS[fiscal.method] : null} />
+              <MdKv label="Board Period" help="How the Fiscal Board lists the charge." value={fGroup ? FISCAL_PERIOD_LABELS[fiscal.board_period] : null} />
+              <MdKv label="Fiscal Start Date" help="Defaults to the in service date." value={fGroup ? longDate(fiscal.start_date || asset.service_date) : null} />
+            </>}
+            right={<>
+              <MdKv label="Fiscal Useful Life" help="Years." mono value={fGroup ? idNum(fiscal.useful_life || fGroup.years) : null} />
+              <MdKv label="Fiscal Annual Rate" help="Percent per year." mono value={fGroup ? idNum(fiscal.annual_rate || fiscalRate(fiscal.group, fiscal.method)) : null} />
+              <MdKv label="Initial Fiscal Accumulated" help="Opening fiscal depreciation, for an asset moved from another system." mono value={idNum(fiscal?.initial_accumulated, 0)} />
+              <MdKv label="Initial Remaining Life (Years)" help="With an opening balance: the fiscal life still to run." mono value={idNum(fiscal?.initial_remaining_life)} />
+            </>}
+          />
+        )}
+      </MdCard>
+
+      <MdCard title="General Ledger Account Set">
+        {accounts.length === 0 || !asset.category ? (
+          <div className="md-hint" style={{ fontSize: 12 }}>Pick a category to see its GL account mapping.</div>
+        ) : (
+          <table className="md-mini-table">
+            <thead><tr><th>Purpose</th><th style={{ width: "48%" }}>Account</th></tr></thead>
+            <tbody>
+              {accounts.map((a) => (
+                <tr key={a.key}>
+                  <td>{a.label}</td>
+                  <td>
+                    {a.code ? <MdAccount code={a.code} name={a.name} /> : <span className="as-muted">Not applicable</span>}
+                    {a.code && DIM_ROLES.includes(a.key) && <Dims dims={dims[a.key]} />}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="md-card-note">
+          These accounts come from the asset&apos;s category, not the asset itself. Edit them in{" "}
+          <button type="button" onClick={() => navigate(`/settings/fixed-assets${asset.type === "fixed_asset" ? "" : `/${asset.type}`}`)}>Asset Register Category Settings</button>.
+          Dimensions are set here, per line, for this asset.
         </div>
+      </MdCard>
 
-        {/* Where the floor and the books disagree. Advisory: each one names the
-            event that would settle it, because a warning that only says
-            something is wrong gets dismissed. */}
-        {conflicts.length > 0 && (
-          <div style={{ margin: "0 32px 16px" }}>
-            {conflicts.map((c) => (
-              <div className={`fa-flag ${c.tier}`} key={c.key}>
-                <strong>{c.title}.</strong> {c.detail}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {asset.lifecycle === "inactive" && (
-          <div style={{ margin: "0 32px 16px" }}>
-            <div className="fac-note">
-              <strong>Made inactive {asset.inactivation?.at}</strong> — {asset.inactivation?.reason}.
-              {asset.inactivation?.note ? ` ${asset.inactivation.note}` : ""} No value moved and no journal was written;
-              the record is out of the working register, and Reactivate puts it back.
-            </div>
-          </div>
-        )}
-
-        <div className="vd-body" style={{ maxWidth: 1040 }}>
-          <div className="vd-card span2" style={{ marginBottom: 16 }}>
-            <div className="vd-card-title">Position</div>
-            <div className="vd-metrics">
-              <KpiTile label="Original Value" value={formatRupiahExact(asset.first_value)} />
-              <KpiTile
-                label="Book Value"
-                value={r.book_value != null ? formatRupiahExact(r.book_value) : null}
-                hint={r.never_ran ? "Never in the books" : undefined}
-              />
-              <KpiTile
-                label="Accumulated"
-                value={r.not_in_service || r.not_depreciated ? null : formatRupiahExact(r.accumulated)}
-                hint={r.not_depreciated ? "Not depreciated" : "Not in service"}
-              />
-              <KpiTile
-                label="This Period's Charge"
-                value={r.not_in_service || r.not_depreciated ? null : formatRupiahExact(r.period_charge)}
-                hint={r.not_depreciated ? "Indefinite life" : "No schedule yet"}
-              />
-            </div>
-          </div>
-
-          <div className="vd-tabs" style={{ padding: 0, marginBottom: 16 }}>
-            {TABS.map(([k, lbl]) => (
-              <button key={k} className={`vd-tab${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>{lbl}</button>
-            ))}
-          </div>
-
-          {tab === "overview" && (
-            <div className="vd-grid">
-              {/* The three axes, stated. Each row says what the axis means and
-                  what it does — including the one that does nothing. */}
-              <div className="vd-card span2">
-                <div className="vd-card-title">Status</div>
-                <div className="vd-row">
-                  <span className="vd-row-lbl">Record lifecycle</span>
-                  <span className="vd-row-val">
-                    {life.label}
-                    <span className="fa-axis-note">{life.hint}</span>
-                  </span>
-                </div>
-                <div className="vd-row">
-                  <span className="vd-row-lbl">Book status</span>
-                  <span className="vd-row-val">
-                    {bookStatusLabel(asset)}
-                    <span className="fa-axis-note">{BOOK_STATUS_LEDGER[asset.book_status]}</span>
-                  </span>
-                </div>
-                <div className="vd-row">
-                  <span className="vd-row-lbl">Operational status</span>
-                  <span className="vd-row-val">
-                    {operationalApplies(asset.type)
-                      ? (OPERATIONAL_META[asset.operational_status]?.label || "Not set")
-                      : <span className="dim">Not applicable</span>}
-                    <span className="fa-axis-note">
-                      {operationalApplies(asset.type)
-                        ? `Manually selected. No ledger effect — it never changes what a period charges. ${operationalStatesForType(asset.type).length} states apply to this type.`
-                        : "A prepaid has no operational axis: the only state that would parse is “in use”, which just restates the book status."}
-                    </span>
-                  </span>
-                </div>
-                <div className="vd-row">
-                  <span className="vd-row-lbl">In-service date</span>
-                  <span className="vd-row-val">
-                    {asset.service_date ? formatDateEn(asset.service_date) : <span className="dim">Not yet in service</span>}
-                    <span className="fa-axis-note">The schedule starts here, not at acquisition.</span>
-                  </span>
-                </div>
-              </div>
-
-              <div className="vd-card">
-                <div className="vd-card-title">Identity</div>
-                <div className="vd-row"><span className="vd-row-lbl">Asset ID</span><span className="vd-row-val mono">{asset.asset_tag}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Name</span><span className="vd-row-val">{asset.name}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Description</span><span className="vd-row-val">{asset.description || "—"}</span></div>
-                <div className="vd-row">
-                  <span className="vd-row-lbl">Category</span>
-                  <span className="vd-row-val">
-                    {categoryLabel(asset.category)}
-                    {catLock.blocked && <span className="fa-lock" title={catLock.reason} style={{ marginLeft: 6 }}><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></span>}
-                  </span>
-                </div>
-                <div className="vd-row"><span className="vd-row-lbl">Serial Number</span><span className="vd-row-val mono">{asset.serial_no || "—"}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Type</span><span className="vd-row-val">{TYPE_LABELS[asset.type]}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Subsidiary</span><span className="vd-row-val">{asset.subsidiary || "—"}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Notes</span><span className="vd-row-val dim">{asset.notes || "—"}</span></div>
-              </div>
-
-              <div className="vd-card">
-                <div className="vd-card-title">
-                  Schedule Parameters
-                  {lock.locked && <span className="fa-lock" title={lock.reason}><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>Locked</span>}
-                </div>
-                <div className="vd-row"><span className="vd-row-lbl">Acquisition Date</span><span className="vd-row-val">{formatDateEn(asset.acquisition_date)}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">In-Service Date</span><span className="vd-row-val">{asset.service_date ? formatDateEn(asset.service_date) : <span className="dim">—</span>}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Salvage Value</span><span className="vd-row-val">{formatRupiahExact(asset.salvage_value || 0)}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Depreciable Value</span><span className="vd-row-val" style={{ fontWeight: 700 }}>{formatRupiahExact(depreciableValue(asset.first_value, asset.salvage_value))}</span></div>
-                <div className="vd-row"><span className="vd-row-lbl">Method</span><span className="vd-row-val">{METHOD_LABELS[asset.method]}</span></div>
-                {asset.rate != null && <div className="vd-row"><span className="vd-row-lbl">Rate</span><span className="vd-row-val">{(asset.rate * 100).toFixed(2)}%</span></div>}
-                {methodBuildsSchedule(asset.method) && (
-                  <>
-                    <div className="vd-row">
-                      <span className="vd-row-lbl">Duration</span>
-                      <span className="vd-row-val">
-                        {asset.duration_value} {DURATION_UNIT_LABELS[asset.duration_unit]}
-                        {asset.duration_unit === "years" && <span className="fa-axis-note">{durationInMonths(asset)} months — every schedule charges monthly.</span>}
-                      </span>
-                    </div>
-                    <div className="vd-row"><span className="vd-row-lbl">Computation</span><span className="vd-row-val">{COMPUTATION_LABELS[asset.computation]}</span></div>
-                  </>
-                )}
-              </div>
-
-              <div className="vd-card span2">
-                <div className="vd-card-title">GL Accounts <span className="fa-fld-tag">From category · read-only</span></div>
-                {accounts.map((a) => (
-                  <div className="vd-row" key={a.key}>
-                    <span className="vd-row-lbl">{a.label}</span>
-                    <span className="vd-row-val">{a.name ? <>{a.name} <span className="mono" style={{ color: "var(--color-text-tertiary)", marginLeft: 6 }}>{a.code}</span></> : <span className="dim">Not applicable</span>}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Michael's rule — a book-status change moves the ledger, an
-                  operational one does not — is only checkable if the screen
-                  shows the movement. So each book event carries its journal,
-                  and the two that move nothing say so. */}
-              <div className="vd-card span2">
-                <div className="vd-card-title">Book Events</div>
-                <p className="vd-ver-intro">
-                  Every change of book status, with the journal it moved — the accounts set in Settings → Fixed
-                  Assets → Book status. Placing in service moves cost out of construction in progress; from then on
-                  the schedule posts each period's charge.
-                </p>
-                <div className="fa-scroll">
-                  <table className="vd-tx-table">
-                    <thead><tr><th>Period</th><th>Event</th><th>Journal</th><th>Note</th></tr></thead>
-                    <tbody>
-                      {(asset.book_events || []).map((ev, i) => {
-                        const lines = bookEventLines(asset, ev, r);
-                        return (
-                          <tr key={i}>
-                            <td className="mono">{ev.period}</td>
-                            <td>{BOOK_EVENT_LABELS[ev.event] || ev.event}</td>
-                            <td className="dim">
-                              {lines.length === 0
-                                ? <span className="fa-none">No journal</span>
-                                : lines.map((l, j) => (
-                                    <div key={j} style={l.side === "credit" ? { paddingLeft: 14 } : undefined}>
-                                      {l.side === "debit" ? "Dr" : "Cr"} {l.account.code} {l.account.name} · {formatRupiahExact(l.amount)}
-                                    </div>
-                                  ))}
-                            </td>
-                            <td className="dim">{ev.note || "—"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {asset.value_revisions.length > 0 && (
-                <div className="vd-card span2">
-                  <div className="vd-card-title">Value Revisions</div>
-                  <div className="vd-row"><span className="vd-row-lbl">First recognised at</span><span className="vd-row-val">{formatRupiah(asset.first_value)}</span></div>
-                  <div className="vd-row"><span className="vd-row-lbl">Carries now</span><span className="vd-row-val" style={{ fontWeight: 700 }}>{formatRupiahExact(r.current_value)}</span></div>
-                  {asset.value_revisions.map((rev, i) => (
-                    <div className="vd-row" key={i}>
-                      <span className="vd-row-lbl">Effective {rev.effective_period}</span>
-                      <span className="vd-row-val">{formatRupiah(rev.new_value)} — {rev.reason || "—"}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {asset.disposal && (
-                <div className="vd-card span2">
-                  <div className="vd-card-title">Disposal</div>
-                  <div className="vd-row"><span className="vd-row-lbl">Date</span><span className="vd-row-val">{formatDateEn(asset.disposal.date)}</span></div>
-                  <div className="vd-row"><span className="vd-row-lbl">Reason</span><span className="vd-row-val">{asset.disposal.reason}</span></div>
-                  <div className="vd-row"><span className="vd-row-lbl">Proceeds</span><span className="vd-row-val">{formatRupiah(asset.disposal.proceeds)}</span></div>
-                  <div className="vd-row"><span className="vd-row-lbl">Customer</span><span className="vd-row-val">{asset.disposal.customer || "—"}</span></div>
-                  <div className="vd-row"><span className="vd-row-lbl">Gain / (Loss)</span><span className="vd-row-val" style={{ fontWeight: 700 }}>{gainLoss == null ? "—" : formatRupiahExact(gainLoss)}</span></div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {tab === "schedule" && (
-            <div className="vd-card">
-              <div className="vd-card-title">Schedule</div>
-              {r.not_depreciated ? (
-                <div className="fac-note">
-                  <strong>This asset is not depreciated.</strong> It has an indefinite life, so there is no
-                  term to spread its cost over and no schedule to build. It stays at cost until an impairment
-                  test moves it — which this module does not yet perform (§10).
-                </div>
-              ) : r.not_in_service ? (
-                // Never a column of zeroes for a schedule that does not exist.
-                <div className="fac-note">
-                  <strong>No schedule exists yet.</strong> This asset is {bookStatusLabel(asset).toLowerCase()}, so nothing
-                  is being released. A schedule is built the moment it is placed in service, and it starts
-                  from the in-service date — not from the acquisition date.
-                </div>
-              ) : r.schedule.length === 0 ? (
-                <div className="vd-empty">No schedule yet.</div>
-              ) : (
-                <div className="fa-scroll">
-                  <table className="vd-tx-table">
-                    <thead><tr><th></th><th>Period</th><th style={{ textAlign: "right" }}>Charge</th><th style={{ textAlign: "right" }}>Accumulated</th><th style={{ textAlign: "right" }}>Book Value</th><th>Status</th></tr></thead>
-                    <tbody>
-                      {r.schedule.map((row) => {
-                        const posted = row.period <= closedThrough;
-                        const lines = posted ? journalLines(asset, row) : [];
-                        const expanded = expandedPeriod === row.period;
-                        return (
-                          <Fragment key={row.period}>
-                            <tr
-                              className={`fa-sched-row${row.held ? " suspended" : ""}${row.revised ? " revised" : ""}`}
-                              style={{ cursor: posted && lines.length ? "pointer" : "default" }}
-                              onClick={() => posted && lines.length && setExpandedPeriod(expanded ? null : row.period)}
-                            >
-                              <td className="dim">{posted && lines.length ? (expanded ? "▾" : "▸") : ""}</td>
-                              <td>{row.period}</td>
-                              <td className="num">{formatRupiahExact(row.charge)}</td>
-                              <td className="num">{formatRupiahExact(row.accumulated)}</td>
-                              <td className="num">{formatRupiahExact(row.bookValue)}</td>
-                              <td>
-                                {posted ? "Posted" : "Scheduled"}
-                                {row.held && <span className="fa-sched-tag paused">Held for sale</span>}
-                                {row.revised && <span className="fa-sched-tag revised">Revised</span>}
-                              </td>
-                            </tr>
-                            {expanded && lines.map((line, i) => (
-                              <tr key={`${row.period}-je-${i}`} className="fa-journal-row">
-                                <td></td>
-                                <td colSpan={2} className="dim">{line.debit ? `Dr ${line.debit.name} (${line.debit.code})` : "—"}</td>
-                                <td colSpan={2} className="dim">{line.credit ? `Cr ${line.credit.name} (${line.credit.code})` : "—"}</td>
-                                <td className="num dim">{formatRupiahExact(line.amount)}</td>
-                              </tr>
-                            ))}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-
-          {tab === "bills" && (
-            <div className="vd-card">
-              <div className="vd-card-title">Bills History</div>
-              <p className="vd-ver-intro">Every AP bill that fed this asset's cost — the original purchase, plus any later capital additions or improvements. One asset can carry more than one bill.</p>
-              {asset.bills.length === 0 ? (
-                <div className="vd-empty">No bills linked to this asset.</div>
-              ) : (
-                <div className="fa-scroll">
-                  <table className="vd-tx-table">
-                    <thead><tr><th>Bill</th><th>Description</th><th>Date</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>
-                    <tbody>
-                      {asset.bills.map((b, i) => (
-                        <tr key={i}>
-                          <td className="mono">{b.bill_id}{b.line_no ? `, line ${b.line_no}` : ""}</td>
-                          <td>{b.desc}</td>
-                          <td>{formatDateEn(b.date)}</td>
-                          <td className="num">{formatRupiahExact(b.amount)}</td>
-                        </tr>
+      {/* Michael's rule — a book-status change moves the ledger, an
+          operational one does not — is only checkable if the screen shows
+          the movement, so each book event carries its journal. */}
+      {!isDraft && (
+        <MdCard title="Book Events" sub="Every change of book status, with the journal it moved. The accounts are set in Settings › Fixed Assets › Book status.">
+          <table className="md-mini-table">
+            <thead><tr><th>Period</th><th>Event</th><th>Journal</th><th>Note</th></tr></thead>
+            <tbody>
+              {(asset.book_events || []).map((ev, i) => {
+                const lines = bookEventLines(asset, ev, r);
+                return (
+                  <tr key={i}>
+                    <td className="as-mono as-nowrap">{periodLabel(ev.period)}</td>
+                    <td>{BOOK_EVENT_LABELS[ev.event] || ev.event}</td>
+                    <td>
+                      {lines.length === 0 ? <span className="as-muted">No journal</span> : lines.map((l, j) => (
+                        <div key={j} style={l.side === "credit" ? { paddingLeft: 14 } : undefined}>
+                          {l.side === "debit" ? "Dr" : "Cr"} <span className="as-mono">{l.account.code}</span> {l.account.name} · <span className="as-mono">{mdIdr(l.amount, { currency: "" })}</span>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
+                    </td>
+                    <td className="as-muted">{ev.note || "-"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </MdCard>
+      )}
 
-          {tab === "versions" && (
-            <div className="vd-card">
-              <div className="vd-ver-intro">
-                Every change to a governed field freezes a snapshot. A schedule copies from a version, never
-                from a live re-read — that is what keeps a posted period posted. The operational status is
-                deliberately absent: it cannot reach a financial figure, so it is audited, not versioned.
-              </div>
-              <div className="vd-ver-list">
-                {vlist.map((v) => (
-                  <div className="vd-ver" key={v.versionId}>
-                    <div className="vd-ver-head">
-                      <span className="vd-ver-id">{v.versionId}</span>
-                      {v.version === vlist[0].version && <span className="vd-ver-current">Current</span>}
-                      <span className="vd-ver-meta">{VER_ORIGIN_VERB[v.origin] || v.origin} by {v.by} on {v.at}</span>
-                      {v.changedFields?.length > 0 && <span className="vd-ver-changed">{v.changedFields.map((f) => VER_FIELD_LABEL[f] || f).join(", ")}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+      {asset.value_revisions.length > 0 && (
+        <MdCard title="Value Revisions">
+          <MdKvGrid
+            left={<><MdKv label="First Recognised At" mono value={mdIdr(asset.first_value)} /><MdKv label="Carries Now" mono value={mdIdr(currentValue)} /></>}
+            right={<>{asset.value_revisions.map((rev, i) => (
+              <MdKv key={i} label={`Effective ${periodLabel(rev.effective_period)}`} value={<><span className="as-mono">{mdIdr(rev.new_value)}</span><span className="as-sub">{rev.reason || "-"}</span></>} />
+            ))}</>}
+          />
+        </MdCard>
+      )}
 
-          {tab === "audit" && (
-            <div className="vd-card">
-              <div className="vd-card-title">Audit Trail</div>
-              {log.length === 0 ? <div className="vd-empty">No events recorded.</div> : (
-                <ul className="vd-log">
-                  {log.map((e, i) => (
-                    <li className="vd-log-item" key={i}>
-                      <span className="vd-log-dot" />
-                      <div className="vd-log-body">
-                        <div className="vd-log-action">{e.action}</div>
-                        <div className="vd-log-detail">{e.detail}</div>
-                        <div className="vd-log-meta">{e.date} · {e.actor}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
+      {asset.disposal && (
+        <MdCard title="Disposal">
+          <MdKvGrid
+            left={<>
+              <MdKv label="Disposed Date" value={longDate(asset.disposal.date)} />
+              <MdKv label="Disposed Reason" value={asset.disposal.reason} />
+              <MdKv label="Customer" value={asset.disposal.customer} />
+            </>}
+            right={<>
+              <MdKv label="Proceeds" mono value={mdIdr(asset.disposal.proceeds)} />
+              <MdKv label="Gain / (Loss)" mono value={gainLoss == null ? null : mdIdr(gainLoss)} />
+              <MdKv label="Document" mono value={asset.disposal.document_ref} />
+            </>}
+          />
+        </MdCard>
+      )}
+    </>
+  );
+
+  // ── Depreciation / Amortization Board ──
+  const schedule = r.schedule || [];
+  const years = [...new Set(schedule.map((row) => row.period.slice(0, 4)))];
+  const boardRows = year === "all" ? schedule : schedule.filter((row) => row.period.startsWith(year));
+  const boardEmpty = isDraft ? { title: "No schedule for a draft", body: "Save the draft as an asset to build its schedule." }
+    : r.not_depreciated ? { title: `This asset is not ${wordLower === "depreciation" ? "depreciated" : "amortised"}`, body: "It has an indefinite life, so there is no term to spread its cost over. It stays at cost until an impairment test moves it." }
+      : r.never_ran ? { title: "This record never ran", body: "It was made inactive before it was placed in service, so nothing was ever charged." }
+        : r.not_in_service ? { title: "No schedule exists yet", body: `This asset is not in service, so nothing is being released. A schedule is built the moment it is placed in service, from the in-service date.` }
+          : schedule.length === 0 ? { title: "No schedule yet", body: "" } : null;
+
+  const board = (
+    <MdCard>
+      <div className="as-board-head">
+        <div>
+          <h2>{word} Board</h2>
+          <p>Commercial {wordLower} per period, with the journal posted to the general ledger.</p>
+        </div>
+        <div className="as-board-acts">
+          <button type="button" className="md-btn outline" disabled={Boolean(boardEmpty)} onClick={() => setModal("export-board")}><MdIcon name="download" /> Export {word} Board</button>
         </div>
       </div>
-
-      {editOpen && form && (
-        <div className="vd-modal-overlay" onClick={() => setEditOpen(false)}>
-          <div className="vd-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
-            <div className="vd-modal-title">Edit Asset</div>
-            <div className="vd-bank-form">
-            {/* Status — all three axes live here; the header only states them.
-                A book status is still not a field: the control picks a
-                DESTINATION, and choosing one reveals what that destination
-                needs to be dated and reasoned before Save will run it. */}
-            <div className="fa-edit-sec" style={{ marginTop: 0, paddingTop: 0, borderTop: "none" }}>Status</div>
-
-            <label>Record lifecycle</label>
-            <select className="fa-edit-input" value={form.lifecycle} onChange={(e) => setF("lifecycle", e.target.value)}>
-              <option value="active">Active</option>
-              <option
-                value="inactive"
-                disabled={asset.lifecycle === "active" && deactivateCheck.blocked}
-                title={deactivateCheck.blocked ? deactivateCheck.reason : undefined}
-              >
-                Inactive
-              </option>
+      {boardEmpty ? <MdEmpty icon="file" title={boardEmpty.title} body={boardEmpty.body} /> : (
+        <>
+          <div className="as-board-tools">
+            <select className="md-select" value={year} onChange={(e) => setYear(e.target.value)} aria-label="Filter by year">
+              <option value="all">All years</option>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
-            {asset.lifecycle === "active" && deactivateCheck.blocked && (
-              <div className="fac-note" style={{ marginTop: 6 }}>{deactivateCheck.reason}</div>
-            )}
-            {form.lifecycle === "inactive" && asset.lifecycle === "active" && (
-              <>
-                <label>Reason for making inactive</label>
-                <select className="fa-edit-input" value={form.inactive_reason} onChange={(e) => setF("inactive_reason", e.target.value)}>
-                  {DEACTIVATION_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </>
-            )}
-
-            <label>Book status</label>
-            <select
-              className="fa-edit-input"
-              value={form.book_to}
-              disabled={transitions.length === 0}
-              onChange={(e) => setF("book_to", e.target.value)}
-            >
-              <option value="">Leave as {bookStatusLabel(asset)}</option>
-              {transitions.map((t) => (
-                <option key={t.to} value={t.to} disabled={t.blocked} title={t.blocked ? t.reason : undefined}>
-                  Change to {asset.type === "fixed_asset" ? BOOK_STATUS_SHORT[t.to] : t.label}
-                </option>
-              ))}
-            </select>
-            {form.book_to && (() => {
-              const t = transitions.find((x) => x.to === form.book_to);
-              if (!t) return null;
-              return (
-                <>
-                  <div className="fac-note" style={{ marginTop: 6 }}>{BOOK_STATUS_LEDGER[t.to]}</div>
-                  {t.action === "service" && (
-                    <>
-                      <label>In-service date</label>
-                      <input type="date" value={form.book_date} onChange={(e) => setF("book_date", e.target.value)} />
-                    </>
-                  )}
-                  {t.action === "hold" && (
-                    <>
-                      <label>Reason</label>
-                      <select className="fa-edit-input" value={form.book_reason || HOLD_REASONS[0]} onChange={(e) => setF("book_reason", e.target.value)}>
-                        {HOLD_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                      </select>
-                      <label>Fair value less costs to sell (Rp)</label>
-                      <input type="number" min="0" value={form.fair_value} onChange={(e) => setF("fair_value", e.target.value)}
-                        placeholder={r.book_value != null ? String(Math.round(r.book_value)) : ""} />
-                      <div className="fac-note">
-                        Carrying amount {formatRupiahExact(r.book_value)}. Held at whichever is lower; a lower fair value is booked as a loss, a higher one books nothing until the sale.
-                      </div>
-                    </>
-                  )}
-                  {t.action === "dispose" && (
-                    <>
-                      <label>Disposal date</label>
-                      <input type="date" value={form.book_date} onChange={(e) => setF("book_date", e.target.value)} />
-                      <label>Reason</label>
-                      <select className="fa-edit-input" value={form.book_reason || DISPOSAL_REASONS[0]} onChange={(e) => setF("book_reason", e.target.value)}>
-                        {DISPOSAL_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                      </select>
-                      <div className="vd-bank-grid">
-                        <div>
-                          <label>Proceeds (Rp)</label>
-                          <input type="number" min="0" value={form.proceeds} onChange={(e) => setF("proceeds", e.target.value)} placeholder="0 if scrapped" />
-                        </div>
-                        <div>
-                          <label>Customer (if sold)</label>
-                          <input value={form.customer} onChange={(e) => setF("customer", e.target.value)} />
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </>
-              );
-            })()}
-
-            <label>Operational status</label>
-            {operationalApplies(asset.type) ? (
-              <>
-                <select
-                  className="fa-edit-input"
-                  value={form.operational_status}
-                  disabled={opEditable.blocked}
-                  onChange={(e) => setF("operational_status", e.target.value)}
-                >
-                  <option value="">Not set</option>
-                  {operationalStatesForType(asset.type).map((k) => <option key={k} value={k}>{OPERATIONAL_META[k].label}</option>)}
-                </select>
-                <div className="fac-note" style={{ marginTop: 6 }}>
-                  {opEditable.blocked ? opEditable.reason : "No ledger effect — it never changes what a period charges."}
-                </div>
-              </>
-            ) : (
-              <div className="fac-note">A prepaid has no operational axis — it is not on a floor.</div>
-            )}
-
-            <div className="fa-edit-sec">Identity</div>
-            <label>Name</label><input value={form.name} onChange={(e) => setF("name", e.target.value)} />
-              <label>Description</label><input value={form.description} onChange={(e) => setF("description", e.target.value)} />
-              <div className="vd-bank-grid">
-                <div>
-                  <label>Category {catLock.blocked && <span className="fa-fld-tag">Locked</span>}</label>
-                  <select
-                    value={form.category} disabled={catLock.blocked} title={catLock.blocked ? catLock.reason : undefined}
-                    onChange={(e) => setF("category", e.target.value)}
-                    style={{ width: "100%", height: 37, boxSizing: "border-box", padding: "7px 11px", border: "1px solid var(--color-border-default)", borderRadius: 6, background: "var(--color-surface-raised)", color: "var(--color-text-primary)", fontSize: 14, lineHeight: "22px" }}
-                  >
-                    <option value="">Select a category…</option>
-                    {categoriesForType(form.type || asset.type).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                  </select>
-                </div>
-                <div><label>Serial Number</label><input value={form.serial_no} onChange={(e) => setF("serial_no", e.target.value)} /></div>
-              </div>
-              {catLock.blocked && <div className="fac-note" style={{ marginTop: 8 }}>{catLock.reason}</div>}
-              <label>Subsidiary</label><input value={form.subsidiary} onChange={(e) => setF("subsidiary", e.target.value)} />
-              <label>Notes</label><input value={form.notes} onChange={(e) => setF("notes", e.target.value)} />
-
-              {/* PRD §0.10: schedule-defining fields are editable until the
-                  first period posts, and frozen for good afterwards. Until now
-                  only the freeze existed, so a duration typed wrong on day one
-                  could never be corrected. */}
-              {lock.locked ? (
-                <div className="fac-note" style={{ marginTop: 14 }}>
-                  <strong>Schedule parameters are frozen.</strong> {lock.reason}
-                </div>
-              ) : (
-                <>
-                  <div className="fa-edit-sec">
-                    Schedule parameters
-                    <span className="fa-fld-tag">Editable — nothing has posted</span>
-                  </div>
-                  <div className="vd-bank-grid">
-                    <div>
-                      <label>Type</label>
-                      <select value={form.type} onChange={(e) => setF("type", e.target.value)} className="fa-edit-input">
-                        {TYPE_ORDER.map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label>Original Value (Rp)</label>
-                      <input type="number" min="0" value={form.first_value} onChange={(e) => setF("first_value", e.target.value)} />
-                    </div>
-                  </div>
-                  <div className="vd-bank-grid">
-                    <div>
-                      <label>Salvage Value (Rp)</label>
-                      <input type="number" min="0" value={form.salvage_value} onChange={(e) => setF("salvage_value", e.target.value)} />
-                    </div>
-                    <div>
-                      <label>Depreciable Value</label>
-                      <input type="text" readOnly value={formatRupiahExact(depreciableValue(form.first_value, form.salvage_value))} />
-                    </div>
-                  </div>
-                  <div className="vd-bank-grid">
-                    <div>
-                      <label>Acquisition Date</label>
-                      <input type="date" value={form.acquisition_date} onChange={(e) => setF("acquisition_date", e.target.value)} />
-                    </div>
-                    <div>
-                      <label>In-Service Date</label>
-                      <input type="date" value={form.service_date} onChange={(e) => setF("service_date", e.target.value)} disabled={asset.book_status !== "in_service"} />
-                    </div>
-                  </div>
-                  <div className="vd-bank-grid">
-                    <div>
-                      <label>Method</label>
-                      <select value={form.method} onChange={(e) => setF("method", e.target.value)} className="fa-edit-input">
-                        {METHOD_ORDER.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label>Rate per period</label>
-                      <input
-                        type="number" min="0" max="1" step="0.01" value={form.rate}
-                        disabled={!RATE_METHODS.includes(form.method)}
-                        placeholder={RATE_METHODS.includes(form.method) ? "e.g. 0.25" : "Not used by this method"}
-                        onChange={(e) => setF("rate", e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  {!methodBuildsSchedule(form.method) ? (
-                    <div className="fac-note" style={{ marginTop: 10 }}>
-                      Not depreciated — no duration or computation applies. The asset sits at cost until an
-                      impairment test moves it.
-                    </div>
-                  ) : (
-                  <div className="vd-bank-grid">
-                    <div>
-                      <label>Duration</label>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <input type="number" min="1" value={form.duration_value} onChange={(e) => setF("duration_value", e.target.value)} style={{ flex: 1 }} />
-                        <select value={form.duration_unit} onChange={(e) => setF("duration_unit", e.target.value)} className="fa-edit-input" style={{ flex: 1 }}>
-                          {Object.entries(DURATION_UNIT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                    <div>
-                      <label>Computation</label>
-                      <select value={form.computation} onChange={(e) => setF("computation", e.target.value)} className="fa-edit-input">
-                        {COMPUTATION_ORDER.map((c) => <option key={c} value={c}>{COMPUTATION_LABELS[c]}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                  )}
-                  {form.type !== asset.type && (
-                    <div className="fac-note" style={{ marginTop: 10 }}>
-                      Changing the type re-scopes the category list and the GL account set. Pick a category that
-                      belongs to the new type before saving.
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="vd-modal-actions">
-              <button className="vd-btn" onClick={() => setEditOpen(false)}>Cancel</button>
-              <button className="vd-btn primary" onClick={saveEdit}>Save</button>
-            </div>
+            <span className="md-hint">Posted through {periodLabel(closedThrough)}. Click a posted row for its debit and credit.</span>
           </div>
-        </div>
+          <div className="as-board-wrap">
+            <table className="md-mini-table">
+              <thead>
+                <tr>
+                  <th>Period</th><th>Journal Entry</th><th className="num">Charge (IDR)</th><th className="num">Accumulated (IDR)</th>
+                  <th className="num">Book Value (IDR)</th><th>Status</th><th style={{ width: 36 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {boardRows.map((row) => {
+                  const posted = row.period <= closedThrough;
+                  const je = posted ? jeByPeriod[row.period] : null;
+                  const lines = posted ? journalLines(asset, row) : [];
+                  const open = expanded === row.period;
+                  return (
+                    <Fragment key={row.period}>
+                      <tr className={`${posted ? "" : "scheduled"}${row.held ? " held" : ""}${posted && lines.length ? " click" : ""}`}
+                        onClick={() => posted && lines.length && setExpanded(open ? null : row.period)}>
+                        <td className="as-nowrap">{periodLabel(row.period)}</td>
+                        <td className="as-mono">{je ? je.je_number : <span className="as-muted">-</span>}</td>
+                        <td className="num">{mdIdr(row.charge, { currency: "" })}</td>
+                        <td className="num">{mdIdr(row.accumulated, { currency: "" })}</td>
+                        <td className="num">{mdIdr(row.bookValue, { currency: "" })}</td>
+                        <td className="as-nowrap">
+                          {row.held ? <MdPill size="sm">Held for sale</MdPill> : <MdPill size="sm" tone={posted ? "success" : "info"}>{posted ? "Posted" : "Scheduled"}</MdPill>}
+                          {row.revised && <span className="as-tags"><MdPill size="sm" tone="warning">Revised</MdPill></span>}
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          {je && (
+                            <button type="button" className="as-icon-btn" title={`Open ${je.je_number}`} aria-label={`Open journal entry ${je.je_number}`} onClick={() => navigate(`/journal-entry/${je.je_number}`)}>
+                              <MdIcon name="file" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      {open && lines.map((l, i) => (
+                        <tr key={`${row.period}-j${i}`} className="je">
+                          <td />
+                          <td colSpan={3}>{l.debit ? <>Dr <span className="as-mono">{l.debit.code}</span> {l.debit.name}</> : "-"}</td>
+                          <td colSpan={2}>{l.credit ? <>Cr <span className="as-mono">{l.credit.code}</span> {l.credit.name}</> : "-"}</td>
+                          <td className="num">{mdIdr(l.amount, { currency: "" })}</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
+    </MdCard>
+  );
 
-      {modal && (
-        <ReviseModal
-          asset={asset}
-          previewValueRevision={previewValueRevision}
-          onClose={() => setModal(null)}
-          onConfirm={runRevise}
-        />
+  // ── Fiscal Board ──
+  const fRows = fiscalBoard.rows || [];
+  const fYears = [...new Set(fRows.map((x) => String(x.taxYear)))];
+  const fShown = fiscalYear === "all" ? fRows : fRows.filter((x) => String(x.taxYear) === fiscalYear);
+  const fiscalEmpty = {
+    not_applicable: { title: "No fiscal board for a prepaid", body: "A prepaid is deducted over the period it covers, not depreciated by PMK group." },
+    not_configured: { title: "No fiscal configuration yet", body: "Set the fiscal group (PMK) in Edit to build the fiscal board." },
+    not_started: { title: "Fiscal depreciation hasn't started", body: isDraft ? "Save the draft as an asset first." : "It starts at the fiscal start date — set one, or place the asset in service." },
+  }[fiscalBoard.reason];
+  const fiscalPanel = (
+    <MdCard>
+      <div className="as-board-head">
+        <div>
+          <h2>Fiscal Board</h2>
+          <p>Fiscal depreciation based on PMK asset groups, used for fiscal correction and tax filing.{fGroup ? ` ${fGroup.label}, ${FISCAL_METHOD_LABELS[fiscalBoard.method] || ""} ${idNum((fiscalBoard.rate || 0) * 100)}% a year.` : ""}</p>
+        </div>
+        <div className="as-board-acts">
+          <button type="button" className="md-btn outline" disabled={!fRows.length} onClick={() => setModal("export-fiscal")}><MdIcon name="download" /> Export Fiscal Board</button>
+          <button type="button" className="md-btn primary" disabled={!fGroup} onClick={() => { setRecomputed((n) => n + 1); flash("Fiscal board recomputed", "From the current fiscal configuration."); }}>
+            <MdIcon name="restore" /> Recompute
+          </button>
+        </div>
+      </div>
+      {fiscalEmpty ? <MdEmpty icon="file" title={fiscalEmpty.title} body={fiscalEmpty.body} /> : (
+        <>
+          <div className="as-board-tools">
+            <select className="md-select" value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)} aria-label="Filter by tax year">
+              <option value="all">All tax years</option>
+              {fYears.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <span className="md-hint">Fiscal only — nothing here posts to the general ledger.</span>
+          </div>
+          <div className="as-board-wrap">
+            <table className="md-mini-table">
+              <thead>
+                <tr>
+                  <th>Tax Year</th><th>{fiscal?.board_period === "yearly" ? "Last Month" : "Month"}</th><th>Period End</th>
+                  <th className="num">Fiscal Depreciation (IDR)</th><th className="num">Cumulative Depreciation (IDR)</th><th className="num">Fiscal NBV (IDR)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fShown.map((x) => (
+                  <tr key={x.period}>
+                    <td>{x.taxYear}</td>
+                    <td>{x.month}</td>
+                    <td className="as-nowrap">{formatDateEn(x.periodEnd)}</td>
+                    <td className="num">{mdIdr(x.charge, { currency: "" })}</td>
+                    <td className="num">{mdIdr(x.accumulated, { currency: "" })}</td>
+                    <td className="num">{mdIdr(x.nbv, { currency: "" })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-      {toast && <div className="toast show">{toast}</div>}
-    </div>
+    </MdCard>
+  );
+
+  // ── Bill Attached (the payables link) ──
+  const attached = asset.bills || [];
+  const billTotal = attached.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+  const payTone = { paid: "success", unpaid: "warning", overdue: "danger" };
+  const billsPanel = (
+    <>
+      {po && (
+        <MdCard title="Purchase Order">
+          <MdRowBox icon="file" side={<>
+            <MdPill size="sm" tone={po.status === "open" ? "info" : po.status === "closed" ? "success" : "neutral"}>{po.status.charAt(0).toUpperCase() + po.status.slice(1)}</MdPill>
+            <button type="button" className="md-btn outline sm" onClick={() => navigate(`/purchase-orders/${po.id}`)}>Open PO</button>
+          </>}>
+            <b className="as-mono">{po.poNo}</b><span className="sep" />{vendorById(po.vendor)?.name || po.vendor}<span className="sep" />{formatDateEn(po.date)}
+          </MdRowBox>
+        </MdCard>
+      )}
+      <MdCard title="Bill Attached" sub="Every AP bill that fed this asset's cost — the original purchase, plus any later capital additions. One asset can carry more than one bill.">
+        {attached.length === 0 ? (
+          <MdEmpty icon="bill" title="No bill attached" body="This asset wasn't capitalised from a bill. Attach one from Edit › Bill Attached." />
+        ) : (
+          <>
+            <table className="md-mini-table">
+              <thead>
+                <tr><th>Bill No.</th><th>Vendor</th><th>Bill Date</th><th>Description</th><th className="num">Capitalised (IDR)</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {attached.map((b, i) => {
+                  const bill = billOf(b.bill_id);
+                  return (
+                    <tr key={i} className={bill ? "click" : ""} onClick={() => bill && navigate(`/bills/${bill.id}`)}>
+                      <td className="as-mono as-nowrap">
+                        {bill ? <span className="as-link">{bill.invNo || bill.id}</span> : b.bill_id}
+                        <span className="as-sub">{b.bill_id}{b.line_no ? ` · line ${b.line_no}` : ""}{asset.source_bill_id === b.bill_id && i === attached.findIndex((x) => x.bill_id === b.bill_id) ? " · source" : ""}</span>
+                      </td>
+                      <td>{bill?.vendorName || <span className="as-muted">Not in Payables</span>}</td>
+                      <td className="as-nowrap">{formatDateEn(b.date || bill?.date)}</td>
+                      <td>{b.desc}</td>
+                      <td className="num">{mdIdr(b.amount, { currency: "" })}</td>
+                      <td>{bill ? <MdPill size="sm" tone={payTone[bill.pay] || "neutral"}>{bill.approval === "review" ? "In review" : bill.pay.charAt(0).toUpperCase() + bill.pay.slice(1)}</MdPill> : <span className="as-muted">-</span>}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="as-board-total">
+                  <td colSpan={4}>Total capitalised from bills</td>
+                  <td className="num">{mdIdr(billTotal, { currency: "" })}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+            {billTotal !== currentValue && (
+              <div className="md-card-note">
+                The asset carries {mdIdr(currentValue)}; the attached bills total {mdIdr(billTotal)}. A later bill is recorded here, and the cost changes only through Revise Original Value.
+              </div>
+            )}
+          </>
+        )}
+      </MdCard>
+    </>
+  );
+
+  // ── Versions + Audit Trail ──
+  const versionsPanel = (
+    <MdCard title="Versions" sub="Every change to a governed field freezes a snapshot. A schedule copies from a version, never from a live re-read — that is what keeps a posted period posted. The operational status is audited, not versioned: it cannot reach a financial figure.">
+      <MdTimeline items={vlist.map((v, i) => ({
+        key: v.versionId,
+        tone: i === 0 ? "info" : "",
+        title: <><span className="as-mono">{v.versionId}</span>{i === 0 && <span className="as-tags"><MdPill size="sm" tone="info">Current</MdPill></span>}</>,
+        meta: `${v.origin === "created" ? "Created" : "Changed"} by ${v.by} · ${formatDateEn(v.at)}`,
+        body: v.changedFields?.length ? `${v.changedFields.map((k) => VER_FIELD_LABEL[k] || k).join(", ")}${v.reason ? ` — ${v.reason}` : ""}` : v.reason || null,
+      }))} />
+    </MdCard>
+  );
+  const seed = seedAssetById(asset.id);
+  const seedEvents = seed ? (seed.book_events || []).slice().reverse() : [];
+  const auditItems = [
+    ...(changeLog[asset.id] || []).map((e, i) => ({ key: `l${i}`, tone: "info", title: e.action, meta: `${formatDateEn(e.date)} · ${e.actor}`, body: e.detail })),
+    ...seedEvents.map((ev, i) => ({ key: `s${i}`, title: BOOK_EVENT_LABELS[ev.event] || ev.event, meta: `${formatDateEn(ev.date)} · ${ev.by}`, body: ev.note || null })),
+  ];
+  const auditPanel = (
+    <MdCard title="Audit Trail">
+      <MdTimeline items={auditItems} />
+    </MdCard>
+  );
+
+  // ── Action bar by state ──
+  let actionBar;
+  if (isDraft) {
+    actionBar = (
+      <MdActionBar note="Draft — nothing posts until it is saved as an asset.">
+        <button type="button" className="md-btn primary lg" onClick={() => setParams({ edit: "1" })}><MdIcon name="edit" /> Edit</button>
+      </MdActionBar>
+    );
+  } else if (asset.lifecycle === "inactive") {
+    actionBar = (
+      <MdActionBar>
+        <button type="button" className="md-btn outline lg" onClick={() => {
+          const res = reactivateAsset(asset.id, { actor: user.name });
+          if (res?.ok) flash("Asset reactivated", `${asset.name} is back in the working register.`); else flash("Couldn't reactivate", res?.error, "danger");
+        }}><MdIcon name="restore" /> Reactivate</button>
+        <button type="button" className="md-btn primary lg" onClick={() => setParams({ edit: "1" })}><MdIcon name="edit" /> Edit</button>
+      </MdActionBar>
+    );
+  } else {
+    actionBar = (
+      <MdActionBar>
+        <button type="button" className="md-btn danger lg" disabled={deactivateCheck.blocked} title={deactivateCheck.blocked ? deactivateCheck.reason : undefined} onClick={() => setModal("inactive")}>
+          <MdIcon name="ban" /> Make Inactive
+        </button>
+        <button type="button" className="md-btn outline lg" disabled={!canRevise} title={canRevise ? undefined : reviseBlocked} onClick={() => setModal("revise")}>
+          <MdIcon name="file" /> Revise Original Value
+        </button>
+        <button type="button" className="md-btn primary lg" onClick={() => setParams({ edit: "1" })}><MdIcon name="edit" /> Edit</button>
+      </MdActionBar>
+    );
+  }
+
+  return (
+    <MdDetailPage
+      backLabel="Back to asset register"
+      onBack={() => navigate("/assets")}
+      code={asset.asset_tag}
+      title={asset.name}
+      titleExtra={asset.lifecycle !== "active" ? <MdLifecyclePill status={asset.lifecycle} /> : null}
+      tabs={tabs}
+      activeTab={tab}
+      onTab={setTab}
+      version={<MdVersion label={isDraft ? "-" : currentVersion} />}
+      actionBar={actionBar}
+    >
+      {tab === "overview" && overview}
+      {tab === "board" && board}
+      {tab === "fiscal" && fiscalPanel}
+      {tab === "bills" && billsPanel}
+      {tab === "versions" && versionsPanel}
+      {tab === "audit" && auditPanel}
+
+      {modal === "revise" && <ReviseModal asset={asset} previewValueRevision={previewValueRevision} onClose={() => setModal(null)} onConfirm={runRevise} />}
+      {modal === "inactive" && (
+        <MakeInactiveModal asset={asset} onClose={() => setModal(null)} onConfirm={(reason) => {
+          const res = deactivateAsset(asset.id, { reason, actor: user.name });
+          if (res?.ok) flash("Asset inactivated", `${asset.name} is out of the working register.`);
+          return res;
+        }} />
+      )}
+      {modal === "export-board" && <ExportBoardModal kind="depreciation" assets={[asset]} onClose={() => setModal(null)} onDone={(m) => flash(m, "Your file is downloading.")} />}
+      {modal === "export-fiscal" && <ExportBoardModal kind="fiscal" assets={[asset]} onClose={() => setModal(null)} onDone={(m) => flash(m, "Your file is downloading.")} />}
+      <AssetToast toast={toast} />
+    </MdDetailPage>
   );
 }

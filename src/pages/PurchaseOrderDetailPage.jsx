@@ -4,6 +4,8 @@ import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
 import { useItems } from "../state/ItemsContext";
+import { useAssets } from "../state/AssetsContext";
+import { lineLinkLabel } from "../lib/lineLinks";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { COA_BY_CODE } from "../data/seed/coa";
 import { COMPANY } from "../data/seed/company";
@@ -149,6 +151,7 @@ export default function PurchaseOrderDetailPage() {
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { itemById } = useItems();
+  const { assetById } = useAssets();
   const { user, hasCapability } = useCurrentUser();
   const { requestById } = useRequests();
   const [tab, setTab] = useState("detail");
@@ -252,6 +255,7 @@ export default function PurchaseOrderDetailPage() {
 
   const accountLabel = (l) => {
     if (l.itemId) { const it = itemById?.(l.itemId); return it ? `${it.sku} • item` : "Item"; }
+    if (l.assetId || l.assetCategory) return lineLinkLabel(l, { assetById });
     const a = COA_BY_CODE[l.account];
     return a ? `${a.code} • ${a.name}` : l.account || "-";
   };

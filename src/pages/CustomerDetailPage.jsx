@@ -1,613 +1,799 @@
-import { useState, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { INVOICES } from "../data/seed/invoices";
-import { useCustomers, arAcctLabel, shipsToBilling } from "../state/CustomersContext";
+import { useState, useMemo, useEffect } from "react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useInvoices } from "../state/InvoicesContext";
+import {
+  useCustomers, arAcctLabel, shipsToBilling, customerApprovalKey, customerTermLabel,
+  CUSTOMER_APPROVAL_TRIGGER_LABEL, CUSTOMER_FIELD_LABEL,
+} from "../state/CustomersContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
-import { withholdingLabel } from "../data/labels";
-import { formatRupiah, formatDate, termLabel } from "../lib/format";
+import { WITHHOLDING, normalizePph } from "../data/labels";
+import { formatDateEn } from "../lib/format";
+import { workflowStatus, STATUS_LABEL, displayNo } from "../lib/invoiceStatus";
+import { COA_BY_CODE } from "../data/seed/coa";
 import RelationshipTierControl, { TIER_LABEL } from "../components/RelationshipTier";
-import "./vendor-detail.css";
+import {
+  MdDetailPage, MdVersion, MdKpis, MdCard, MdKvGrid, MdKv, MdAccount, MdRowBox, MdActionBar,
+  MdBanner, MdTimeline, MdModal, MdEmpty, MdPill, MdLifecyclePill, MdApproval, MdIcon, mdIdr,
+} from "../components/MasterData";
+import "./customer-create.css";
 
-// ── Customer Detail (mirror of Vendor Detail, AR side) ───────────────────────
-// Full page at /customers/:id. Two status axes (lifecycle + approval) plus an
-// independent credit-hold flag, a section grid, an Invoices tab, version history,
-// and an Audit log. Lifecycle/approval/hold actions are capability-gated:
-// Submit is the maker action (ar transact); Approve / Reject / Deactivate /
-// Reactivate / Credit hold / Release are the approver control (ar.customer.approve
-// — Finance Manager and CFO). SoD: the AR Staff who onboards can't approve.
+// ── Customer Detail — production match (Figma "Master Data" › Customer Detail
+// Page, 5659:412418, 12 Dec 2026). Header (back · code · name · tabs · version),
+// KPI cards (Outstanding / Total Paid), Status & Identity, Contact, Payment &
+// Tax, Attachment, Internal Note, and a sticky action bar that changes per
+// lifecycle / approval status and per POV:
+//   Staff    Draft → Delete · Edit · Submit for Approval
+//            Active / Rejected → Make Inactive · Edit · Create New Invoice
+//   Approver Pending approval → Make Inactive · Reject · Approve
+// Tabs: Details / Invoice History / Payment History / Versions / Audit Trail.
+// Kept from the prototype (production has none of these): credit hold, the
+// company receiving account, the editable relationship tier, PPh 21 rate.
 
-// Two independent axes: lifecycle (draft/active/inactive) and approval.
-const STATUS = {
-  draft:    { cls: "draft",    lbl: "Draft" },
-  active:   { cls: "active",   lbl: "Active" },
-  inactive: { cls: "inactive", lbl: "Inactive" },
+const TYPE_LABEL = { perusahaan: "Company (CV/PT/UD)", individu: "Individual" };
+const PARTY_LABEL = { third_party: "Third Party", related_party: "Related Party" };
+const TIER_TONE = { strategic: "success", standard: "neutral", at_risk: "danger" };
+
+const HELP = {
+  lifecycle: "Draft: not usable yet. Active: can be used on new invoices. Inactive: no new invoices.",
+  approval: "Whether the current details have been signed off. A pending customer can be invoiced, but invoices can't post until it's approved.",
+  tier: "A quick signal for how much attention a customer needs, from Strategic down to In Dispute.",
 };
-const APPROVAL = {
-  approved:         { cls: "approved", lbl: "Approved" },
-  pending_approval: { cls: "pending",  lbl: "Pending approval" },
-};
-const TYPE_LABEL = { perusahaan: "Company", individu: "Individual" };
+const GATED_TITLE = "Changing this field needs approval";
 
 function digitsOnly(s) { return (s || "").replace(/\D/g, ""); }
-function bankAcc(acc) {
-  const d = digitsOnly(acc);
-  return d.length > 4 ? `•••• ${d.slice(-4)}` : acc;
+function maskAcc(acc) { const d = digitsOnly(acc); return d.length > 4 ? `•••• ${d.slice(-4)}` : acc; }
+function whtShort(c) { return WITHHOLDING[normalizePph(c.pph)]?.label || "-"; }
+function whtRate(c) {
+  const key = normalizePph(c.pph);
+  const w = WITHHOLDING[key];
+  if (key === "pph21") return c.pph21Rate != null ? `${c.pph21Rate}%` : null;
+  if (w?.npwp) return c.npwp ? w.npwp : w.nonNpwp;
+  return null;
 }
+const fmtDate = (d) => (d ? formatDateEn(d) : "-");
+const fmtTs = (ts) => {
+  if (!ts) return "-";
+  const d = new Date(ts);
+  return `${formatDateEn(ts)} (${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")})`;
+};
 
-// AR invoice payment status → tone + label.
-function invStatusMeta(payStatus) {
-  switch (payStatus) {
-    case "paid":       return { tone: "success", label: "Paid" };
-    case "overdue":    return { tone: "review",  label: "Overdue" };
-    case "partial":    return { tone: "action",  label: "Partial" };
-    case "unpaid":     return { tone: "muted",   label: "Unpaid" };
-    default:           return { tone: "muted",   label: payStatus || "—" };
+// Human value for a versioned / logged field — used by Versions and Audit Trail.
+const ALL_LABELS = { ...CUSTOMER_FIELD_LABEL, ...CUSTOMER_APPROVAL_TRIGGER_LABEL, company_bank: "Receiving account", status: "Lifecycle", approval: "Approval" };
+function fieldValue(k, v) {
+  if (v == null || v === "" || (Array.isArray(v) && v.length === 0)) return "-";
+  switch (k) {
+    case "creditLimit": return mdIdr(v);
+    case "top": return customerTermLabel(v);
+    case "type": return TYPE_LABEL[v] || v;
+    case "partyType": return PARTY_LABEL[v] || v;
+    case "pph": return WITHHOLDING[normalizePph(v)]?.label || v;
+    case "pph21Rate": return `${v}%`;
+    case "accts": return v.map((a) => arAcctLabel(a)).join(", ");
+    case "defaultAcct": return arAcctLabel(v);
+    case "relationship_tier": return TIER_LABEL[v] || v;
+    case "contacts": return v.map((c) => c.name).filter(Boolean).join(", ") || "-";
+    case "attachments": return v.map((a) => a.name).join(", ");
+    case "company_bank": return `${v.name} ${maskAcc(v.acc)}`;
+    default: return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
   }
 }
-const BLANK_BANK = { name: "", code: "", branch: "", acc: "", holder: "" };
 
-// Withholding label. The shared helper says "rate set per bill" for PPh 21,
-// which is true on the AP side — on AR the rate lives on the customer record and
-// is shown on its own row, so drop the suffix here.
-function whtLabel(c) {
-  return c.pph === "pph21" ? "PPh 21" : withholdingLabel(c.pph, !!c.npwp);
+// One "old → new" line (Versions + Audit Trail, production).
+function ChangeLine({ field, from, to }) {
+  const isNew = from == null || from === "" || (Array.isArray(from) && !from.length);
+  return (
+    <div className="cu-change">
+      <span className="cu-change-lbl">{ALL_LABELS[field] || field}</span>
+      <span className="cu-change-val">
+        {!isNew && <><s>{fieldValue(field, from)}</s><span className="cu-change-arrow">→</span></>}
+        <span className="cu-change-to">{fieldValue(field, to)}</span>
+        {isNew && <span className="cu-change-new">(New)</span>}
+      </span>
+    </div>
+  );
 }
 
-// Ship-to as shown on the record: the explicit address, or the billing fallback.
-function shipToLabel(c) {
-  return shipsToBilling(c) ? "Same as billing address" : c.shippingAddress;
+// AR payment status as the invoice history shows it.
+function payMeta(inv) {
+  if (workflowStatus(inv) !== "POSTED") return null;
+  if (inv.payStatus === "paid") return { tone: "success", label: "Paid" };
+  if (inv.payStatus === "partial" || (inv.receipts || []).length) return { tone: "warning", label: "Partial Paid" };
+  if (inv.payStatus === "overdue") return { tone: "danger", label: "Overdue" };
+  return { tone: "", label: "Unpaid" };
+}
+const JOURNAL_PILL = { POSTED: "success", PENDING_REVIEW: "warning", APPROVED: "info", ON_HOLD: "danger", DRAFT: "neutral", CANCELED: "neutral" };
+
+// Payments against one invoice: bank-matched receipts, else the "Payment
+// received" audit entry on a seed invoice that is paid in full.
+function paymentsOf(inv) {
+  if ((inv.receipts || []).length) {
+    return inv.receipts.map((r, i) => ({ key: `${inv.id}-r${i}`, ref: r.lineId || `RCV-${inv.id}-${i + 1}`, date: r.date, amount: r.amount || 0, reconciled: !!r.lineId }));
+  }
+  if (inv.payStatus === "paid") {
+    const a = (inv.audit || []).find((e) => e.type === "paid");
+    return [{ key: `${inv.id}-p`, ref: `RCV-${inv.id}`, date: a?.date || inv.due, amount: inv.total || 0, reconciled: false }];
+  }
+  return [];
 }
 
 export default function CustomerDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { customerById, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval, setCustomerHold, setCompanyBank, changeLog, versionsOf } = useCustomers();
+  const [params, setParams] = useSearchParams();
+  const {
+    customerById, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval,
+    setCustomerHold, setCompanyBank, deleteCustomer, changeLog, versionsOf,
+  } = useCustomers();
+  const { invoices } = useInvoices();
   const { user, hasCapability, hasLevel } = useCurrentUser();
-
   const customer = customerById(id);
 
-  // Approver control (ar.customer.approve = Finance Manager + CFO).
   const canApprove = hasCapability("ar.customer.approve");
-  const canInvoice = hasLevel("ar", "transact");
+  const canTransact = hasLevel("ar", "transact");
 
-  const [tab, setTab] = useState("overview");
-  const [openVer, setOpenVer] = useState(null); // expanded version snapshot id
+  const [tab, setTab] = useState("details");
   const [dialog, setDialog] = useState(null);
   const [reason, setReason] = useState("");
-  const [bankOpen, setBankOpen] = useState(false); // receiving-account editor
-  const [bankForm, setBankForm] = useState(BLANK_BANK);
+  const [bankForm, setBankForm] = useState(null);
+  const [openVer, setOpenVer] = useState(() => new Set(["pending"]));
+  const [snapVer, setSnapVer] = useState(null);
+  const [closedGroups, setClosedGroups] = useState(() => new Set());
   const [toast, setToast] = useState("");
   function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 2200); }
-  function openDialog(cfg) { setReason(""); setDialog(cfg); }
-  function closeDialog() { setDialog(null); setReason(""); }
 
-  const txns = useMemo(() => {
-    if (!customer) return [];
-    return INVOICES.filter((inv) => inv.customer === customer.id).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-  }, [customer]);
-  const outstanding = useMemo(() => txns.filter((inv) => inv.payStatus !== "paid").reduce((s, inv) => s + (inv.total || 0), 0), [txns]);
-  const log = (customer && changeLog[customer.id]) || [];
-  const vlist = customer ? versionsOf(customer.id) : [];
+  const invs = useMemo(() => (customer
+    ? invoices.filter((inv) => inv.customer === customer.id && inv.approval !== "canceled").sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+    : []), [invoices, customer]);
+  const payGroups = useMemo(() => invs
+    .map((inv) => {
+      const pays = paymentsOf(inv);
+      const paid = pays.reduce((s, p) => s + p.amount, 0);
+      return { inv, pays, paid, outstanding: Math.max(0, (inv.total || 0) - paid) };
+    })
+    .filter((g) => g.pays.length), [invs]);
+  const paymentCount = payGroups.reduce((s, g) => s + g.pays.length, 0);
+  const totalPaid = payGroups.reduce((s, g) => s + g.paid, 0);
+  // Outstanding = posted invoices not yet paid in full, less what's received.
+  const outstanding = useMemo(() => invs
+    .filter((inv) => workflowStatus(inv) === "POSTED" && inv.payStatus !== "paid")
+    .reduce((s, inv) => s + Math.max(0, (inv.total || 0) - (inv.receipts || []).reduce((t, r) => t + (r.amount || 0), 0)), 0), [invs]);
+
+  // ?hold=1 (from the list kebab) opens the credit-hold dialog straight away.
+  useEffect(() => {
+    if (params.get("hold") && customer && canApprove && !customer.on_hold) {
+      setReason("");
+      setDialog("hold");
+      setParams({}, { replace: true });
+    }
+  }, [params, customer, canApprove, setParams]);
 
   if (!customer) {
     return (
-      <div className="vd-page">
-        <div className="vd-empty" style={{ marginTop: 80 }}>
-          Customer not found.{" "}
-          <button className="vd-btn" style={{ marginTop: 14 }} onClick={() => navigate("/customers")}>Back to Customers</button>
-        </div>
+      <div className="md-page">
+        <MdEmpty icon="user" title="Customer not found" body="It may have been deleted, or the link is wrong."
+          action={<button type="button" className="md-btn outline" onClick={() => navigate("/customers")}>Back to customers</button>} />
       </div>
     );
   }
 
-  const st = STATUS[customer.status] || STATUS.active;
-  const appr = APPROVAL[customer.approval] || APPROVAL.approved;
+  const vlist = versionsOf(customer.id);
+  const log = changeLog[customer.id] || [];
+  const appr = customerApprovalKey(customer);
   const isDraft = customer.status === "draft";
-  // "Awaiting approval" = submitted (Active) but not yet approved. A Draft is
-  // pre-submit, so its Approve/Reject don't show until it's submitted.
-  const awaitingApproval = !isDraft && customer.approval === "pending_approval";
-  // Credit used = open receivables (unpaid + overdue + partial). Paid invoices
-  // drop out, so this is live exposure rather than lifetime billed volume.
+  const awaitingApproval = !isDraft && customer.approval === "pending_approval" && !customer.rejection;
+  const hasPendingChange = awaitingApproval && vlist.length > 0;
+  const name = customer.legalName || customer.name;
+  const meta = { actor: user?.name };
+
   const creditUsed = customer.ar || 0;
-  const overLimit = customer.creditLimit > 0 && creditUsed > customer.creditLimit;
   const creditPct = customer.creditLimit > 0 ? Math.round((creditUsed / customer.creditLimit) * 100) : 0;
-  const meta = { actor: user.name };
-  const doStatus = (status, extra) => { setCustomerStatus(customer.id, status, { ...meta, ...extra }); };
-  const doApprove = () => { setCustomerApproval(customer.id, "approved", { ...meta, event: "Approved" }); };
+  const overLimit = customer.creditLimit > 0 && creditUsed > customer.creditLimit;
 
-  function confirmDialog() {
-    if (!dialog) return;
-    if (dialog.reasonRequired && reason.trim().length < 10) return;
-    dialog.onConfirm(reason.trim());
-    closeDialog();
+  // ── Dialog actions ───────────────────────────────────────────────────────
+  function openDialog(kind) { setReason(""); setDialog(kind); }
+  function confirm() {
+    const r = reason.trim();
+    if (dialog === "inactive") {
+      if (!r) return;
+      setCustomerStatus(customer.id, "inactive", { ...meta, event: "Made inactive", reason: r });
+      flash(`${name} is now inactive`);
+    } else if (dialog === "reject") {
+      if (!r) return;
+      rejectCustomer(customer.id, { ...meta, reason: r });
+      flash(`${name} rejected`);
+    } else if (dialog === "hold") {
+      if (r.length < 10) return;
+      setCustomerHold(customer.id, true, { ...meta, reason: r });
+      flash(`${name} placed on credit hold`);
+    } else if (dialog === "approve") {
+      setCustomerApproval(customer.id, "approved", { ...meta, event: "Approved" });
+      flash(`${name} approved`);
+    } else if (dialog === "delete") {
+      deleteCustomer(customer.id);
+      navigate("/customers");
+      return;
+    }
+    setDialog(null);
   }
-
-  // ── Confirmation-modal openers ────────────────────────────────────────────
-  const askDeactivate = () => openDialog({
-    title: `Deactivate ${customer.name}?`,
-    body: "This customer won't be available for new invoices. You can reactivate it later.",
-    reasonRequired: false, confirmLabel: "Deactivate", danger: false,
-    onConfirm: (r) => { doStatus("inactive", { reason: r, event: "Deactivated" }); flash(`${customer.name} set to inactive`); },
-  });
-  const askHold = () => openDialog({
-    title: `Place ${customer.name} on credit hold?`,
-    body: "No new invoices should be issued until the hold is released. Use for over-limit exposure, bad-debt risk, or an open dispute. A reason is required.",
-    reasonRequired: true, reasonPlaceholder: "e.g. AR far exceeds the credit limit — pausing new orders until paid down",
-    confirmLabel: "Place on hold", danger: true,
-    onConfirm: (r) => { setCustomerHold(customer.id, true, { reason: r, actor: user.name }); flash(`${customer.name} placed on credit hold`); },
-  });
-  const askReject = () => openDialog({
-    title: `Reject ${customer.name}?`,
-    body: (customer.current_version || 0) === 0
-      ? "This returns the customer to Draft so whoever onboarded it can revise and resubmit. Record why."
-      : "This discards the pending change; the customer stays on its last approved version. Record why.",
-    reasonRequired: true, reasonPlaceholder: "e.g. NPWP doesn't match the legal name provided",
-    confirmLabel: "Reject", danger: true,
-    onConfirm: (r) => { rejectCustomer(customer.id, { reason: r, actor: user.name }); flash(`${customer.name} rejected`); },
-  });
-
-  // Change the company (receiving) account — our own account, logged not gated.
-  const openBank = () => {
-    setBankForm(customer.company_bank ? { ...BLANK_BANK, ...customer.company_bank } : BLANK_BANK);
-    setBankOpen(true);
-  };
   function saveBank() {
     if (!bankForm.name.trim() || digitsOnly(bankForm.acc).length < 4) return;
-    setCompanyBank(customer.id, { ...bankForm }, { actor: user.name });
+    setCompanyBank(customer.id, { ...bankForm }, meta);
     flash("Receiving account updated");
-    setBankOpen(false);
+    setBankForm(null);
   }
 
-  const primary = customer.contacts?.[0];
+  // ── Version label in the header ──────────────────────────────────────────
+  const versionNode = vlist.length
+    ? <MdVersion label={vlist[0].versionId} note={hasPendingChange ? "with unapproved changes" : null} />
+    : <MdVersion label="-" />;
+
+  const tabs = [
+    { key: "details", label: "Details" },
+    { key: "invoices", label: "Invoice History", count: invs.length },
+    { key: "payments", label: "Payment History", count: paymentCount },
+    { key: "versions", label: "Versions" },
+    { key: "audit", label: "Audit Trail" },
+  ];
+
+  // ── Action bar per status / POV ──────────────────────────────────────────
+  const editBtn = canTransact && (
+    <button type="button" className="md-btn outline lg" onClick={() => navigate(`/customers/${customer.id}/edit`)}><MdIcon name="edit" /> Edit</button>
+  );
+  const inactiveBtn = (canTransact || canApprove) && customer.status === "active" && (
+    <button type="button" className="md-btn danger lg" onClick={() => openDialog("inactive")}><MdIcon name="ban" /> Make Inactive</button>
+  );
+  const holdBtn = canApprove && customer.status === "active" && (customer.on_hold
+    ? <button type="button" className="md-btn outline neutral lg" onClick={() => { setCustomerHold(customer.id, false, meta); flash(`${name} released from credit hold`); }}><MdIcon name="lock" /> Release Hold</button>
+    : <button type="button" className="md-btn outline neutral lg" onClick={() => openDialog("hold")}><MdIcon name="lock" /> Credit Hold</button>);
+  let actions;
+  if (isDraft) {
+    actions = canTransact && (
+      <>
+        <button type="button" className="md-btn danger lg" onClick={() => openDialog("delete")}><MdIcon name="trash" /> Delete</button>
+        {editBtn}
+        <button type="button" className="md-btn primary lg" onClick={() => { submitCustomer(customer.id, meta); flash(`${name} submitted for approval`); }}><MdIcon name="send" /> Submit for Approval</button>
+      </>
+    );
+  } else if (awaitingApproval && canApprove) {
+    actions = (
+      <>
+        {inactiveBtn}
+        <button type="button" className="md-btn danger lg" onClick={() => openDialog("reject")}><MdIcon name="x" /> Reject</button>
+        <button type="button" className="md-btn primary lg" onClick={() => openDialog("approve")}><MdIcon name="check" /> Approve</button>
+      </>
+    );
+  } else if (customer.status === "inactive") {
+    actions = (
+      <>
+        {editBtn}
+        {(canTransact || canApprove) && (
+          <button type="button" className="md-btn primary lg" onClick={() => { setCustomerStatus(customer.id, "active", { ...meta, event: "Reactivated" }); flash(`${name} reactivated`); }}><MdIcon name="restore" /> Reactivate</button>
+        )}
+      </>
+    );
+  } else {
+    actions = (
+      <>
+        {holdBtn}
+        {inactiveBtn}
+        {editBtn}
+        {canTransact && !customer.rejection && (
+          <button type="button" className="md-btn primary lg" onClick={() => navigate(`/invoices/new?customer=${customer.id}`)}><MdIcon name="bill" /> Create New Invoice</button>
+        )}
+      </>
+    );
+  }
 
   return (
-    <div className="vd-page">
-      <div className="vd-scroll">
-        {/* ── Top bar ─────────────────────────────────────────────── */}
-        <div className="vd-top">
-          <button className="vd-back" onClick={() => navigate("/customers")} aria-label="Back to Customers">
-            <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-          </button>
-          <div className="vd-headinfo">
-            <div className="vd-title-row">
-              <span className="vd-title">{customer.name}</span>
-              {customer.status !== "active" && <span className={`vd-status ${st.cls}`}>{st.lbl}</span>}
-              {awaitingApproval && <span className={`vd-status ${appr.cls}`}>{appr.lbl}</span>}
-              {customer.on_hold && <span className="vd-status blocked">Credit hold</span>}
-              <RelationshipTierControl customerId={customer.id} />
-            </div>
-            <div className="vd-sub">
-              <span>{customer.code}</span>
-              <span>·</span>
-              <span>{TYPE_LABEL[customer.type] || customer.type}</span>
-              <span>·</span>
-              <span>{termLabel(customer.top)}</span>
-            </div>
-          </div>
-          <div className="vd-actions">
-            {isDraft && canInvoice && (
-              <button className="vd-btn primary" onClick={() => { submitCustomer(customer.id, { actor: user.name }); flash(`${customer.name} submitted — now active, pending approval`); }}>
-                <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg> Submit for approval
-              </button>
+    <>
+      <MdDetailPage
+        backLabel="Back to customers"
+        onBack={() => navigate("/customers")}
+        code={customer.code}
+        title={name}
+        titleExtra={isDraft ? <MdPill tone="neutral">Draft</MdPill> : null}
+        tabs={tabs}
+        activeTab={tab}
+        onTab={setTab}
+        version={versionNode}
+        actionBar={<MdActionBar>{actions}</MdActionBar>}
+      >
+        {tab === "details" && (
+          <>
+            {customer.rejection && (
+              <MdBanner tone="danger" icon="alert">
+                <b>Rejected</b>
+                <div>Reason for rejecting: {customer.rejection.reason || "-"}{customer.rejection.by ? ` · by ${customer.rejection.by}` : ""}</div>
+              </MdBanner>
             )}
-            {awaitingApproval && canApprove && (
-              <>
-                <button className="vd-btn primary" onClick={() => { doApprove(); flash(`${customer.name} approved`); }}>
-                  <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg> Approve
-                </button>
-                <button className="vd-btn danger" onClick={askReject}>
-                  <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg> Reject
-                </button>
-              </>
+            {overLimit && (
+              <MdBanner tone="danger" icon="alert">
+                <b>Over Credit Limit</b>
+                <div>Receivables (<span className="md-mono">{mdIdr(creditUsed)}</span>) are over the <span className="md-mono">{mdIdr(customer.creditLimit)}</span> credit limit. Review may be needed before posting new invoices.</div>
+              </MdBanner>
             )}
-            {customer.status === "inactive" && canApprove && (
-              <button className="vd-btn" onClick={() => { doStatus("active", { event: "Reactivated" }); flash(`${customer.name} reactivated`); }}>
-                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg> Reactivate
-              </button>
+            {customer.on_hold && (
+              <MdBanner tone="warning" icon="lock">
+                <b>Credit hold</b>
+                <div>No new invoices should be issued until the hold is released.{customer.hold_reason ? ` Reason: ${customer.hold_reason}` : ""}</div>
+              </MdBanner>
             )}
-            {customer.status === "active" && canApprove && (
-              <button className="vd-btn" onClick={askDeactivate}>Deactivate</button>
-            )}
-            {customer.status === "active" && !customer.on_hold && canApprove && (
-              <button className="vd-btn danger" onClick={askHold}>Credit hold</button>
-            )}
-            {customer.on_hold && canApprove && (
-              <button className="vd-btn primary" onClick={() => { setCustomerHold(customer.id, false, { actor: user.name }); flash(`${customer.name} released from credit hold`); }}>
-                <svg viewBox="0 0 24 24"><path d="M7 11V7a5 5 0 0 1 9.9-1" /><rect x="4" y="11" width="16" height="10" rx="2" /></svg> Release hold
-              </button>
-            )}
-            {canInvoice && !isDraft && <button className="vd-btn" onClick={() => flash("New invoice (demo)")}>
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg> New Invoice
-            </button>}
-          </div>
-        </div>
 
-        {/* ── Draft / Approval / Hold / Over-limit alerts ─────────── */}
-        {isDraft && (
-          <div className="vd-alert info">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-            <div><strong>Draft.</strong> This customer can't be used on invoices yet. {canInvoice ? "Submit it for approval to make it Active — then a manager approves it before it can post." : "Whoever onboarded it submits it for approval to make it Active."}</div>
-          </div>
-        )}
-        {awaitingApproval && (
-          <div className="vd-alert info">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-            <div><strong>Pending approval.</strong> This customer is usable to create invoices, but stays blocking at posting until approved. {canApprove ? "Review the details, then Approve — or Reject to send it back." : "An approver (Finance Manager or CFO) signs it off."}</div>
-          </div>
-        )}
-        {customer.on_hold && (
-          <div className="vd-alert flagged" style={{ marginTop: (isDraft || awaitingApproval) ? 10 : 0 }}>
-            <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>
-            <div><strong>Credit hold.</strong> No new invoices should be issued until released.{customer.hold_reason ? ` Reason: ${customer.hold_reason}` : ""} {canApprove ? "Use Release hold once resolved." : "An approver releases the hold."}</div>
-          </div>
-        )}
-        {overLimit && !customer.on_hold && (
-          <div className="vd-alert review" style={{ marginTop: (isDraft || awaitingApproval) ? 10 : 0 }}>
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
-            <div><strong>Over credit limit.</strong> AR <strong>{formatRupiah(customer.ar)}</strong> exceeds the limit of <strong>{formatRupiah(customer.creditLimit)}</strong>. Consider a credit hold or a limit review before new orders.</div>
-          </div>
-        )}
+            {!isDraft && (
+              <MdKpis items={[
+                { label: "Outstanding (Open & Overdue)", value: mdIdr(outstanding) },
+                { label: "Total Paid", value: mdIdr(totalPaid) },
+              ]} />
+            )}
 
-        {/* ── Tabs ────────────────────────────────────────────────── */}
-        <div className="vd-tabs">
-          {[["overview", "Details"], ["transactions", "Invoices & Payment History"], ["versions", "Versions"], ["activity", "Audit log"]].map(([k, lbl]) => (
-            <button key={k} className={`vd-tab${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>
-              {lbl}
-              {k === "transactions" && txns.length > 0 && <span className="vd-tab-count">{txns.length}</span>}
-              {k === "versions" && vlist.length > 0 && <span className="vd-tab-count">{vlist.length}</span>}
-              {k === "activity" && log.length > 0 && <span className="vd-tab-count">{log.length}</span>}
-            </button>
-          ))}
-        </div>
-
-        {/* ── OVERVIEW ────────────────────────────────────────────── */}
-        {tab === "overview" && (
-          <div className="vd-body">
-            <div className="vd-gate-legend">
-              <span className="vd-gate">⚷</span> Changing a marked field starts a new approval cycle — the customer stays usable to create invoices but is blocked at posting until re-approved.
-            </div>
-            <div className="vd-grid">
-              {/* Status — the two axes + hold */}
-              <div className="vd-card">
-                <div className="vd-card-title">Status</div>
-                <Row l="Lifecycle status" v={st.lbl} />
-                <Row l="Approval status" v={appr.lbl} />
-                <Row l="Current version" v={vlist[0]?.versionId || "— none yet"} />
-                {customer.on_hold && <Row l="Credit hold" v={customer.hold_reason || "On hold"} />}
-              </div>
-
-              {/* Identity */}
-              <div className="vd-card">
-                <div className="vd-card-title">Identity</div>
-                <Row l="Customer code" v={customer.code} mono />
-                <Row l="Legal name" v={customer.legalName || customer.name} gated />
-                <Row l="Entity type" v={TYPE_LABEL[customer.type] || customer.type} />
-                <Row l="Billing address" v={customer.address || "—"} />
-                <Row l="Shipping address" v={shipToLabel(customer)} />
-                <Row l="Relationship tier" v={TIER_LABEL[customer.relationship_tier] || "Standard"} />
-              </div>
-
-              {/* Tax & Compliance */}
-              <div className="vd-card">
-                <div className="vd-card-title">Tax &amp; Compliance</div>
-                <Row l={customer.type === "individu" ? "NIK / NPWP" : "NPWP"} v={customer.npwp || "—"} mono gated />
-                <Row l="Withholding" v={whtLabel(customer)} gated />
-                {customer.pph === "pph21" && (
-                  <Row l="PPh 21 rate" v={customer.pph21Rate != null ? `${customer.pph21Rate}%` : "— not set"} gated />
+            <MdCard title="Status & Identity">
+              <MdKvGrid
+                left={(
+                  <>
+                    <MdKv label="Lifecycle Status" help={HELP.lifecycle}><MdLifecyclePill status={customer.status} /></MdKv>
+                    <MdKv label="Approval Status" help={HELP.approval}>{appr === "draft" ? null : <MdApproval status={appr} variant="pill" />}</MdKv>
+                    <MdKv label="Latest Approved Version" mono value={vlist[0]?.versionId} />
+                    <MdKv label="Relationship Tier" help={HELP.tier}>
+                      <span className="cu-tier">
+                        {(customer.relationship_tier || "standard") === "standard" && <MdPill tone="neutral">Standard</MdPill>}
+                        <RelationshipTierControl customerId={customer.id} />
+                      </span>
+                    </MdKv>
+                    {customer.on_hold && <MdKv label="Credit Hold" value={customer.hold_reason || "On hold"} />}
+                  </>
                 )}
-              </div>
-
-              {/* Credit & Terms */}
-              <div className="vd-card">
-                <div className="vd-card-title">Credit &amp; Terms</div>
-                <Row l="Payment terms" v={termLabel(customer.top)} gated />
-                <Row l="Credit limit" v={customer.creditLimit > 0 ? formatRupiah(customer.creditLimit) : "— none set"} gated />
-                <Row
-                  l="Credit used"
-                  v={
-                    <span className="vd-credit">
-                      <span className={overLimit ? "vd-credit-val over" : "vd-credit-val"}>{formatRupiah(creditUsed)}</span>
-                      {customer.creditLimit > 0 && <span className="vd-credit-pct">{creditPct}% of limit</span>}
-                      {overLimit && <span className="vd-over-chip">Over limit</span>}
-                    </span>
-                  }
-                />
-                {customer.creditLimit > 0 && (
-                  <div className="vd-credit-bar">
-                    <div className={overLimit ? "vd-credit-fill over" : "vd-credit-fill"} style={{ width: `${Math.min(creditPct, 100)}%` }} />
-                  </div>
+                right={(
+                  <>
+                    <MdKv label="Customer Code" mono value={customer.code} />
+                    <MdKv label="Legal Name" verified value={name} />
+                    <MdKv label="Entity Type" value={TYPE_LABEL[customer.type] || customer.type} />
+                    <MdKv label="Party Type" value={PARTY_LABEL[customer.partyType] || "Third Party"} />
+                    <MdKv label={customer.type === "individu" ? "NIK / NPWP" : "NPWP"} verified mono value={customer.npwp} />
+                    <MdKv label="Billing Address" verified value={customer.address} />
+                    <MdKv label="Shipping Address" verified value={shipsToBilling(customer) ? (customer.address ? "Same as billing address" : "") : customer.shippingAddress} />
+                  </>
                 )}
-                <Row l="Currency" v={customer.currency || "IDR"} />
-              </div>
+              />
+            </MdCard>
 
-              {/* Receiving account — our house account, single */}
-              <div className="vd-card">
-                <div className="vd-card-title">Receiving Account</div>
-                <div className="vd-bank-lbl">Company receiving account <span className="vd-bank-hint">— paid into</span></div>
-                {customer.company_bank ? (
-                  <div className="vd-bank">
-                    <div className="vd-bank-name">{customer.company_bank.name}{customer.company_bank.branch ? ` — ${customer.company_bank.branch}` : ""}</div>
-                    <div className="vd-bank-acc">{bankAcc(customer.company_bank.acc)}</div>
-                    <div className="vd-bank-holder">a/n {customer.company_bank.holder || "—"}</div>
-                  </div>
-                ) : (
-                  <div className="vd-row-val dim" style={{ textAlign: "left", fontSize: 12 }}>No receiving account set.</div>
+            <ContactCard customer={customer} />
+
+            <MdCard title="Payment & Tax">
+              <MdKvGrid
+                left={(
+                  <>
+                    <MdKv label="Terms" verified value={customerTermLabel(customer.top)} />
+                    <MdKv label="Currency"><MdPill tone="neutral">{customer.currency || "IDR"}</MdPill></MdKv>
+                    <MdKv label="Credit Limit" verified>
+                      {customer.creditLimit > 0 ? (
+                        <span className="cu-inline">
+                          <span className="md-mono">{mdIdr(customer.creditLimit, { currency: "" })}</span>
+                          {overLimit && <MdPill tone="danger" size="sm">Over Limit</MdPill>}
+                        </span>
+                      ) : null}
+                    </MdKv>
+                    <MdKv label="Credit Used">
+                      <span className={`md-mono${overLimit ? " cu-over" : ""}`}>
+                        {mdIdr(creditUsed, { currency: "" })}
+                        {customer.creditLimit > 0 && <span className="cu-pct"> ({creditPct}%)</span>}
+                      </span>
+                    </MdKv>
+                  </>
                 )}
-                {canApprove && (
-                  <button className="vd-btn vd-bank-btn" onClick={openBank}>
-                    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                    {customer.company_bank ? "Change receiving account" : "Set receiving account"}
-                  </button>
-                )}
-              </div>
-
-              {/* AR accounts — the GL control accounts this customer may post to.
-                  Deliberately separate from the receiving account above: the bank
-                  we get paid into has nothing to do with the AR account we post to. */}
-              <div className="vd-card">
-                <div className="vd-card-title">AR Accounts</div>
-                {(customer.accts || []).map((a) => (
-                  <div className="vd-acct-row" key={a}>
-                    <span className="vd-acct-code">{arAcctLabel(a)}</span>
-                    {a === customer.defaultAcct && <span className="vd-acct-default">Default</span>}
-                  </div>
-                ))}
-                {(customer.accts || []).length === 0 && (
-                  <div className="vd-row-val dim" style={{ textAlign: "left", fontSize: 12 }}>No AR account set.</div>
-                )}
-                <div className="vd-acct-hint">An invoice opens on the default and can post to any permitted account.</div>
-              </div>
-
-
-              {/* Contacts */}
-              <div className="vd-card">
-                <div className="vd-card-title">Primary Contact</div>
-                <Row l="Name" v={primary?.name || "—"} />
-                <Row l="Role" v={primary?.title || "—"} />
-                <Row l="Email" v={primary?.email || "—"} />
-                <Row l="Phone" v={primary?.phone || "—"} mono />
-              </div>
-
-              {/* Notes */}
-              <div className="vd-card span2">
-                <div className="vd-card-title">Internal Notes</div>
-                <div style={{ fontSize: 12, color: "var(--color-text-secondary)", lineHeight: "20px" }}>
-                  {customer.notes || <span className="vd-row-val dim">No notes.</span>}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── TRANSACTIONS ────────────────────────────────────────── */}
-        {tab === "transactions" && (
-          <div className="vd-body">
-            <div className="vd-card">
-              <div className="vd-tx-head">
-                <div>
-                  <div className="vd-tx-out-lbl">Outstanding (Open + Overdue)</div>
-                  <div className="vd-tx-out">{formatRupiah(outstanding)}</div>
-                </div>
-              </div>
-              {txns.length === 0 ? (
-                <div className="vd-empty">No invoices yet for this customer.</div>
-              ) : (
-                <div className="vd-tx-tablewrap">
-                  <table className="vd-tx-table">
-                    <thead>
-                      <tr>
-                        <th>Invoice No.</th><th>Date</th><th>Due</th>
-                        <th style={{ textAlign: "right" }}>Total</th><th>Payment Status</th><th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {txns.map((inv) => {
-                        const pm = invStatusMeta(inv.payStatus);
-                        return (
-                          <tr key={inv.id} className="vd-tx-row">
-                            <td style={{ fontFamily: "var(--font-mono)" }}>{inv.invNo}</td>
-                            <td>{formatDate(inv.date)}</td>
-                            <td>{formatDate(inv.due)}</td>
-                            <td className="num">{formatRupiah(inv.total)}</td>
-                            <td><span className={`vd-badge ${pm.tone}`}>{pm.label}</span></td>
-                            <td style={{ textAlign: "right", color: "var(--color-text-tertiary)" }} />
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── VERSIONS ────────────────────────────────────────────── */}
-        {tab === "versions" && (
-          <div className="vd-body">
-            <div className="vd-card">
-              <div className="vd-card-title">Version history</div>
-              <div className="vd-ver-intro">Each completed approval cycle freezes the customer's full record as a version.</div>
-              {vlist.length === 0 ? (
-                <div className="vd-empty">No approved version yet — this customer has never completed an approval cycle.</div>
-              ) : (
-                <div className="vd-ver-list">
-                  {vlist.map((ver, i) => {
-                    const open = openVer === ver.versionId;
-                    return (
-                      <div className={`vd-ver${open ? " open" : ""}`} key={ver.versionId}>
-                        <button className="vd-ver-head" onClick={() => setOpenVer(open ? null : ver.versionId)}>
-                          <span className="vd-ver-caret">{open ? "▾" : "▸"}</span>
-                          <span className="vd-ver-id">{ver.versionId}</span>
-                          {i === 0 && <span className="vd-ver-current">Current</span>}
-                          <span className="vd-ver-meta">approved {formatDate(ver.approvedAt)} · {ver.approvedBy}</span>
-                          <span className="vd-ver-changed">
-                            {ver.changedFields.length > 0
-                              ? `changed: ${ver.changedFields.map((f) => VER_FIELD_LABEL[f] || f).join(", ")}`
-                              : "initial version"}
+                right={(
+                  <>
+                    <MdKv label="Withholding (PPh)" verified>
+                      <span className="cu-inline">
+                        <MdPill tone="neutral">{whtShort(customer)}</MdPill>
+                        {whtRate(customer) && <span className="cu-pct">{whtRate(customer)}</span>}
+                      </span>
+                    </MdKv>
+                    <MdKv label="Free Trade Zone"><MdPill tone="neutral">{customer.freeTradeZone ? "Yes" : "No"}</MdPill></MdKv>
+                    <MdKv label="Receivable Account" verified>
+                      <span className="cu-accts">
+                        {(customer.accts || []).map((a) => (
+                          <span key={a} className="cu-inline">
+                            <MdAccount code={a} name={COA_BY_CODE[a]?.name} />
+                            {customer.accts.length > 1 && a === customer.defaultAcct && <MdPill tone="info" size="sm">Default</MdPill>}
                           </span>
-                        </button>
-                        {open && <VersionSnapshot data={ver.data} reason={ver.reason} />}
-                      </div>
+                        ))}
+                      </span>
+                    </MdKv>
+                  </>
+                )}
+              />
+            </MdCard>
+
+            {/* Receiving account — our own house account, kept from the prototype.
+                Logged, not approval-gated (it's ours, not the customer's). */}
+            <MdCard
+              title="Receiving Account"
+              sub="The company account this customer pays into."
+              actions={canApprove && (
+                <button type="button" className="md-btn outline sm" onClick={() => setBankForm({ name: "", branch: "", acc: "", holder: "", ...(customer.company_bank || {}) })}>
+                  {customer.company_bank ? "Change" : "Set account"}
+                </button>
+              )}
+            >
+              {customer.company_bank ? (
+                <MdRowBox icon="bank" side={<span>a/n {customer.company_bank.holder || "-"}</span>}>
+                  <b>{customer.company_bank.name}</b>
+                  {customer.company_bank.branch && <span className="muted">{customer.company_bank.branch}</span>}
+                  <span className="sep" />
+                  <span className="md-mono">{maskAcc(customer.company_bank.acc)}</span>
+                </MdRowBox>
+              ) : <span className="muted">-</span>}
+            </MdCard>
+
+            <MdCard title="Attachment">
+              {(customer.attachments || []).length ? (
+                ["company_profile", "other"].map((kind) => {
+                  const files = customer.attachments.filter((a) => (a.kind || "other") === kind);
+                  if (!files.length) return null;
+                  return (
+                    <div key={kind} className="cu-attach-group">
+                      <div className="cu-attach-lbl">{kind === "company_profile" ? "Company Profile" : "Others"}</div>
+                      {files.map((f) => (
+                        <MdRowBox key={f.name} icon="file">
+                          <span>{f.name}</span>{f.size && <span className="md-file-size">• {f.size}</span>}
+                        </MdRowBox>
+                      ))}
+                    </div>
+                  );
+                })
+              ) : <span className="muted">-</span>}
+            </MdCard>
+
+            <MdCard title="Internal Note">
+              <div className="cu-note">{customer.notes || "-"}</div>
+            </MdCard>
+          </>
+        )}
+
+        {tab === "invoices" && (
+          <MdCard title="Invoice History">
+            {invs.length === 0 ? (
+              <MdEmpty icon="bill" title="No invoice yet" body="Invoices for this customer will appear here." />
+            ) : (
+              <table className="md-mini-table cu-hist">
+                <thead>
+                  <tr><th>Reference</th><th>Invoice Date</th><th>Journal Status</th><th>Payment Status</th><th className="num">Total (IDR)</th><th aria-label="Open" /></tr>
+                </thead>
+                <tbody>
+                  {invs.map((inv) => {
+                    const ws = workflowStatus(inv);
+                    const pm = payMeta(inv);
+                    return (
+                      <tr key={inv.id} className="click" onClick={() => navigate(`/invoices/${inv.id}`)}>
+                        <td>
+                          <div className="md-mono">{displayNo(inv)}</div>
+                          {inv.custPO && <div className="cu-sub">Customer PO: {inv.custPO}</div>}
+                        </td>
+                        <td>{fmtDate(inv.date)}</td>
+                        <td><MdPill tone={JOURNAL_PILL[ws] || "neutral"}>{STATUS_LABEL[ws] || ws}</MdPill></td>
+                        <td>{pm ? <span className={`md-dot ${pm.tone}`}>{pm.label}</span> : <span className="muted">-</span>}</td>
+                        <td className="num">{mdIdr(inv.total || 0, { currency: "" })}</td>
+                        <td className="cu-open"><OpenIcon /></td>
+                      </tr>
                     );
                   })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── ACTIVITY ────────────────────────────────────────────── */}
-        {tab === "activity" && (
-          <div className="vd-body">
-            <div className="vd-card">
-              <div className="vd-card-title">Change Log</div>
-              {log.length === 0 ? (
-                <div className="vd-empty">No changes recorded in this session. Status changes, approvals, and credit holds will appear here.</div>
-              ) : (
-                <ul className="vd-log">
-                  {log.map((e, i) => (
-                    <li className="vd-log-item" key={i}>
-                      <span className="vd-log-dot" />
-                      <div className="vd-log-body">
-                        <div className="vd-log-action">{e.action} <span className="vd-log-detail">{e.detail}</span></div>
-                        <div className="vd-log-meta">{e.actor} · {formatDate(e.ts.slice(0, 10))}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── Confirmation modal (Deactivate / Credit hold / Reject) ── */}
-      {dialog && (
-        <div className="vd-modal-overlay" onClick={closeDialog}>
-          <div className="vd-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="vd-modal-title">{dialog.title}</div>
-            <div className="vd-modal-body">{dialog.body}</div>
-            {dialog.reasonRequired && (
-              <textarea
-                className="vd-modal-reason"
-                rows={3}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder={dialog.reasonPlaceholder}
-                autoFocus
-              />
+                </tbody>
+              </table>
             )}
-            <div className="vd-modal-actions">
-              <button className="vd-btn" onClick={closeDialog}>Cancel</button>
-              <button
-                className={`vd-btn ${dialog.danger ? "danger" : "primary"}`}
-                onClick={confirmDialog}
-                disabled={dialog.reasonRequired && reason.trim().length < 10}
-              >
-                {dialog.confirmLabel}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </MdCard>
+        )}
 
-      {/* ── Change receiving account modal (our own account — logged) ── */}
-      {bankOpen && (
-        <div className="vd-modal-overlay" onClick={() => setBankOpen(false)}>
-          <div className="vd-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="vd-modal-title">{customer.company_bank ? "Change receiving account" : "Set receiving account"}</div>
-            <div className="vd-modal-body">
-              The company account this customer's invoices are paid <strong>into</strong>. This is our own account — the change is logged but doesn't require approval.
-            </div>
-            <div className="vd-bank-form">
-              <label>Bank name</label>
-              <input value={bankForm.name} onChange={(e) => setBankForm({ ...bankForm, name: e.target.value })} placeholder="BCA / Mandiri / BNI…" autoFocus />
-              <div className="vd-bank-grid">
-                <div>
-                  <label>Branch</label>
-                  <input value={bankForm.branch} onChange={(e) => setBankForm({ ...bankForm, branch: e.target.value })} placeholder="KCU Sudirman" />
-                </div>
-                <div>
-                  <label>Account number</label>
-                  <input value={bankForm.acc} onChange={(e) => setBankForm({ ...bankForm, acc: e.target.value })} placeholder="123-456-7890" style={{ fontFamily: "var(--font-mono)" }} />
-                </div>
-              </div>
-              <label>Account holder</label>
-              <input value={bankForm.holder} onChange={(e) => setBankForm({ ...bankForm, holder: e.target.value })} placeholder="Registered account name" />
-            </div>
-            <div className="vd-modal-actions">
-              <button className="vd-btn" onClick={() => setBankOpen(false)}>Cancel</button>
-              <button className="vd-btn primary" onClick={saveBank} disabled={!bankForm.name.trim() || digitsOnly(bankForm.acc).length < 4}>Save account</button>
-            </div>
+        {tab === "payments" && (
+          <MdCard title="Payment History">
+            {payGroups.length === 0 ? (
+              <MdEmpty icon="card" title="No transactions yet" body="Payments received from this customer will appear here." />
+            ) : (
+              <table className="md-mini-table cu-hist">
+                <thead>
+                  <tr><th style={{ width: 28 }} /><th>Reference</th><th>Payment Status</th><th>Payment Date</th><th>Company Bank Account</th><th className="num">Payment Amount (IDR)</th><th className="num">Outstanding (IDR)</th><th aria-label="Open" /></tr>
+                </thead>
+                <tbody>
+                  {payGroups.map(({ inv, pays, outstanding: left }) => {
+                    const open = !closedGroups.has(inv.id);
+                    const pm = payMeta(inv);
+                    const bank = customer.company_bank;
+                    return [
+                      <tr key={inv.id} className="cu-group">
+                        <td>
+                          <button type="button" className="cu-caret" aria-expanded={open} aria-label={open ? "Collapse" : "Expand"}
+                            onClick={() => setClosedGroups((s) => { const n = new Set(s); if (n.has(inv.id)) n.delete(inv.id); else n.add(inv.id); return n; })}>
+                            <MdIcon name={open ? "chevronUp" : "chevron"} size="sm" />
+                          </button>
+                        </td>
+                        <td><div className="md-mono">{displayNo(inv)}</div></td>
+                        <td>{pm && <span className={`md-dot ${pm.label === "Paid" ? "success" : "warning"}`}>{pm.label === "Paid" ? "Paid" : "Partial Paid"}</span>}</td>
+                        <td /><td /><td />
+                        <td className="num">{mdIdr(left, { currency: "" })}</td>
+                        <td />
+                      </tr>,
+                      ...(open ? pays.map((p) => (
+                        <tr key={p.key} className="click" onClick={() => navigate(`/invoices/${inv.id}`)}>
+                          <td />
+                          <td className="md-mono">{p.ref}</td>
+                          <td />
+                          <td>{fmtDate(p.date)}</td>
+                          <td>
+                            {bank ? (
+                              <>
+                                <div>{bank.name} <span className="md-mono">{maskAcc(bank.acc)}</span></div>
+                                <div className="cu-sub">a/n {bank.holder || "-"}</div>
+                              </>
+                            ) : <span className="muted">-</span>}
+                          </td>
+                          <td className="num">
+                            {mdIdr(p.amount, { currency: "" })}
+                            <div><span className={`md-tag ${p.reconciled ? "cu-tag-strategic" : "warning"}`}>{p.reconciled ? "Reconciled" : "Not Reconciled"}</span></div>
+                          </td>
+                          <td />
+                          <td className="cu-open"><OpenIcon /></td>
+                        </tr>
+                      )) : []),
+                    ];
+                  })}
+                </tbody>
+              </table>
+            )}
+          </MdCard>
+        )}
+
+        {tab === "versions" && (
+          <VersionsTab
+            customer={customer}
+            vlist={vlist}
+            pending={awaitingApproval}
+            openVer={openVer}
+            setOpenVer={setOpenVer}
+            snapVer={snapVer}
+            setSnapVer={setSnapVer}
+          />
+        )}
+
+        {tab === "audit" && (
+          <MdCard title="Audit Trail">
+            <MdTimeline items={auditItems(log, vlist)} />
+          </MdCard>
+        )}
+      </MdDetailPage>
+
+      {/* ── Dialogs (production copy) ── */}
+      {dialog === "inactive" && (
+        <ReasonModal
+          title="Make this customer inactive?"
+          body="Once it's inactivated, your team won't be able to create new invoices for this customer. Invoices already created stay active and can still be paid, and you can reactivate the customer anytime."
+          label="Reason For Inactivating" placeholder="Put a reason for inactivating…"
+          reason={reason} setReason={setReason} confirmLabel="Make Inactive"
+          onClose={() => setDialog(null)} onConfirm={confirm} disabled={!reason.trim()}
+        />
+      )}
+      {dialog === "reject" && (
+        <ReasonModal
+          title="Reject this customer?"
+          body="The customer will be sent back to the person who submitted it. Your reason will help them fix what's needed and resubmit."
+          label="Reason For Rejecting" placeholder="Explain what needs to be fixed before resubmitting…"
+          reason={reason} setReason={setReason} confirmLabel="Reject"
+          onClose={() => setDialog(null)} onConfirm={confirm} disabled={!reason.trim()}
+        />
+      )}
+      {dialog === "hold" && (
+        <ReasonModal
+          title={`Place ${name} on credit hold?`}
+          body="No new invoices should be issued until the hold is released. Use it for over-limit exposure, bad-debt risk, or an open dispute."
+          label="Reason For Credit Hold" placeholder="e.g. AR far exceeds the credit limit — pausing new orders until paid down"
+          reason={reason} setReason={setReason} confirmLabel="Place on Hold" hint="At least 10 characters."
+          onClose={() => setDialog(null)} onConfirm={confirm} disabled={reason.trim().length < 10}
+        />
+      )}
+      {dialog === "approve" && (
+        <MdModal title="Approve this customer?" onClose={() => setDialog(null)} actions={(
+          <>
+            <button type="button" className="md-btn outline" onClick={() => setDialog(null)}>Cancel</button>
+            <button type="button" className="md-btn primary" onClick={confirm}><MdIcon name="check" /> Approve</button>
+          </>
+        )}>
+          <p>{hasPendingChange
+            ? "The changed details become the customer's new approved version. Invoices posted before stay on the version they used."
+            : "The customer's details are signed off and its invoices can be posted."}</p>
+        </MdModal>
+      )}
+      {dialog === "delete" && (
+        <MdModal title="Delete this customer?" onClose={() => setDialog(null)} actions={(
+          <>
+            <button type="button" className="md-btn outline" onClick={() => setDialog(null)}>Cancel</button>
+            <button type="button" className="md-btn danger-solid" onClick={confirm}>Delete Customer</button>
+          </>
+        )}>
+          <p>This customer will be permanently removed from your list. This can't be undone.</p>
+        </MdModal>
+      )}
+      {bankForm && (
+        <MdModal title={customer.company_bank ? "Change receiving account" : "Set receiving account"} onClose={() => setBankForm(null)} actions={(
+          <>
+            <button type="button" className="md-btn outline" onClick={() => setBankForm(null)}>Cancel</button>
+            <button type="button" className="md-btn primary" disabled={!bankForm.name.trim() || digitsOnly(bankForm.acc).length < 4} onClick={saveBank}>Save account</button>
+          </>
+        )}>
+          <p>The company account this customer's invoices are paid <b>into</b>. It's our own account, so the change is logged but doesn't need approval.</p>
+          <div className="cu-modal-grid">
+            <label className="md-field"><span className="md-label">Bank name</span><input className="md-input" value={bankForm.name} onChange={(e) => setBankForm({ ...bankForm, name: e.target.value })} placeholder="BCA / Mandiri / BNI…" autoFocus /></label>
+            <label className="md-field"><span className="md-label">Branch</span><input className="md-input" value={bankForm.branch} onChange={(e) => setBankForm({ ...bankForm, branch: e.target.value })} placeholder="KCU Sudirman" /></label>
+            <label className="md-field"><span className="md-label">Account number</span><input className="md-input mono" value={bankForm.acc} onChange={(e) => setBankForm({ ...bankForm, acc: e.target.value })} placeholder="123-456-7890" /></label>
+            <label className="md-field"><span className="md-label">Account holder</span><input className="md-input" value={bankForm.holder} onChange={(e) => setBankForm({ ...bankForm, holder: e.target.value })} placeholder="Registered account name" /></label>
           </div>
-        </div>
+        </MdModal>
       )}
 
       {toast && <div className="toast show">{toast}</div>}
-    </div>
+    </>
   );
 }
 
-function Row({ l, v, mono, gated }) {
+// "Open" mark on history rows (the kit has no external-link icon).
+function OpenIcon() {
   return (
-    <div className="vd-row">
-      <span className="vd-row-lbl">
-        {l}
-        {gated && <span className="vd-gate" title="Changing this field requires manager approval">⚷</span>}
-      </span>
-      <span className={`vd-row-val${mono ? " mono" : ""}`}>{v}</span>
-    </div>
+    <svg className="md-ic cu-open-ic" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
   );
 }
 
-// Human labels for changed-field keys shown on a version row.
-const VER_FIELD_LABEL = {
-  code: "Code", name: "Display name", legalName: "Legal name", type: "Entity type",
-  address: "Billing address", shippingAddress: "Shipping address",
-  npwp: "NPWP/NIK", pph: "Withholding", pph21Rate: "PPh 21 rate",
-  top: "Payment terms", currency: "Currency", creditLimit: "Credit limit",
-  accts: "AR accounts", defaultAcct: "Default AR account",
-  company_bank: "Receiving account", contacts: "Contacts", notes: "Notes",
-  relationship_tier: "Relationship tier", relationship_tier_note: "Tier note",
-  status: "Lifecycle", approval: "Approval",
-};
-
-// Read-only full record of a frozen version — mirrors the Details tab layout.
-function VersionSnapshot({ data, reason }) {
-  const c = data.company_bank;
-  const primary = data.contacts?.[0];
+function ReasonModal({ title, body, label, placeholder, reason, setReason, confirmLabel, onClose, onConfirm, disabled, hint }) {
   return (
-    <div className="vd-ver-snap">
-      {reason && <div className="vd-ver-reason">Reason: {reason}</div>}
-      <div className="vd-ver-grp">Identity</div>
-      <Row l="Customer code" v={data.code} mono />
-      <Row l="Legal name" v={data.legalName || data.name} />
-      <Row l="Entity type" v={TYPE_LABEL[data.type] || data.type} />
-      <Row l="Billing address" v={data.address || "—"} />
-      <Row l="Shipping address" v={shipToLabel(data)} />
-      <Row l="Relationship tier" v={TIER_LABEL[data.relationship_tier] || "Standard"} />
-      <div className="vd-ver-grp">Tax &amp; Compliance</div>
-      <Row l={data.type === "individu" ? "NIK / NPWP" : "NPWP"} v={data.npwp || "—"} mono />
-      {data.pph === "pph21" && (
-        <Row l="PPh 21 rate" v={data.pph21Rate != null ? `${data.pph21Rate}%` : "— not set"} />
+    <MdModal title={title} onClose={onClose} actions={(
+      <>
+        <button type="button" className="md-btn outline" onClick={onClose}>Cancel</button>
+        <button type="button" className="md-btn danger-solid" disabled={disabled} onClick={onConfirm}>{confirmLabel}</button>
+      </>
+    )}>
+      <p>{body}</p>
+      <div className="md-field">
+        <label className="md-label" htmlFor="cu-reason">{label}</label>
+        <textarea id="cu-reason" className="md-textarea" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} autoFocus />
+        <div className="cu-modal-foot">
+          {hint ? <span className="md-hint">{hint}</span> : <span />}
+          <span className="md-counter">{reason.length}/300</span>
+        </div>
+      </div>
+    </MdModal>
+  );
+}
+
+// Contact card: the company's own lines, then each contact person (production).
+function ContactCard({ customer }) {
+  const people = (customer.contacts || []).filter((c) => c.name);
+  const primary = people[0];
+  // Seed customers carry no company lines — fall back to the finance inbox /
+  // primary contact so the Company Contact row is never empty.
+  const email = customer.companyEmail || primary?.emailFin || "";
+  const phone = customer.companyPhone || "";
+  const mobile = customer.companyMobile || "";
+  const hasCompany = email || phone || mobile;
+  return (
+    <MdCard title="Contact">
+      {!hasCompany && !people.length && <span className="muted">-</span>}
+      {hasCompany && (
+        <MdRowBox icon="building" side={(
+          <>
+            {email && <span className="cu-inline"><MdIcon name="mail" size="sm" /> {email}</span>}
+            {phone && <><span className="sep" /><span className="cu-inline md-mono"><MdIcon name="phone" size="sm" /> {phone}</span></>}
+            {mobile && <><span className="sep" /><span className={`cu-inline md-mono${customer.companyMobileWa ? " cu-wa" : ""}`} title={customer.companyMobileWa ? "Also WhatsApp" : undefined}><MdIcon name="mobile" size="sm" /> {mobile}</span></>}
+          </>
+        )}>
+          <b>Company Contact</b>
+        </MdRowBox>
       )}
-      <Row l="Withholding" v={whtLabel(data)} />
-      <div className="vd-ver-grp">Credit &amp; Terms</div>
-      <Row l="Payment terms" v={termLabel(data.top)} />
-      <Row l="Credit limit" v={data.creditLimit > 0 ? formatRupiah(data.creditLimit) : "—"} />
-      <Row l="AR accounts" v={(data.accts || []).map((a) => arAcctLabel(a)).join(" · ") || "—"} />
-      <Row l="Default AR account" v={(data.defaultAcct ? arAcctLabel(data.defaultAcct) : "—")} />
-      <Row l="Currency" v={data.currency || "IDR"} />
-      <div className="vd-ver-grp">Receiving Account</div>
-      <Row l="Company receiving account (paid into)" v={c ? `${c.name}${c.branch ? ` — ${c.branch}` : ""} · ${bankAcc(c.acc)} · a/n ${c.holder || "—"}` : "—"} />
-      <div className="vd-ver-grp">Primary Contact</div>
-      <Row l="Name" v={primary?.name || "—"} />
-      <Row l="Role" v={primary?.title || "—"} />
-      <Row l="Email" v={primary?.email || "—"} />
-      <Row l="Phone" v={primary?.phone || "—"} mono />
-      <div className="vd-ver-grp">Internal Notes</div>
-      <div className="vd-ver-notes">{data.notes || "—"}</div>
-    </div>
+      {people.map((p, i) => (
+        <MdRowBox key={`${p.name}-${i}`} icon="user" side={(
+          <>
+            {p.email && <span className="cu-inline"><MdIcon name="mail" size="sm" /> {p.email}</span>}
+            {p.phone && <><span className="sep" /><span className={`cu-inline md-mono${p.waSame ? " cu-wa" : ""}`} title={p.waSame ? "Also WhatsApp" : undefined}><MdIcon name="phone" size="sm" /> {p.phone}</span></>}
+          </>
+        )}>
+          <b>Contact Person</b>
+          <span className="sep" />
+          <span>{p.name}</span>
+          {p.title && p.title !== "—" && <span className="muted">({p.title})</span>}
+        </MdRowBox>
+      ))}
+    </MdCard>
   );
+}
+
+// Versions tab (production): one card per version, newest first. A pending
+// change on an approved customer shows on top as "Pending Approval", diffed
+// against the current approved version. Expand → changed fields (old → new)
+// + "Show full snapshot".
+const SNAP_FIELDS = ["code", "legalName", "type", "partyType", "npwp", "address", "shippingAddress", "top", "currency", "creditLimit", "pph", "pph21Rate", "freeTradeZone", "accts", "defaultAcct", "relationship_tier", "notes"];
+function diffOf(prev, next) {
+  if (!prev) return [];
+  return SNAP_FIELDS.concat(["contacts", "attachments", "companyEmail", "companyPhone", "companyMobile", "company_bank"])
+    .filter((k) => JSON.stringify(prev[k] ?? null) !== JSON.stringify(next[k] ?? null))
+    .map((k) => ({ field: k, from: prev[k], to: next[k] }));
+}
+
+function VersionsTab({ customer, vlist, pending, openVer, setOpenVer, snapVer, setSnapVer }) {
+  const cards = [];
+  if (pending) {
+    const prev = vlist[0]?.data;
+    cards.push({
+      key: "pending", id: vlist.length ? `${customer.code}·v${vlist.length + 1}` : `${customer.code}·v1`,
+      pill: <MdPill tone="warning">Pending Approval</MdPill>,
+      meta: prev ? <><b>{diffOf(prev, customer).length} changes</b> <span className="muted">from {vlist[0].versionId}</span></> : "Awaiting its first approval",
+      changes: diffOf(prev, customer), data: customer,
+    });
+  }
+  vlist.forEach((v, i) => {
+    const prev = vlist[i + 1]?.data;
+    const changes = prev ? diffOf(prev, v.data) : [];
+    cards.push({
+      key: v.versionId, id: v.versionId,
+      pill: i === 0 ? <MdPill tone="success">Current</MdPill> : (v.version === 1 ? <MdPill tone="neutral">Initial Version</MdPill> : null),
+      meta: (
+        <>
+          {prev && <><b>{changes.length} changes</b> <span className="muted">from {vlist[i + 1].versionId}</span><span className="cu-dotsep" /></>}
+          Approved {formatDateEn(v.approvedAt)}{v.approvedBy ? ` by ${v.approvedBy}` : ""}
+        </>
+      ),
+      changes, data: v.data, reason: v.reason,
+    });
+  });
+  if (!cards.length) {
+    return <MdCard><MdEmpty icon="file" title="No versions yet" body="A version is saved each time this customer is approved." /></MdCard>;
+  }
+  const toggle = (k) => setOpenVer((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  return cards.map((c) => {
+    const open = openVer.has(c.key);
+    return (
+      <section key={c.key} className="md-card cu-ver">
+        <button type="button" className="cu-ver-head" aria-expanded={open} onClick={() => toggle(c.key)}>
+          <span className="md-mono cu-ver-id">{c.id}</span>
+          {c.pill}
+          <MdIcon name={open ? "chevronUp" : "chevron"} className="cu-ver-caret" />
+        </button>
+        <div className="cu-ver-meta">{c.meta}</div>
+        {open && (
+          <div className="cu-ver-body">
+            {c.reason && <div className="cu-sub">Reason: {c.reason}</div>}
+            {c.changes.length > 0 && c.changes.map((ch) => <ChangeLine key={ch.field} {...ch} />)}
+            <button type="button" className="md-link" onClick={() => setSnapVer(snapVer === c.key ? null : c.key)}>
+              {snapVer === c.key ? "Hide full snapshot" : "Show full snapshot"} <MdIcon name={snapVer === c.key ? "chevronUp" : "chevron"} size="sm" />
+            </button>
+            {snapVer === c.key && (
+              <div className="cu-snap">
+                <MdKvGrid
+                  left={SNAP_FIELDS.slice(0, 9).map((k) => <MdKv key={k} label={ALL_LABELS[k] || k} value={fieldValue(k, c.data[k])} />)}
+                  right={SNAP_FIELDS.slice(9).map((k) => <MdKv key={k} label={ALL_LABELS[k] || k} value={fieldValue(k, c.data[k])} />)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  });
+}
+
+// Audit Trail: the session change log, plus the approvals that came with the
+// seed (imported records) so the trail is never empty for an approved customer.
+function auditItems(log, vlist) {
+  const tone = (a) => (/reject|inactive|hold/i.test(a) ? "danger" : /approved|reactivat|released/i.test(a) ? "success" : /pending|submitted|sensitive/i.test(a) ? "warning" : "info");
+  const items = log.map((e, i) => ({
+    key: `l${i}`,
+    title: e.action,
+    tone: tone(e.action),
+    meta: `by ${e.actor || "—"} • ${fmtTs(e.ts)}`,
+    body: (e.changes?.length || e.detail) ? (
+      <>
+        {e.changes?.length ? e.changes.map((ch) => <ChangeLine key={ch.field} {...ch} />) : <span>{e.detail}</span>}
+      </>
+    ) : null,
+  }));
+  vlist
+    .filter((v) => !log.some((e) => (e.detail || "").includes(v.versionId)))
+    .forEach((v) => items.push({ key: v.versionId, title: v.version === 1 ? "Approved customer" : `Approved changes (${v.versionId})`, tone: "success", meta: `by ${v.approvedBy || "—"} • ${fmtDate(v.approvedAt)}` }));
+  return items;
 }

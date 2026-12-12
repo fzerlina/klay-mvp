@@ -1,0 +1,12 @@
+/* LineLinkPicker — Items / Assets picker on payables lines. Reuses the bill
+   form's popover (bc-pop) and adds the scope switch. Prefix: llp- */
+.llp-pop{z-index:120;max-height:380px;display:flex;flex-direction:column}
+.llp-pop .bc-pop-list{flex:1;min-height:0;overflow-y:auto}
+.llp-scope{display:flex;gap:4px;padding:8px 8px 4px;border-bottom:1px solid var(--color-border-default)}
+.llp-scope button{height:24px;padding:0 10px;border:1px solid var(--color-border-default);border-radius:999px;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:11px;color:var(--color-text-secondary);cursor:pointer}
+.llp-scope button.on{border-color:var(--color-action-subtle);background:var(--color-action-wash);color:var(--color-action)}
+.llp-link{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11px;color:var(--color-text-tertiary)}
+.llp-link a,.llp-link button{padding:0;border:none;background:none;font:inherit;color:var(--color-action);cursor:pointer;text-decoration:none}
+.llp-link a:hover,.llp-link button:hover{text-decoration:underline}
+.llp-link .llp-tag{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:var(--radius-sm);background:var(--color-surface-sunken-dark);color:var(--color-text-secondary);font-size:10px;font-weight:500}
+.llp-link .llp-tag.asset{background:var(--color-warning-surface);color:var(--color-warning-text)}

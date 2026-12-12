@@ -2,6 +2,12 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useRequests } from "../state/RequestsContext";
 import { useVendors } from "../state/VendorsContext";
+import { useItems, isUsableInBills } from "../state/ItemsContext";
+import { isServiceItem } from "../data/seed/items";
+import { useAssets } from "../state/AssetsContext";
+import LineLinkPicker from "../components/LineLinkPicker";
+import LineLinkTag from "../components/LineLinkTag";
+import { itemLink, assetLink } from "../lib/lineLinks";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useApprovalWorkflows } from "../state/ApprovalWorkflowsContext";
 import { DIM_BY_KEY } from "../data/seed/dimensions";
@@ -69,6 +75,8 @@ export default function RequestFormPage() {
   const [params] = useSearchParams();
   const { requests, requestById, createRequest, saveRequest, categories } = useRequests();
   const { vendors } = useVendors();
+  const { items: catalogue } = useItems();
+  const { assets: registerAssets } = useAssets();
   const { user } = useCurrentUser();
   const { workflows } = useApprovalWorkflows();
   const editing = id ? requestById(id) : null;
@@ -103,6 +111,31 @@ export default function RequestFormPage() {
   const dupes = isExpense ? duplicateLines({ ...draft, id: editing?.id }, requests) : [];
 
   const patchLine = (lid, p) => setLines((ls) => ls.map((l) => (l.id === lid ? { ...l, ...p } : l)));
+
+  // Master Data link (12 Dec 2026): a purchase line can name an Item (fills
+  // unit, type and the purchase price as the estimate) or an Asset (a new asset
+  // of a category, or more cost on an existing one). The link carries on to the
+  // PO and the bill. Free text stays fine for one-off buys.
+  const activeItems = useMemo(() => catalogue.filter(isUsableInBills).sort((a, b) => a.name.localeCompare(b.name)), [catalogue]);
+  const pickItem = (lid, it) => {
+    const cur = lines.find((l) => l.id === lid);
+    patchLine(lid, {
+      ...itemLink(it), desc: it.name, unit: it.primary_unit || cur?.unit || "",
+      lineType: isServiceItem(it) ? "service" : "goods",
+      ...(Number(cur?.price) > 0 ? {} : { price: Number(it.purchase_price) || 0 }),
+    });
+  };
+  const pickAsset = (lid, link) => {
+    const cur = lines.find((l) => l.id === lid);
+    const asset = link.assetId ? registerAssets.find((a) => a.id === link.assetId) : null;
+    patchLine(lid, { ...assetLink(link), lineType: "goods", ...(asset && (!cur?.desc || cur?.itemId || asset.name.toLowerCase().includes(cur.desc.trim().toLowerCase())) ? { desc: asset.name } : {}) });
+  };
+  // Typing keeps an asset link (the text names the asset) but drops an item
+  // link (the text was the item's name).
+  const typeDesc = (lid, text) => {
+    const cur = lines.find((l) => l.id === lid);
+    patchLine(lid, { desc: text, ...(cur?.itemId ? { itemId: undefined } : {}) });
+  };
 
   // ── Expense: warnings per line ──
   // A merchant that's a vendor withholding PPh 23 should send its invoice as
@@ -355,12 +388,23 @@ export default function RequestFormPage() {
                       <tbody>
                         {lines.map((l, i) => (
                           <tr key={l.id}>
-                            <td className={bad(!l.desc).trim()}><input className="bc-input" type="text" placeholder="What's to be bought" value={l.desc} onChange={(e) => patchLine(l.id, { desc: e.target.value })} aria-label={`Line ${i + 1} description`} /></td>
+                            <td className={bad(!l.desc).trim()}>
+                              <LineLinkPicker value={l.desc} link={l} items={activeItems} assets={registerAssets}
+                                onText={(v) => typeDesc(l.id, v)} onPickItem={(it) => pickItem(l.id, it)} onPickAsset={(lk) => pickAsset(l.id, lk)}
+                                placeholder="Pick an item or asset, or describe it" ariaLabel={`Line ${i + 1} item or description`} invalid={showErrors && !l.desc} />
+                              <LineLinkTag line={l} />
+                            </td>
                             <td>
-                              <div className="pof-kind" role="group" aria-label={`Line ${i + 1} type`}>
-                                <button type="button" className={l.lineType !== "service" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "goods" })}>Goods</button>
-                                <button type="button" className={l.lineType === "service" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "service" })}>Service</button>
-                              </div>
+                              {/* Type comes from what the line links to: an item's type, and an
+                                  asset is always goods. Only a free-text line picks it. */}
+                              {l.itemId || l.assetId || l.assetCategory ? (
+                                <span className={`pod-type-tag ${l.lineType === "service" ? "service" : "goods"}`} title={l.itemId ? "From the item's type" : "An asset is goods"} aria-label={`Line ${i + 1} type`}>{l.lineType === "service" ? "Service" : "Goods"}</span>
+                              ) : (
+                                <div className="pof-kind" role="group" aria-label={`Line ${i + 1} type`}>
+                                  <button type="button" className={l.lineType !== "service" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "goods" })}>Goods</button>
+                                  <button type="button" className={l.lineType === "service" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "service" })}>Service</button>
+                                </div>
+                              )}
                             </td>
                             <td className={bad(!(Number(l.qty) > 0)).trim()}><input className="bc-input bc-num" type="text" inputMode="decimal" value={l.qty} onChange={(e) => patchLine(l.id, { qty: e.target.value.replace(/[^\d.]/g, "") })} aria-label={`Line ${i + 1} quantity`} /></td>
                             <td><input className="bc-input" type="text" placeholder="pcs" value={l.unit} onChange={(e) => patchLine(l.id, { unit: e.target.value })} aria-label={`Line ${i + 1} unit`} /></td>

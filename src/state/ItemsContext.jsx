@@ -46,6 +46,10 @@ const VERSIONED_FIELDS = [
   "sku", "name", "description", "item_type", "category",
   "primary_unit", "unit_kind", "secondary_unit", "conversion_type", "conversion_ratio", "precision",
   "purchase_price", "sales_price", "tax_code",
+  // Production "Price & Tax Default" (Figma Item Master, 12 Dec 2026): the
+  // sales price currency and a reference cost price. Cost price values no
+  // stock — the Inventory Sub-Ledger does — it only pre-fills opening stock.
+  "cost_price", "sales_currency",
   "lifecycle",
 ];
 export const VER_FIELD_LABEL = {
@@ -53,8 +57,9 @@ export const VER_FIELD_LABEL = {
   item_type: "Item type", category: "Category",
   primary_unit: "Primary unit", unit_kind: "Unit kind", secondary_unit: "Secondary unit",
   conversion_type: "Conversion type", conversion_ratio: "Conversion ratio", precision: "Precision",
-  purchase_price: "Purchase price", sales_price: "Sales price", tax_code: "Tax treatment",
-  lifecycle: "Lifecycle",
+  purchase_price: "Purchase price", sales_price: "Sales price", tax_code: "Tax default",
+  cost_price: "Cost price", sales_currency: "Sales price currency",
+  lifecycle: "Lifecycle", opening_draft: "Opening stock (waiting)",
 };
 
 function snapshotData(item) {
@@ -124,10 +129,12 @@ export function ItemsProvider({ children }) {
   // In-session change log — itemId → [{date, actor, action, detail}], newest first.
   const [changeLog, setChangeLog] = useState({});
 
-  const logEvent = useCallback((id, action, detail, actor) => {
+  // `changes` ([{field, from, to}]) lets the Audit Trail show old → new values
+  // the way production does (12 Dec 2026); older callers simply omit it.
+  const logEvent = useCallback((id, action, detail, actor, changes) => {
     setChangeLog((prev) => ({
       ...prev,
-      [id]: [{ date: today(), actor: actor || "—", action, detail: detail || "" }, ...(prev[id] || [])],
+      [id]: [{ date: today(), actor: actor || "—", action, detail: detail || "", ...(changes ? { changes } : {}) }, ...(prev[id] || [])],
     }));
   }, []);
 
@@ -164,6 +171,8 @@ export function ItemsProvider({ children }) {
     // system is a financial event that needs a posted journal entry, so it is
     // recorded as a movement in the Inventory Sub-Ledger — never typed into a
     // "new item" form, where it would silently become quantity × a typed cost.
+    // `cost_price` below is production's reference "Cost Price": it pre-fills
+    // the opening unit cost on the form and values nothing by itself.
     const record = {
       id,
       sku,
@@ -177,18 +186,25 @@ export function ItemsProvider({ children }) {
       conversion_type:  item_type === "service" ? null : (draft.conversion_type ?? null),
       conversion_ratio: item_type === "service" ? null : (draft.conversion_ratio ?? null),
       precision:        item_type === "service" ? 0    : (draft.precision ?? 0),
-      // Active on save, usable on a bill immediately.
-      lifecycle: "active",
+      // Active on save, usable on a bill immediately. Production's "Save as a
+      // Draft" (12 Dec 2026) is the one way to land a Draft from the form: an
+      // unfinished record, not selectable on documents until it is saved.
+      lifecycle: draft.lifecycle === "draft" ? "draft" : "active",
       current_version: 1,
       tax_code: draft.tax_code || "ppn_masukan",
       updated: today(),
       notes: draft.notes?.trim() || "",
       ...(draft.purchase_price != null ? { purchase_price: Number(draft.purchase_price) } : {}),
       ...(draft.sales_price != null ? { sales_price: Number(draft.sales_price) } : {}),
+      ...(draft.cost_price != null ? { cost_price: Number(draft.cost_price) } : {}),
+      sales_currency: draft.sales_currency || "IDR",
+      // A Draft can't hold stock yet, so the opening lines typed on the form
+      // wait here and become opening-balance movements when it is saved.
+      ...(draft.opening_draft?.length ? { opening_draft: draft.opening_draft } : {}),
     };
     setItems((prev) => [record, ...prev]);
     pushVersion(record, { origin: "created", by: draft.actor, reason: "Item created" });
-    logEvent(id, "Created", "Active on creation", draft.actor);
+    logEvent(id, "Created", record.lifecycle === "draft" ? "Saved as a draft" : "Active on creation", draft.actor);
     return record;
   }, [items, logEvent, pushVersion]);
 
@@ -216,17 +232,20 @@ export function ItemsProvider({ children }) {
         changedFields: versioned,
       });
     }
-    logEvent(id, "Item updated", changed.map((k) => VER_FIELD_LABEL[k] || k).join(", "), meta.actor);
+    logEvent(id, "Item updated", changed.map((k) => VER_FIELD_LABEL[k] || k).join(", "), meta.actor,
+      changed.filter((k) => VER_FIELD_LABEL[k]).map((k) => ({ field: k, from: item[k] ?? null, to: patch[k] ?? null })));
     return { changed, versioned };
   }, [items, logEvent, pushVersion]);
 
   // Bring an imported Draft live once someone has finished the record off. A
   // completion step, not a sign-off — the person doing it is usually the person
   // who tidied the import, and there is no rule against that.
+  // `meta.patch` rides along in the same write (e.g. clearing a Draft's
+  // waiting opening lines once they are recorded), so two updates can't race.
   const activateItem = useCallback((id, meta = {}) => {
     const item = items.find((it) => it.id === id);
     if (!item) return { ok: false, error: "Item not found." };
-    const next = { ...item, lifecycle: "active", current_version: (item.current_version || 0) + 1, updated: today() };
+    const next = { ...item, ...(meta.patch || {}), lifecycle: "active", current_version: (item.current_version || 0) + 1, updated: today() };
     setItems((prev) => prev.map((it) => (it.id === id ? next : it)));
     pushVersion(next, { origin: "changed", by: meta.actor, reason: "Imported record completed", changedFields: ["lifecycle"] });
     logEvent(id, "Activated", "Lifecycle set to Active", meta.actor);
@@ -259,15 +278,27 @@ export function ItemsProvider({ children }) {
     return { ok: true };
   }, [items, logEvent, pushVersion]);
 
+  // Delete a Draft (production action bar, 12 Dec 2026). Only a Draft — a live
+  // item may already sit on documents, so it is made Inactive instead. The
+  // caller checks stock and document use first.
+  const deleteItem = useCallback((id) => {
+    const item = items.find((it) => it.id === id);
+    if (!item) return { ok: false, error: "Item not found." };
+    if ((item.lifecycle || "active") !== "draft") return { ok: false, error: "Only a draft can be deleted. Make it inactive instead." };
+    setItems((prev) => prev.filter((it) => it.id !== id));
+    setVersions((prev) => { const n = { ...prev }; delete n[id]; return n; });
+    return { ok: true };
+  }, [items]);
+
   const itemById = useCallback((id) => items.find((it) => it.id === id) || null, [items]);
   const versionsOf = useCallback((id) => versions[id] || [], [versions]);
 
   const value = useMemo(
     () => ({
-      items, addItem, updateItem, activateItem, deactivateItem, reactivateItem,
+      items, addItem, updateItem, activateItem, deactivateItem, reactivateItem, deleteItem,
       itemById, versionsOf, changeLog,
     }),
-    [items, addItem, updateItem, activateItem, deactivateItem, reactivateItem,
+    [items, addItem, updateItem, activateItem, deactivateItem, reactivateItem, deleteItem,
      itemById, versionsOf, changeLog],
   );
   return <ItemsContext.Provider value={value}>{children}</ItemsContext.Provider>;

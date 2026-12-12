@@ -54,3 +54,16 @@ export function seedApprovalFor(customerId) {
 export function seedHoldFor(customerId) {
   return CUSTOMER_HOLD_SEED[customerId] || null;
 }
+
+// Production Master Data fields (Figma, 12 Dec 2026) for a few anchor customers,
+// so the detail page shows a company contact line, a related party, a Free
+// Trade Zone customer and an attachment. Everyone else falls back to defaults
+// (Third Party, no FTZ, no attachments) in CustomersContext.withDerived.
+export const CUSTOMER_PROFILE_SEED = {
+  C001: { companyEmail: "finance@ritelutama.id", companyPhone: "+62 21-1234-5600", companyMobile: "+62 812-1000-2000", companyMobileWa: true, attachments: [{ kind: "company_profile", name: "CompanyProfile-RitelUtama.pdf", size: "1 MB" }] },
+  C004: { companyEmail: "ap@hypermarketmedan.id", companyPhone: "+62 61-6666-7700", freeTradeZone: true },
+  C012: { partyType: "related_party" },
+};
+export function seedProfileFor(customerId) {
+  return CUSTOMER_PROFILE_SEED[customerId] || {};
+}

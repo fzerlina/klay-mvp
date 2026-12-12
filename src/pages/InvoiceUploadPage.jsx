@@ -539,6 +539,13 @@ export default function InvoiceUploadPage() {
     toastTmr.current = setTimeout(() => setToast(""), 2400);
   }
 
+  // "Create Invoice" on a customer in Master Data can land here with ?customer=….
+  useEffect(() => {
+    const cid = params.get("customer");
+    if (cid && !editId && customers.some((c) => c.id === cid)) pickCustomer(cid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Customer cascade — due date from the customer's terms, and the PPh 23 a
   // company customer withholds on service lines the user hasn't touched.
   function pickCustomer(id) {

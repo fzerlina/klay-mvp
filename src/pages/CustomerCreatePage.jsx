@@ -1,118 +1,129 @@
 import { useState, useMemo, useRef } from "react";
-import { useNavigate } from "react-router-dom";
-import { useCustomers, AR_ACCOUNTS, arAcctLabel } from "../state/CustomersContext";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  useCustomers, AR_ACCOUNTS, arAcctLabel,
+  CUSTOMER_APPROVAL_TRIGGER_FIELDS, CUSTOMER_APPROVAL_TRIGGER_LABEL,
+} from "../state/CustomersContext";
 import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
 import { useCurrentUser } from "../state/CurrentUserContext";
-import { initials, termLabel } from "../lib/format";
-import "./invoice-create.css";
-import "./vendor-create.css";
-import "./customer-create.css";
 import { useModuleSettings } from "../state/ModuleSettingsContext";
+import { initials } from "../lib/format";
+import {
+  MdFormPage, MdCard, MdGrid, MdField, MdAffixInput, MdToggle, MdRadioCards, MdActionBar,
+  MdBanner, MdModal, MdRowBox, MdHelp, MdIcon, MdEmpty,
+} from "../components/MasterData";
+import "./customer-create.css";
 
-// ── New Customer — manual creation (Customer Master PRD, mirror of New Vendor) ─
-// Capability-gated per the Role & Permission engine: creating a customer requires
-// the `customer.create` capability (AR Staff). SoD: the creator can't approve the
-// draft — an approver (Finance Manager / CFO) confirms/activates
-// it on the Detail page. Manual creation always lands as DRAFT_PENDING.
+// ── Create / Edit Customer — production match (Figma "Master Data" › Create
+// Customer, 5659:426637, and the Edit frames on the Customer Detail page,
+// 12 Dec 2026). One page, section cards: Identity · Contact · Payment & Tax ·
+// Attachment · Internal Note · Relationship Tier, sticky Cancel / Save as a
+// Draft / Submit for Approval. /customers/new creates; /customers/:id/edit (or ?edit=<id>)
+// edits (no separate route).
+// Editing an approved customer: a change to any approval-gated field
+// (CUSTOMER_APPROVAL_TRIGGER_FIELDS) → "Submit for Approval" and the customer
+// goes back to Pending; anything else → "Save Changes" (production popup).
+// Kept from the prototype: NPWP / name duplicate check, PPh 21 rate for an
+// individual, the reason note for a non-Standard tier, the create capability gate.
 
-// Payment terms come from Settings → Receivables.
-const CURRENCY_OPTIONS = [
-  { v: "IDR", label: "IDR — Rupiah" },
-  { v: "USD", label: "USD — US Dollar" },
-  { v: "SGD", label: "SGD — Singapore Dollar" },
+const ENTITY_OPTIONS = [
+  { v: "perusahaan", label: "Company (CV/PT/UD)" },
+  { v: "individu", label: "Individual" },
 ];
-
-// Withholding CHOICES for a Company — the user picks the type; the rate is
-// resolved automatically from whether the customer has an NPWP (see rateFor).
-// Individuals are always PPh 21, at a rate entered on the customer record.
+const PARTY_OPTIONS = [
+  { v: "third_party", label: "Third Party" },
+  { v: "related_party", label: "Related Party" },
+];
+const CURRENCY_OPTIONS = ["IDR", "USD", "SGD", "EUR", "JPY"];
+// Withholding: a Company picks the type and the rate resolves from NPWP; an
+// Individual is always PPh 21 at a rate set on the record.
 const WHT_COMPANY = [
-  { v: "none", label: "No withholding" },
+  { v: "none", label: "No Withholding" },
   { v: "pph23", label: "PPh 23" },
   { v: "pph42", label: "PPh 4(2)" },
 ];
-
-// NPWP-resolved rate preview for the two graduated types.
 function rateFor(pph, hasNpwp) {
   if (pph === "pph23") return hasNpwp ? "2%" : "4%";
   if (pph === "pph42") return hasNpwp ? "10%" : "20%";
   return null;
 }
-
-const ENTITY_FORMS = [
-  { v: "PT", label: "PT (Limited company)" },
-  { v: "CV", label: "CV" },
-  { v: "UD", label: "UD / PD" },
-  { v: "Firma", label: "Firma" },
-  { v: "Cooperative", label: "Cooperative (Koperasi)" },
-  { v: "BUMN", label: "BUMN / Government entity" },
+const TIER_OPTIONS = [
+  { value: "strategic", title: "Strategic", desc: "A key customer you value highly, with high revenue or a close ongoing relationship." },
+  { value: "standard", title: "Standard", desc: "The default for most customers, with a normal working relationship and no special handling." },
+  { value: "at_risk", title: "In Dispute", desc: "A customer that needs closer watching due to overdue payments or billing disputes." },
 ];
-function blankContact(primary = false) {
-  return { name: "", title: "", phone: "", waSame: false, email: "", emailFin: "", primary };
-}
+const TIER_HELP = "A quick signal for how much attention a customer needs, from Strategic down to In Dispute.";
+
 function digitsOnly(s) { return (s || "").replace(/\D/g, ""); }
-function fmtCurrency(v) {
-  if (!v) return "";
-  const n = String(v).replace(/[^\d]/g, "");
-  return n ? Number(n).toLocaleString("id-ID") : "";
+function fmtThousands(v) { const n = digitsOnly(v); return n ? Number(n).toLocaleString("id-ID") : ""; }
+// Phones are stored "+62 …"; the input shows the part after the country code.
+function localPart(p) { return String(p || "").replace(/^\+?62[\s-]?/, ""); }
+function withCc(p) { const s = String(p || "").trim(); return s ? `+62 ${s}` : ""; }
+function blankPerson() { return { name: "", title: "", email: "", phone: "", waSame: false }; }
+
+// Snapshot of the form from a customer record (edit) or blank (create).
+function formFrom(c, defaultTerm) {
+  if (!c) {
+    return {
+      code: "", legalName: "", type: "", partyType: "third_party", npwp: "", address: "", shippingAddress: "",
+      companyEmail: "", companyPhone: "", companyMobile: "", companyMobileWa: false, contacts: [],
+      top: defaultTerm, currency: "IDR", creditLimit: "", pph: "none", pph21Rate: "5",
+      accts: [DEFAULT_ACCOUNTS.ar], freeTradeZone: false, attachments: [], notes: "",
+      tier: "standard", tierNote: "",
+    };
+  }
+  // Default AR account leads the list (production: the first account is the default).
+  const accts = [c.defaultAcct, ...(c.accts || []).filter((a) => a !== c.defaultAcct)].filter(Boolean);
+  return {
+    code: c.code || "", legalName: c.legalName || c.name || "", type: c.type || "perusahaan", partyType: c.partyType || "third_party",
+    npwp: c.npwp || "", address: c.address || "", shippingAddress: c.shippingAddress || "",
+    companyEmail: c.companyEmail || "", companyPhone: localPart(c.companyPhone), companyMobile: localPart(c.companyMobile), companyMobileWa: !!c.companyMobileWa,
+    contacts: (c.contacts || []).map((p) => ({ ...p, title: p.title === "—" ? "" : (p.title || ""), phone: localPart(p.phone), waSame: !!p.waSame })),
+    top: c.top || defaultTerm, currency: c.currency || "IDR", creditLimit: c.creditLimit ? String(c.creditLimit) : "",
+    pph: c.pph || (c.type === "individu" ? "pph21" : "none"), pph21Rate: c.pph21Rate != null ? String(c.pph21Rate) : "5",
+    accts: accts.length ? accts : [DEFAULT_ACCOUNTS.ar], freeTradeZone: !!c.freeTradeZone, attachments: c.attachments || [],
+    notes: c.notes || "", tier: c.relationship_tier || "standard", tierNote: c.relationship_tier_note || "",
+  };
 }
 
-function SparkIcon() {
+function Flag() { return <span className="cu-flag" aria-hidden="true" />; }
+
+function PhoneInput({ value, onChange, placeholder, id }) {
   return (
-    <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M6 1.5l1.1 2.7L9.8 5l-2.7 0.8L6 8.5l-1.1-2.7L2.2 5l2.7-0.8L6 1.5z" />
-    </svg>
+    <div className="md-affix cu-phone">
+      <span className="md-affix-pre"><Flag /> +62</span>
+      <input id={id} type="tel" value={value} onChange={(e) => onChange(e.target.value.replace(/[^\d\s-]/g, ""))} placeholder={placeholder} />
+    </div>
   );
 }
 
 export default function CustomerCreatePage() {
   const navigate = useNavigate();
-  const { customers, addCustomer } = useCustomers();
-  const { user, hasCapability } = useCurrentUser();
-
-  // Capabilities (source of truth = roles.js). customer.create → AR Staff.
-  const canCreateCustomer = hasCapability("ar.customer.create");
-  // Relationship tier is a customer-master classification (ar.customer.edit) —
-  // AR Staff (the creator) holds it, so it can be set at onboarding.
-  const canClassify = hasCapability("ar.customer.edit");
-
-  const [entityType, setEntityType] = useState(null); // null | 'perusahaan' | 'individu'
-
-  // Information
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [legalName, setLegalName] = useState("");
-  const [entityForm, setEntityForm] = useState("PT");
-  const [npwp, setNpwp] = useState("");
-  const [address, setAddress] = useState("");
-  // Shipping address defaults to "same as billing" — the common case. Only a
-  // deliberate opt-out captures a second address on the record.
-  const [shipSame, setShipSame] = useState(true);
-  const [shippingAddress, setShippingAddress] = useState("");
-  const [dedupDismissed, setDedupDismissed] = useState(false);
-
-  // Tax — entity-type driven (mirror of New Vendor). Company picks a withholding
-  // type; the rate is resolved from NPWP presence. Individual is always PPh 21.
-  const [pph, setPph] = useState("none");
-
-  // Terms & credit
+  const [params] = useSearchParams();
+  const { id: routeId } = useParams();
+  const editId = routeId || params.get("edit");
+  const { customers, customerById, addCustomer, updateCustomer, submitCustomer } = useCustomers();
+  const { user, hasCapability, hasLevel } = useCurrentUser();
   const { paymentTerms, defaultTerm } = useModuleSettings();
-  const TERM_OPTIONS = paymentTerms.filter((t) => t.customers).map((t) => t.code);
-  const [top, setTop] = useState(defaultTerm);
-  const [creditLimit, setCreditLimit] = useState("");
-  const [currency, setCurrency] = useState("IDR");
-  const [accts, setAccts] = useState([DEFAULT_ACCOUNTS.ar]);   // permitted AR accounts
-  const [defaultAcct, setDefaultAcct] = useState(DEFAULT_ACCOUNTS.ar);
-  // The default AR account leads, even if Settings points it outside Trade Receivables.
-  const arOptions = [...new Set([DEFAULT_ACCOUNTS.ar, ...AR_ACCOUNTS.map((a) => a.code)])]
-    .map((v) => ({ v, label: `${arAcctLabel(v)}${v === DEFAULT_ACCOUNTS.ar ? " (default)" : ""}` }));
-  const [pph21Rate, setPph21Rate] = useState("5");   // free percentage
+  const existing = editId ? customerById(editId) : null;
+  const isEdit = !!existing;
+  const isDraftRecord = !existing || existing.status === "draft";
 
-  // Contacts
-  const [contacts, setContacts] = useState([blankContact(true)]);
+  // Capabilities (roles.js): create = ar.customer.create (AR Staff); editing an
+  // existing record = ar transact / ar.customer.edit. Tier = ar.customer.edit.
+  const canCreateCustomer = hasCapability("ar.customer.create");
+  const canEdit = hasLevel("ar", "transact") || hasCapability("ar.customer.edit");
+  const canClassify = hasCapability("ar.customer.edit");
+  const allowed = isEdit ? canEdit : canCreateCustomer;
 
-  const [notes, setNotes] = useState("");
-  const [tier, setTier] = useState("standard");
-  const [tierNote, setTierNote] = useState("");
+  const [initial] = useState(() => formFrom(existing, defaultTerm));
+  const [f, setF] = useState(initial);
+  const set = (patch) => setF((prev) => ({ ...prev, ...patch }));
+  const [tried, setTried] = useState(false);
+  const [dedupDismissed, setDedupDismissed] = useState(false);
+  const [confirm, setConfirm] = useState(null); // "save" | "approval"
+  const fileKind = useRef("company_profile");
+  const fileInput = useRef(null);
 
   const [toast, setToast] = useState("");
   const toastTmr = useRef(null);
@@ -122,499 +133,424 @@ export default function CustomerCreatePage() {
     toastTmr.current = setTimeout(() => setToast(""), 2200);
   }
 
-  // ── NPWP deduplication — runs as the NPWP is typed ────────────────────────
-  const npwpMatch = useMemo(() => {
-    const d = digitsOnly(npwp);
-    if (d.length < 6) return null;
-    return customers.find((c) => c.npwp && digitsOnly(c.npwp) === d) || null;
-  }, [npwp, customers]);
-  // Name-similarity fallback when no NPWP is entered (lower-confidence).
-  const nameMatch = useMemo(() => {
-    const n = name.trim().toLowerCase();
-    if (digitsOnly(npwp).length >= 6 || n.length < 6) return null;
-    return customers.find((c) => c.name.toLowerCase().includes(n) || n.includes(c.name.toLowerCase())) || null;
-  }, [name, npwp, customers]);
-  const showDedup = !dedupDismissed && (npwpMatch || nameMatch);
+  const TERM_OPTIONS = paymentTerms.filter((t) => t.customers);
+  const termOpts = TERM_OPTIONS.some((t) => t.code === f.top) ? TERM_OPTIONS : [...TERM_OPTIONS, { code: f.top, days: parseInt(digitsOnly(f.top), 10) || 0 }];
+  // The default AR account leads, even if Settings points it outside Trade Receivables.
+  const arCodes = [...new Set([DEFAULT_ACCOUNTS.ar, ...AR_ACCOUNTS.map((a) => a.code), ...f.accts])];
 
-  function updateContact(i, patch) {
-    setContacts((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
-  }
-  function addContact() { setContacts((prev) => [...prev, blankContact(false)]); }
-  function delContact(i) { setContacts((prev) => prev.filter((_, idx) => idx !== i)); }
-
-  function resetForm() {
-    setCode(""); setName(""); setLegalName(""); setEntityForm("PT"); setNpwp(""); setAddress(""); setDedupDismissed(false);
-    setShipSame(true); setShippingAddress("");
-    setPph("none");
-    setTop(defaultTerm); setCreditLimit(""); setCurrency("IDR");
-    setAccts([DEFAULT_ACCOUNTS.ar]); setDefaultAcct(DEFAULT_ACCOUNTS.ar); setPph21Rate("5");
-    setContacts([blankContact(true)]);
-    setNotes(""); setTier("standard"); setTierNote("");
-  }
-  function backToStep0() { setEntityType(null); resetForm(); }
-
-  const isCompany = entityType === "perusahaan";
-
-  // Individual withholding is always PPh 21; Company keeps the chosen type.
-  const effectivePph = isCompany ? pph : "pph21";
-  const hasNpwp = digitsOnly(npwp).length >= 6;
+  const isCompany = f.type !== "individu";
+  const effectivePph = f.type === "individu" ? "pph21" : (f.pph === "pph21" ? "none" : f.pph);
+  const hasNpwp = digitsOnly(f.npwp).length >= 6;
   const pphRate = rateFor(effectivePph, hasNpwp);
 
-  const primary = contacts[0];
-  const canSubmit =
-    name.trim() && address.trim() &&
-    (shipSame || shippingAddress.trim()) &&
-    accts.length > 0 && (isCompany || parseFloat(pph21Rate) > 0) &&
-    primary?.name.trim() && primary?.phone.trim() && primary?.email.trim() &&
-    !(tier !== "standard" && !tierNote.trim()) &&
-    !npwpMatch;
+  // ── Duplicate check (NPWP exact, else a name match) — excludes this record ──
+  const others = useMemo(() => customers.filter((c) => c.id !== editId), [customers, editId]);
+  const npwpMatch = useMemo(() => {
+    const d = digitsOnly(f.npwp);
+    if (d.length < 6) return null;
+    return others.find((c) => c.npwp && digitsOnly(c.npwp) === d) || null;
+  }, [f.npwp, others]);
+  const nameMatch = useMemo(() => {
+    const n = f.legalName.trim().toLowerCase();
+    if (isEdit || hasNpwp || n.length < 6) return null;
+    return others.find((c) => (c.legalName || c.name || "").toLowerCase() === n || (c.name || "").toLowerCase().includes(n)) || null;
+  }, [f.legalName, hasNpwp, others, isEdit]);
+  const showDedup = !!npwpMatch || (!dedupDismissed && !!nameMatch);
 
-  function onSave() {
-    if (!canCreateCustomer) return;
-    if (!name.trim()) { showToast(isCompany ? "Company name is required" : "Full name is required"); return; }
-    if (!address.trim()) { showToast("Billing address is required"); return; }
-    if (!shipSame && !shippingAddress.trim()) { showToast("Add a shipping address, or tick “Same as billing address”"); return; }
-    if (accts.length === 0) { showToast("Pick at least one AR account"); return; }
-    if (!isCompany && !(parseFloat(pph21Rate) > 0)) { showToast("Enter the PPh 21 rate for this individual"); return; }
-    if (!primary.name.trim() || !primary.phone.trim() || !primary.email.trim()) {
-      showToast("Primary contact name, phone, and email are required"); return;
-    }
-    if (npwpMatch) { showToast("This NPWP already exists — resolve the duplicate first"); return; }
-    if (tier !== "standard" && !tierNote.trim()) { showToast("Add a reason for the relationship tier"); return; }
+  // ── Validation ──────────────────────────────────────────────────────────
+  const personErr = f.contacts.some((p) => !p.name.trim() && (p.email || p.phone || p.title));
+  const errors = {
+    legalName: !f.legalName.trim() && "Legal name is required",
+    type: !f.type && "Select an entity type",
+    address: !f.address.trim() && "Billing address is required",
+    top: !f.top && "Terms are required",
+    accts: !f.accts.length && "Pick at least one receivable account",
+    pph21Rate: f.type === "individu" && !(parseFloat(f.pph21Rate) > 0) && "Enter the PPh 21 rate",
+    tierNote: f.tier !== "standard" && canClassify && !f.tierNote.trim() && "Add a reason for this tier",
+    npwp: npwpMatch && "This NPWP already belongs to another customer",
+    contacts: personErr && "Each contact person needs a name",
+  };
+  const firstError = Object.values(errors).find(Boolean);
+  const err = (k) => (tried ? errors[k] || null : null);
 
-    addCustomer({
-      type: entityType,
-      code: code.trim(),
-      name: name.trim(),
-      legalName: isCompany ? (legalName.trim() || name.trim()) : "",
-      entityForm: isCompany ? entityForm : "",
-      npwp: npwp.trim(),
-      pph: effectivePph,
-      address: address.trim(),
-      shippingAddress: shipSame ? "" : shippingAddress.trim(),
-      top,
-      creditLimit: parseInt(String(creditLimit).replace(/[^\d]/g, ""), 10) || 0,
-      currency,
-      accts,
-      defaultAcct,
-      pph21Rate: isCompany ? null : (parseFloat(pph21Rate) || 0),
-      contacts: contacts.filter((c) => c.name.trim()),
-      notes: notes.trim(),
-      relationship_tier: tier,
-      relationship_tier_note: tier !== "standard" ? tierNote.trim() : "",
-      initials: initials(name.trim()),
-      source: "MANUAL",
-    });
-    showToast("Draft created — pending approval ✓");
-    setTimeout(() => navigate("/customers"), 800);
+  // ── Build the record / patch ────────────────────────────────────────────
+  function buildFields(form = f) {
+    const ff = form;
+    const pph = ff.type === "individu" ? "pph21" : (ff.pph === "pph21" ? "none" : ff.pph);
+    const legal = ff.legalName.trim();
+    return {
+      code: ff.code.trim() || existing?.code || "",
+      name: legal,
+      legalName: legal,
+      type: ff.type || "perusahaan",
+      partyType: ff.partyType,
+      npwp: ff.npwp.trim(),
+      address: ff.address.trim(),
+      // Empty = ships to the billing address (CustomersContext.shipToAddress).
+      shippingAddress: ff.shippingAddress.trim() === ff.address.trim() ? "" : ff.shippingAddress.trim(),
+      companyEmail: ff.companyEmail.trim(),
+      companyPhone: withCc(ff.companyPhone),
+      companyMobile: withCc(ff.companyMobile),
+      companyMobileWa: !!ff.companyMobile.trim() && ff.companyMobileWa,
+      // A new contact list keeps the first person as primary (Invoices read contacts[0]).
+      contacts: ff.contacts.filter((p) => p.name.trim()).map((p, i) => ({
+        name: p.name.trim(), title: p.title.trim(), email: p.email.trim(), emailFin: p.emailFin || "",
+        phone: withCc(p.phone), waSame: !!p.waSame, primary: i === 0,
+      })),
+      top: ff.top,
+      currency: ff.currency,
+      creditLimit: parseInt(digitsOnly(ff.creditLimit), 10) || 0,
+      pph,
+      pph21Rate: ff.type === "individu" ? (parseFloat(ff.pph21Rate) || 0) : null,
+      accts: ff.accts,
+      defaultAcct: ff.accts[0],
+      freeTradeZone: ff.freeTradeZone,
+      attachments: ff.attachments,
+      notes: ff.notes.trim(),
+      relationship_tier: ff.tier,
+      relationship_tier_note: ff.tier !== "standard" ? ff.tierNote.trim() : "",
+    };
   }
 
-  // ── No capability: block the flow (reflects the role model) ───────────────
-  if (!canCreateCustomer) {
+  // Edit: which fields actually changed, and which of those need approval.
+  // Compared against the form as it opened (not the raw record), so seed
+  // quirks — an empty legalName, "—" titles — don't count as edits.
+  const editDiff = useMemo(() => {
+    if (!existing) return { changed: [], gated: [] };
+    const base = buildFields(initial);
+    const next = buildFields();
+    const changed = Object.keys(next).filter((k) => JSON.stringify(base[k] ?? null) !== JSON.stringify(next[k] ?? null));
+    return { changed, gated: changed.filter((k) => CUSTOMER_APPROVAL_TRIGGER_FIELDS.includes(k)) };
+  }, [f, existing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const meta = { actor: user?.name };
+
+  function create(submit) {
+    setTried(true);
+    if (submit ? firstError : (errors.legalName || errors.npwp)) { showToast(submit ? firstError : (errors.legalName || errors.npwp)); return; }
+    const fields = buildFields();
+    const rec = addCustomer({ ...fields, initials: initials(fields.name), source: "MANUAL", actor: user?.name });
+    if (submit) submitCustomer(rec.id, meta);
+    showToast(submit ? "Customer submitted for approval" : "Saved as a draft");
+    setTimeout(() => navigate(`/customers/${rec.id}`), 500);
+  }
+
+  function saveEdit(submit) {
+    setTried(true);
+    if (submit ? firstError : (errors.legalName || errors.npwp)) { showToast(submit ? firstError : (errors.legalName || errors.npwp)); return; }
+    const next = buildFields();
+    const patch = Object.fromEntries(editDiff.changed.map((k) => [k, next[k]]));
+    if (editDiff.changed.length) updateCustomer(existing.id, patch, meta);
+    if (submit && existing.status === "draft") submitCustomer(existing.id, meta);
+    setConfirm(null);
+    showToast(submit && existing.status === "draft" ? "Customer submitted for approval"
+      : editDiff.gated.length ? "Changes submitted for approval" : "Changes saved");
+    setTimeout(() => navigate(`/customers/${existing.id}`), 500);
+  }
+
+  function onPrimary() {
+    if (!isEdit) { create(true); return; }
+    if (isDraftRecord) { saveEdit(true); return; }
+    setTried(true);
+    if (firstError) { showToast(firstError); return; }
+    setConfirm(editDiff.gated.length ? "approval" : "save");
+  }
+
+  // ── Attachments ──────────────────────────────────────────────────────────
+  function pickFile(kind) { fileKind.current = kind; fileInput.current?.click(); }
+  function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const size = file.size >= 1048576 ? `${Math.max(1, Math.round(file.size / 1048576))} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    set({ attachments: [...f.attachments.filter((a) => !(a.kind === "company_profile" && fileKind.current === "company_profile")), { kind: fileKind.current, name: file.name, size }] });
+  }
+
+  const back = () => navigate(isEdit ? `/customers/${existing.id}` : "/customers");
+
+  // ── No access / not found ───────────────────────────────────────────────
+  if (editId && !existing) {
     return (
-      <div className="addpage">
-        <div className="ap-head">
-          <button className="ap-close" onClick={() => navigate("/customers")} aria-label="Back">
-            <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-          </button>
-          <div className="ap-title">New Customer</div>
-        </div>
-        <div className="vc-noaccess">
-          <h2>You don't have permission to create customers</h2>
-          <p>
-            Creating a customer requires the <strong>Create Customers</strong> permission, which your account
-            ({user.name}) doesn't have. Customer drafts are confirmed and activated separately from where
-            they're created, so this permission is deliberately kept apart from approving.
-          </p>
-          <button className="ap-btn-send" onClick={() => navigate("/customers")}>Back to Customers</button>
-        </div>
-        {toast && <div className="toast show">{toast}</div>}
-      </div>
+      <MdFormPage backLabel="Back to customers" onBack={() => navigate("/customers")} title="Edit Customer">
+        <MdCard><MdEmpty icon="user" title="Customer not found" body="It may have been deleted, or the link is wrong." /></MdCard>
+      </MdFormPage>
+    );
+  }
+  if (!allowed) {
+    return (
+      <MdFormPage backLabel="Back to customers" onBack={() => navigate("/customers")} title={isEdit ? existing.legalName || existing.name : "Create New Customer"}>
+        <MdCard>
+          <MdEmpty icon="lock" title={isEdit ? "You don't have permission to edit customers" : "You don't have permission to create customers"}
+            body={`This needs the ${isEdit ? "Edit Customers" : "Create Customers"} permission, which your account (${user?.name || "—"}) doesn't have. Approving customers is kept apart from creating them on purpose.`}
+            action={<button type="button" className="md-btn outline" onClick={() => navigate("/customers")}>Back to customers</button>} />
+        </MdCard>
+      </MdFormPage>
     );
   }
 
-  // ── STEP 0: Entity picker ─────────────────────────────────────────────────
-  if (!entityType) {
-    return (
-      <div className="addpage">
-        <div className="ap-head">
-          <button className="ap-close" onClick={() => navigate("/customers")} aria-label="Close">
-            <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-          </button>
-          <div className="ap-title">New Customer</div>
-          <div className="ap-hint" style={{ flex: 1, marginLeft: 4 }}>— Pick the entity type first</div>
-          <button className="ap-close" onClick={() => navigate("/customers")} aria-label="Cancel">
-            <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-        <div className="entity-step0">
-          <h2>Register this customer as what?</h2>
-          <p>This choice determines which fields you'll fill in.</p>
-          <div className="entity-cards">
-            <div className="ec" onClick={() => setEntityType("perusahaan")}>
-              <div className="ec-icon">
-                <svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/></svg>
-              </div>
-              <div className="ec-title">Company</div>
-              <div className="ec-desc">Has a legal entity or registered business</div>
-              <div className="ec-eg">PT, CV, UD, Firma, Cooperative, BUMN</div>
-            </div>
-            <div className="ec" onClick={() => setEntityType("individu")}>
-              <div className="ec-icon">
-                <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              </div>
-              <div className="ec-title">Individual</div>
-              <div className="ec-desc">A person, not under a legal entity</div>
-              <div className="ec-eg">Freelancer, individual reseller, direct consumer</div>
-            </div>
-          </div>
-        </div>
-        {toast && <div className="toast show">{toast}</div>}
-      </div>
-    );
-  }
+  // ── Primary button label ────────────────────────────────────────────────
+  const noChanges = isEdit && !editDiff.changed.length && !isDraftRecord;
+  const primaryLabel = !isEdit || isDraftRecord || editDiff.gated.length ? "Submit for Approval" : "Save Changes";
 
-  // ── STEP 1: Form ──────────────────────────────────────────────────────────
+  const actionBar = (
+    <MdActionBar note={isEdit && !isDraftRecord && editDiff.gated.length > 0
+      ? `Needs approval: ${editDiff.gated.map((k) => CUSTOMER_APPROVAL_TRIGGER_LABEL[k] || k).join(", ")}`
+      : null}>
+      <button type="button" className="md-btn danger lg" onClick={back}><MdIcon name="x" /> Cancel</button>
+      {isDraftRecord && (
+        <button type="button" className="md-btn outline lg" onClick={() => (isEdit ? saveEdit(false) : create(false))}><MdIcon name="save" /> Save as a Draft</button>
+      )}
+      <button type="button" className="md-btn primary lg" disabled={noChanges} onClick={onPrimary}>
+        <MdIcon name={primaryLabel === "Save Changes" ? "check" : "send"} /> {primaryLabel}
+      </button>
+    </MdActionBar>
+  );
+
   return (
-    <div className="addpage">
-      <div className="ap-head">
-        <button className="ap-close" onClick={backToStep0} aria-label="Change type">
-          <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-        </button>
-        <div className="ap-title">New Customer</div>
-        <span className="vc-status">Draft · Pending approval</span>
-        <span className={`entity-pill ${entityType}`} onClick={backToStep0}>
-          {isCompany ? "🏢 Company" : "👤 Individual"}
-          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </span>
-        <div className="ap-hint" style={{ flex: 1, marginLeft: 8 }}>Fields marked <span style={{ color: "var(--color-danger-text)", fontWeight: 700 }}>*</span> are required</div>
-      </div>
-
-      <div className="ap-s1" style={{ alignItems: "stretch", padding: "28px 24px 96px" }}>
-        <div style={{ width: "100%", maxWidth: 720, margin: "0 auto" }}>
-
-          <div className="vc-approval-note">
-            <strong>Approval-gated:</strong> legal name, NPWP/NIK, withholding, credit limit, payment terms, billing and shipping address, and AR accounts. A manager signs these off before the customer can post; later changes to any of them start a new approval cycle.
-          </div>
-
-          {/* Information */}
-          <div className="form-sec card">
-            <div className="form-sec-title">{isCompany ? "Company Information" : "Customer Information"}</div>
-            <div className="fg2">
-              <div className="form-fld">
-                <label>Customer Code</label>
-                <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Auto (C-0xx)" style={{ fontFamily: "var(--font-mono)", fontWeight: 500 }} />
-                <span className="vc-hint">Leave blank to auto-generate</span>
-              </div>
-              <div className="form-fld">
-                <label>{isCompany ? "Company Name" : "Full Name"} <span className="vc-req">*</span></label>
-                <input type="text" value={name} onChange={(e) => { setName(e.target.value); setDedupDismissed(false); }} placeholder={isCompany ? "PT Maju Bersama" : "Budi Santoso"} />
-              </div>
-            </div>
-            {isCompany ? (
-              <>
-                <div className="form-fld" style={{ marginBottom: 10 }}>
-                  <label>Legal Name (per deed / NPWP)</label>
-                  <input type="text" value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="PT Maju Bersama Sejahtera" />
-                  <span className="vc-hint">Leave blank if the same as the display name</span>
-                </div>
-                <div className="fg2">
-                  <div className="form-fld">
-                    <label>Entity Type</label>
-                    <select value={entityForm} onChange={(e) => setEntityForm(e.target.value)}>
-                      {ENTITY_FORMS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-                    </select>
-                  </div>
-                  <div className="form-fld">
-                    <label>Company NPWP</label>
-                    <input type="text" value={npwp} onChange={(e) => { setNpwp(e.target.value); setDedupDismissed(false); }} placeholder="01.234.567.8-001.000" style={{ fontFamily: "var(--font-mono)" }} />
-                    <span className="vc-hint">Checked against your customer master as you type</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="form-fld" style={{ marginBottom: 10 }}>
-                <label>Personal NPWP</label>
-                <input type="text" value={npwp} onChange={(e) => { setNpwp(e.target.value); setDedupDismissed(false); }} placeholder="12.345.678.9-012.000" style={{ fontFamily: "var(--font-mono)" }} />
-                <span className="vc-hint">Optional — checked for duplicates as you type</span>
-              </div>
-            )}
-
+    <>
+      <MdFormPage
+        backLabel="Back to customers"
+        onBack={back}
+        title={isEdit ? (existing.legalName || existing.name) : "Create New Customer"}
+        actionBar={actionBar}
+      >
+        {/* ── Identity ── */}
+        <MdCard title="Identity">
+          <MdGrid>
+            <MdField label="Customer Code" optional hint="Leave blank to auto-generate" htmlFor="cu-code">
+              <input id="cu-code" className="md-input mono" value={f.code} onChange={(e) => set({ code: e.target.value })} placeholder="C-000" />
+            </MdField>
+            <MdField label="Legal Name" verified={isEdit} error={err("legalName")} htmlFor="cu-legal">
+              <input id="cu-legal" className={`md-input${err("legalName") ? " invalid" : ""}`} value={f.legalName} onChange={(e) => { set({ legalName: e.target.value }); setDedupDismissed(false); }} placeholder="Input legal name" />
+            </MdField>
+            <MdField label="Entity Type" error={err("type")} htmlFor="cu-type">
+              <select id="cu-type" className={`md-select${err("type") ? " invalid" : ""}`} value={f.type} onChange={(e) => set({ type: e.target.value })}>
+                <option value="" disabled>Select type</option>
+                {ENTITY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+              </select>
+            </MdField>
+            <MdField label="Party Type" help="Related parties (affiliates, shareholders' companies) are disclosed separately in the financial statements." htmlFor="cu-party">
+              <select id="cu-party" className="md-select" value={f.partyType} onChange={(e) => set({ partyType: e.target.value })}>
+                {PARTY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+              </select>
+            </MdField>
+            <MdField span label={f.type === "individu" ? "NIK / NPWP" : "NPWP"} verified={isEdit} optional={f.type === "individu"} error={err("npwp")} hint="Checked for duplicates as you type" htmlFor="cu-npwp">
+              <input id="cu-npwp" className={`md-input mono${err("npwp") ? " invalid" : ""}`} value={f.npwp} onChange={(e) => { set({ npwp: e.target.value }); setDedupDismissed(false); }} placeholder="00.000.000.0-000.000" />
+            </MdField>
             {showDedup && (
-              <div className="vc-dedup">
-                <div className="vc-dedup-title"><SparkIcon /> {npwpMatch ? "Possible duplicate — NPWP match" : "Possible duplicate — name match"}</div>
-                <div className="vc-dedup-body">
-                  {npwpMatch ? (
+              <div className="md-span-all">
+                <MdBanner
+                  tone="warning"
+                  icon="alert"
+                  actions={(
                     <>
-                      <strong>{npwpMatch.name}</strong> (NPWP {npwpMatch.npwp}) already exists as{" "}
-                      <strong>{npwpMatch.code}</strong>
-                      {npwpMatch.lastInv ? <> — last invoiced {npwpMatch.lastInv}</> : null}. Is this the same customer?
-                    </>
-                  ) : (
-                    <>
-                      No NPWP entered to verify. The name is similar to <strong>{nameMatch.name}</strong>{" "}
-                      (<strong>{nameMatch.code}</strong>) — same legal entity, or a variant name? This is a name match, so
-                      treat it with less certainty.
+                      <button type="button" className="md-btn outline sm" onClick={() => navigate(`/customers/${(npwpMatch || nameMatch).id}`)}>Open existing</button>
+                      {!npwpMatch && <button type="button" className="md-btn ghost sm" onClick={() => setDedupDismissed(true)}>Different customer</button>}
                     </>
                   )}
-                </div>
-                <div className="vc-dedup-actions">
-                  <button className="vc-dedup-btn primary" onClick={() => { showToast(`Opening ${(npwpMatch || nameMatch).code}`); setTimeout(() => navigate(`/customers/${(npwpMatch || nameMatch).id}`), 500); }}>
-                    Use existing customer
-                  </button>
-                  <button className="vc-dedup-btn" onClick={() => setDedupDismissed(true)}>Different entity — proceed</button>
-                </div>
+                >
+                  {npwpMatch ? (
+                    <><b>Possible duplicate — NPWP match.</b> {npwpMatch.legalName || npwpMatch.name} ({npwpMatch.code}) already has this NPWP.</>
+                  ) : (
+                    <><b>Possible duplicate — name match.</b> The name is similar to {nameMatch.legalName || nameMatch.name} ({nameMatch.code}). No NPWP entered to confirm.</>
+                  )}
+                </MdBanner>
               </div>
             )}
+            <MdField label="Billing Address" verified={isEdit} error={err("address")} counter={`${f.address.length}/1000`} htmlFor="cu-bill">
+              <textarea id="cu-bill" className={`md-textarea${err("address") ? " invalid" : ""}`} maxLength={1000} value={f.address} onChange={(e) => set({ address: e.target.value })} placeholder="Input address (example: Jl. Sudirman No.123, Jakarta Selatan 12190)" />
+            </MdField>
+            <MdField label="Shipping Address" verified={isEdit} hint="Leave blank to ship to the billing address" counter={`${f.shippingAddress.length}/1000`} htmlFor="cu-ship">
+              <textarea id="cu-ship" className="md-textarea" maxLength={1000} value={f.shippingAddress} onChange={(e) => set({ shippingAddress: e.target.value })} placeholder="Input address (example: Jl. Sudirman No.123, Jakarta Selatan 12190)" />
+            </MdField>
+          </MdGrid>
+        </MdCard>
 
-            <div className="form-fld" style={{ marginBottom: 12, marginTop: showDedup ? 4 : 0 }}>
-              <label>Billing Address <span className="vc-req">*</span></label>
-              <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} placeholder={isCompany ? "Jl. Sudirman No. 1, Jakarta Selatan 12930" : "Jl. Kemang Raya No. 8, Jakarta Selatan 12730"} />
-            </div>
-
-            <div className="form-fld" style={{ marginBottom: 0 }}>
-              <label>Shipping Address</label>
-              <label className="vc-check">
-                <input type="checkbox" checked={shipSame} onChange={(e) => setShipSame(e.target.checked)} />
-                <span>Same as billing address</span>
+        {/* ── Contact ── */}
+        <MdCard title="Contact">
+          <MdGrid cols={3}>
+            <MdField label="Company Email" optional htmlFor="cu-cemail">
+              <input id="cu-cemail" type="email" className="md-input" value={f.companyEmail} onChange={(e) => set({ companyEmail: e.target.value })} placeholder="Input email (e.g. finance@customer.com)" />
+            </MdField>
+            <MdField label="Company Phone" optional htmlFor="cu-cphone">
+              <PhoneInput id="cu-cphone" value={f.companyPhone} onChange={(v) => set({ companyPhone: v })} placeholder="e.g. 021 5550142" />
+            </MdField>
+            <MdField label="Company Mobile" optional htmlFor="cu-cmobile">
+              <PhoneInput id="cu-cmobile" value={f.companyMobile} onChange={(v) => set({ companyMobile: v })} placeholder="812 3456 7890" />
+              <label className="md-checkline">
+                <input type="checkbox" className="md-check" checked={f.companyMobileWa} onChange={(e) => set({ companyMobileWa: e.target.checked })} />
+                This number is also WhatsApp
               </label>
-              {!shipSame && (
-                <textarea
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
-                  rows={2}
-                  style={{ marginTop: 8 }}
-                  placeholder="Warehouse / delivery address — where goods are shipped"
-                />
-              )}
-            </div>
-          </div>
+            </MdField>
+          </MdGrid>
 
-          {/* Withholding — entity-type driven */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Withholding</div>
-            <div className="form-fld" style={{ marginBottom: 0 }}>
-              <label>Withholding (PPh)</label>
-              {isCompany ? (
-                <>
-                  <select value={pph} onChange={(e) => setPph(e.target.value)}>
-                    {WHT_COMPANY.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-                  </select>
-                  <span className="vc-hint">
-                    {pphRate
-                      ? `Rate ${pphRate} — resolved from ${hasNpwp ? "the NPWP on file" : "no NPWP (higher rate applies)"}.`
-                      : "Rate is fixed for this type."}
-                  </span>
-                </>
+          {f.contacts.map((p, i) => {
+            const upd = (patch) => set({ contacts: f.contacts.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+            const nameErr = tried && !p.name.trim() && (p.email || p.phone || p.title);
+            return (
+              <div key={i} className="md-subbox cu-person">
+                <div className="md-subbox-title">
+                  Contact Person{i === 0 && f.contacts.length > 1 ? <span className="cu-primary">Primary</span> : null}
+                  <button type="button" className="md-x cu-person-x" aria-label="Remove contact person" onClick={() => set({ contacts: f.contacts.filter((_, j) => j !== i) })}><MdIcon name="trash" /></button>
+                </div>
+                <MdGrid>
+                  <MdField label="Contact Name" error={nameErr ? "Contact name is required" : null}>
+                    <input className={`md-input${nameErr ? " invalid" : ""}`} value={p.name} onChange={(e) => upd({ name: e.target.value })} placeholder="Input name" />
+                  </MdField>
+                  <MdField label="Role" optional>
+                    <input className="md-input" value={p.title} onChange={(e) => upd({ title: e.target.value })} placeholder="e.g. Finance Staff" />
+                  </MdField>
+                  <MdField label="Email" optional>
+                    <input type="email" className="md-input" value={p.email} onChange={(e) => upd({ email: e.target.value })} placeholder="name@company.com" />
+                  </MdField>
+                  <MdField label="Mobile" optional>
+                    <PhoneInput value={p.phone} onChange={(v) => upd({ phone: v })} placeholder="812 3456 7890" />
+                    <label className="md-checkline">
+                      <input type="checkbox" className="md-check" checked={p.waSame} onChange={(e) => upd({ waSame: e.target.checked })} />
+                      This number is also WhatsApp
+                    </label>
+                  </MdField>
+                </MdGrid>
+              </div>
+            );
+          })}
+          <button type="button" className="md-link cu-add" onClick={() => set({ contacts: [...f.contacts, blankPerson()] })}><MdIcon name="plus" size="sm" /> Add contact person</button>
+        </MdCard>
+
+        {/* ── Payment & Tax ── */}
+        <MdCard title="Payment & Tax">
+          <MdGrid>
+            <MdField label="Terms" verified={isEdit} error={err("top")} hint="Terms are set up in Settings › Receivables" htmlFor="cu-terms">
+              <div className="md-affix cu-select-affix">
+                <select id="cu-terms" value={f.top} onChange={(e) => set({ top: e.target.value })}>
+                  {termOpts.map((t) => <option key={t.code} value={t.code}>{t.days === 0 ? `0 (${t.code})` : t.days}</option>)}
+                </select>
+                <span className="md-affix-suf">Days</span>
+              </div>
+            </MdField>
+            <MdField label="Currency" htmlFor="cu-ccy">
+              <select id="cu-ccy" className="md-select" value={f.currency} onChange={(e) => set({ currency: e.target.value })}>
+                {CURRENCY_OPTIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </MdField>
+            <MdField label="Credit Limit" verified={isEdit} hint="Leave blank for no limit" htmlFor="cu-limit">
+              <MdAffixInput id="cu-limit" prefix="IDR" inputMode="numeric" value={fmtThousands(f.creditLimit)} onChange={(e) => set({ creditLimit: digitsOnly(e.target.value) })} placeholder="000" />
+            </MdField>
+            <MdField label="Withholding (PPh)" verified={isEdit}
+              hint={f.type === "individu" ? "Individuals are always PPh 21." : pphRate ? `Rate ${pphRate} — from ${hasNpwp ? "the NPWP on file" : "no NPWP (higher rate)"}.` : null}
+              htmlFor="cu-wht">
+              {f.type === "individu" ? (
+                <select id="cu-wht" className="md-select" value="pph21" disabled><option value="pph21">PPh 21</option></select>
               ) : (
-                <>
-                  <select value="pph21" disabled>
-                    <option value="pph21">PPh 21</option>
-                  </select>
-                  <div className="form-fld" style={{ marginTop: 10, marginBottom: 0 }}>
-                    <label>PPh 21 rate <span className="vc-req">*</span></label>
-                    <div className="vc-rate-row">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={pph21Rate}
-                        onChange={(e) => setPph21Rate(e.target.value.replace(/[^d.]/g, ""))}
-                        style={{ fontFamily: "var(--font-mono)" }}
-                      />
-                      <span className="vc-rate-suffix">%</span>
-                    </div>
-                    <span className="vc-hint">Individuals are always PPh 21. Enter the rate that applies to this customer.</span>
-                  </div>
-                </>
+                <select id="cu-wht" className="md-select" value={effectivePph} onChange={(e) => set({ pph: e.target.value })}>
+                  {WHT_COMPANY.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+                </select>
               )}
-            </div>
-          </div>
-
-          {/* Payment Terms & Credit */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Payment Terms &amp; Credit</div>
-            <div className="fg3">
-              <div className="form-fld">
-                <label>Payment Terms <span className="vc-req">*</span></label>
-                <select value={top} onChange={(e) => setTop(e.target.value)}>
-                  {TERM_OPTIONS.map((t) => <option key={t} value={t}>{termLabel(t)}</option>)}
-                </select>
-              </div>
-              <div className="form-fld">
-                <label>Credit Limit (IDR)</label>
-                <input type="text" value={fmtCurrency(creditLimit)} onChange={(e) => setCreditLimit(e.target.value)} placeholder="50.000.000" style={{ fontFamily: "var(--font-mono)" }} />
-                <span className="vc-hint">Leave blank for no limit</span>
-              </div>
-              <div className="form-fld">
-                <label>Currency</label>
-                <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                  {CURRENCY_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-                </select>
-              </div>
-            </div>
-            <div className="form-fld" style={{ marginBottom: 0 }}>
-              <label>AR Accounts <span className="vc-req">*</span></label>
-              {arOptions.map((o) => {
-                const on = accts.includes(o.v);
-                return (
-                  <label className="vc-acct-opt" key={o.v}>
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => setAccts((prev) => {
-                        const next = on ? prev.filter((a) => a !== o.v) : [...prev, o.v];
-                        // Keep the default pointing at something that is still permitted.
-                        if (!next.includes(defaultAcct) && next.length) setDefaultAcct(next[0]);
-                        return next;
-                      })}
-                    />
-                    <span className="vc-acct-lbl">{o.label}</span>
-                    {on && accts.length > 1 && (
-                      <button
-                        type="button"
-                        className={defaultAcct === o.v ? "vc-acct-def on" : "vc-acct-def"}
-                        onClick={(e) => { e.preventDefault(); setDefaultAcct(o.v); }}
-                      >
-                        {defaultAcct === o.v ? "Default" : "Set default"}
-                      </button>
-                    )}
-                  </label>
-                );
-              })}
-              <span className="vc-hint">
-                Accounts this customer may post to. An invoice opens on the default
-                {accts.length > 1 ? " and can be switched to any of the others." : "."}
-              </span>
-            </div>
-          </div>
-
-          {/* Contact */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Contact</div>
-            <div className="ct-list">
-              {contacts.map((c, i) => (
-                <div className="ctcard" key={i}>
-                  <div className="ctcard-head">
-                    <div className="ctcard-lbl">
-                      <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                      {c.primary ? "Primary Contact" : `Contact ${i + 1}`}
-                    </div>
-                    {c.primary ? (
-                      <span className="primary-badge">Primary</span>
-                    ) : (
-                      <button className="btn-del-bank" onClick={() => delContact(i)} aria-label="Delete contact">
-                        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                      </button>
-                    )}
-                  </div>
-                  <div className="fg2">
-                    <div className="form-fld">
-                      <label>Name <span className="vc-req">*</span></label>
-                      <input type="text" value={c.name} onChange={(e) => updateContact(i, { name: e.target.value })} placeholder={c.primary ? "Primary contact name" : "Contact name"} />
-                    </div>
-                    {isCompany ? (
-                      <div className="form-fld">
-                        <label>Title</label>
-                        <input type="text" value={c.title} onChange={(e) => updateContact(i, { title: e.target.value })} placeholder="Finance Manager" />
-                      </div>
-                    ) : <div />}
-                  </div>
-                  <div className="form-fld" style={{ marginTop: 8 }}>
-                    <label>Phone <span className="vc-req">*</span></label>
-                    <div className="phone-row">
-                      <input type="tel" value={c.phone} onChange={(e) => updateContact(i, { phone: e.target.value })} placeholder="+62 812-3456-7890" style={{ fontFamily: "var(--font-mono)" }} />
-                      <label className="wa-chk">
-                        <input type="checkbox" checked={c.waSame} onChange={(e) => updateContact(i, { waSame: e.target.checked })} />
-                        This number is also WhatsApp
-                      </label>
-                    </div>
-                  </div>
-                  <div className="fg2" style={{ marginTop: 8, marginBottom: 0 }}>
-                    <div className="form-fld">
-                      <label>Email <span className="vc-req">*</span></label>
-                      <input type="email" value={c.email} onChange={(e) => updateContact(i, { email: e.target.value })} placeholder="name@company.co.id" />
-                    </div>
-                    {isCompany ? (
-                      <div className="form-fld">
-                        <label>Finance / AR Email</label>
-                        <input type="email" value={c.emailFin} onChange={(e) => updateContact(i, { emailFin: e.target.value })} placeholder="finance@company.co.id" />
-                        <span className="vc-hint">Dedicated inbox for invoices</span>
-                      </div>
-                    ) : <div />}
-                  </div>
+            </MdField>
+            <MdField label="Receivable Account" verified={isEdit} error={err("accts")}
+              hint={f.accts.length > 1 ? "The first account is the default an invoice opens on." : null}>
+              {f.accts.map((a, i) => (
+                <div key={`${a}-${i}`} className="md-inline-row">
+                  <select className="md-select" aria-label={`Receivable account ${i + 1}`} value={a}
+                    onChange={(e) => set({ accts: f.accts.map((x, j) => (j === i ? e.target.value : x)) })}>
+                    {arCodes.filter((code) => code === a || !f.accts.includes(code)).map((code) => (
+                      <option key={code} value={code}>{arAcctLabel(code)}</option>
+                    ))}
+                  </select>
+                  {f.accts.length > 1 && (i === 0
+                    ? <span className="cu-default">Default</span>
+                    : <button type="button" className="md-x" aria-label="Remove account" onClick={() => set({ accts: f.accts.filter((_, j) => j !== i) })}><MdIcon name="x" /></button>)}
                 </div>
               ))}
+              {arCodes.some((code) => !f.accts.includes(code)) && (
+                <button type="button" className="md-link" onClick={() => set({ accts: [...f.accts, arCodes.find((code) => !f.accts.includes(code))] })}>
+                  <MdIcon name="plus" size="sm" /> Add another Receivable Account
+                </button>
+              )}
+            </MdField>
+            <div className="md-field">
+              <MdField label="Free Trade Zone">
+                <MdToggle checked={f.freeTradeZone} onChange={(v) => set({ freeTradeZone: v })} label="This customer is in a Free Trade Zone" />
+              </MdField>
+              {f.type === "individu" && (
+                <MdField label="PPh 21 Rate" verified={isEdit} error={err("pph21Rate")} htmlFor="cu-pph21">
+                  <MdAffixInput id="cu-pph21" suffix="%" inputMode="decimal" value={f.pph21Rate} onChange={(e) => set({ pph21Rate: e.target.value.replace(/[^\d.]/g, "") })} />
+                </MdField>
+              )}
             </div>
-            {isCompany && (
-              <button className="btn-add-bank" onClick={addContact}>
-                <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add Contact
-              </button>
-            )}
-          </div>
+          </MdGrid>
+        </MdCard>
 
-          {/* Internal Notes */}
-          <div className="form-sec card">
-            <div className="form-sec-title">Internal Notes</div>
-            <div className="form-fld" style={{ marginBottom: 0 }}>
-              <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Internal notes about this customer (not visible to the customer)…" />
-            </div>
-          </div>
-
-          {/* Relationship tier (ar.customer.edit) */}
-          {canClassify && (
-            <div className="form-sec card">
-              <div className="form-sec-title">Relationship tier</div>
-              <div className="form-fld" style={{ marginBottom: 0 }}>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: tier !== "standard" ? 10 : 0 }}>
-                  {[
-                    { k: "strategic", lbl: "Strategic", desc: "Relationship-sensitive — a key account to protect." },
-                    { k: "standard",  lbl: "Standard",  desc: "Default. No special handling." },
-                    { k: "at_risk",   lbl: "In Dispute", desc: "In active dispute — weigh carefully." },
-                  ].map((t) => (
-                    <button
-                      type="button"
-                      key={t.k}
-                      onClick={() => setTier(t.k)}
-                      title={t.desc}
-                      style={{
-                        display: "inline-flex", alignItems: "center", height: 35, boxSizing: "border-box", padding: "7px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12, lineHeight: "20px", fontWeight: 500,
-                        border: tier === t.k ? "1px solid var(--color-action-subtle)" : "1px solid var(--color-border-default)",
-                        background: tier === t.k ? "var(--color-action-wash)" : "var(--color-surface-raised)",
-                        color: tier === t.k ? "var(--color-action)" : "var(--color-text-tertiary)",
-                      }}
-                    >
-                      {t.lbl}
-                    </button>
-                  ))}
-                </div>
-                {tier !== "standard" && (
-                  <textarea
-                    value={tierNote}
-                    onChange={(e) => setTierNote(e.target.value)}
-                    maxLength={200}
-                    rows={2}
-                    placeholder="Reason for this tier (required) — e.g. anchor account, repeated late payment"
-                  />
-                )}
-              </div>
+        {/* ── Attachment ── */}
+        <MdCard title="Attachment">
+          {f.attachments.length > 0 && (
+            <div className="cu-attach-list">
+              {f.attachments.map((a, i) => (
+                <MdRowBox key={`${a.name}-${i}`} icon="file" side={(
+                  <button type="button" className="md-x" aria-label={`Remove ${a.name}`} onClick={() => set({ attachments: f.attachments.filter((_, j) => j !== i) })}><MdIcon name="x" /></button>
+                )}>
+                  <span className="muted">{a.kind === "company_profile" ? "Company Profile" : "Others"}</span>
+                  <span className="sep" />
+                  <span>{a.name}</span>{a.size && <span className="md-file-size">• {a.size}</span>}
+                </MdRowBox>
+              ))}
             </div>
           )}
-        </div>
-      </div>
+          <div className="cu-attach-btns">
+            <button type="button" className="md-attach-add" onClick={() => pickFile("company_profile")}><MdIcon name="arrowUp" size="sm" /> Company Profile</button>
+            <button type="button" className="md-attach-add" onClick={() => pickFile("other")}><MdIcon name="arrowUp" size="sm" /> Others</button>
+          </div>
+          <input ref={fileInput} type="file" hidden onChange={onFile} accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx" />
+        </MdCard>
 
-      <div className="ap-foot">
-        <span className="ap-hint">
-          Saved as a <strong style={{ color: "var(--color-text-secondary)" }}>Draft</strong> — an approver confirms and activates it.
-        </span>
-        <button className="ap-btn" onClick={backToStep0}>Change Type</button>
-        <button className="ap-btn-send" onClick={onSave} disabled={!canSubmit} title={npwpMatch ? "Resolve the duplicate NPWP first" : undefined}>
-          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-          Create Draft
-        </button>
-      </div>
+        {/* ── Internal Note ── */}
+        <MdCard title="Internal Note">
+          <MdField counter={`${f.notes.length}/1000`}>
+            <textarea className="md-textarea" aria-label="Internal note" maxLength={1000} value={f.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Put a note…" />
+          </MdField>
+        </MdCard>
+
+        {/* ── Relationship Tier ── */}
+        {canClassify && (
+          <MdCard title="Relationship Tier" titleExtra={<MdHelp text={TIER_HELP} />}>
+            <MdRadioCards options={TIER_OPTIONS} value={f.tier} onChange={(v) => set({ tier: v })} />
+            {f.tier !== "standard" && (
+              <div className="cu-tier-note">
+                <MdField label="Reason for this tier" error={err("tierNote")} counter={`${f.tierNote.length}/200`}>
+                  <textarea className={`md-textarea${err("tierNote") ? " invalid" : ""}`} maxLength={200} value={f.tierNote} onChange={(e) => set({ tierNote: e.target.value })} placeholder="e.g. anchor account, repeated late payment" />
+                </MdField>
+              </div>
+            )}
+          </MdCard>
+        )}
+        {tried && errors.contacts && <MdBanner tone="danger" icon="alert">{errors.contacts}</MdBanner>}
+      </MdFormPage>
+
+      {confirm === "save" && (
+        <MdModal title="Save changes to this customer?" onClose={() => setConfirm(null)} actions={(
+          <>
+            <button type="button" className="md-btn outline" onClick={() => setConfirm(null)}>Cancel</button>
+            <button type="button" className="md-btn primary" onClick={() => saveEdit(false)}>Save Changes</button>
+          </>
+        )}>
+          <p>Your changes will apply to future invoices for this customer. Invoices already posted won't be affected.</p>
+        </MdModal>
+      )}
+      {confirm === "approval" && (
+        <MdModal title="Submit these changes for approval?" onClose={() => setConfirm(null)} actions={(
+          <>
+            <button type="button" className="md-btn outline" onClick={() => setConfirm(null)}>Cancel</button>
+            <button type="button" className="md-btn primary" onClick={() => saveEdit(false)}><MdIcon name="send" /> Submit for Approval</button>
+          </>
+        )}>
+          <p>
+            {editDiff.gated.map((k) => CUSTOMER_APPROVAL_TRIGGER_LABEL[k] || k).join(", ")} {editDiff.gated.length === 1 ? "needs" : "need"} approval.
+            The customer stays usable for new invoices, but its invoices can't post until an approver signs the change off.
+          </p>
+        </MdModal>
+      )}
 
       {toast && <div className="toast show">{toast}</div>}
-    </div>
+    </>
   );
 }

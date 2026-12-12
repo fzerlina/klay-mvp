@@ -80,3 +80,78 @@
 .vc-rate-row{display:flex;align-items:center;gap:6px}
 .vc-rate-row input{width:90px}
 .vc-rate-suffix{font-size:12px;line-height:20px;color:var(--color-text-tertiary);font-weight:500}
+
+/* ── Customer Master Data screens (production match, Figma "Master Data",
+   12 Dec 2026). Layout comes from the shared kit (master-data.css, md-);
+   these cu- classes cover only what the kit lacks. ─────────────────────── */
+
+/* List */
+.cu-table td{vertical-align:top}
+.cu-table td.chk,.cu-table td.act{vertical-align:middle}
+.cu-tags{display:flex;gap:4px;flex-wrap:wrap}
+.md-tag.cu-tag-strategic{background:var(--color-success-surface);color:var(--color-success-text)}
+.cu-credit-tag{margin-top:4px;display:flex;justify-content:flex-end}
+.cu-credit-tag .md-tag{align-self:auto}
+
+/* Filter drawer chips (production uses chips, the kit ships checkboxes) */
+.cu-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cu-chip{height:30px;padding:0 12px;border:1px solid var(--color-border-default);border-radius:999px;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;color:var(--color-text-primary);cursor:pointer}
+.cu-chip:hover{border-color:var(--color-surface-gray)}
+.cu-chip.on{border-color:var(--color-action-subtle);background:var(--color-action-wash);color:var(--color-action);font-weight:500}
+
+/* Detail */
+.cu-inline{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cu-accts{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.cu-tier{display:inline-flex;align-items:center;gap:6px}
+.cu-over{color:var(--color-danger-text)}
+.cu-pct{color:var(--color-text-tertiary)}
+.cu-over .cu-pct{color:inherit}
+.cu-wa{color:var(--color-action)}
+.cu-note{font-size:13px;line-height:20px;color:var(--color-text-primary);white-space:pre-wrap}
+.cu-attach-group + .cu-attach-group{margin-top:12px}
+.cu-attach-lbl{margin-bottom:6px;font-size:12px;color:var(--color-text-secondary)}
+.md-page .muted,.md-rowbox .muted{color:var(--color-text-tertiary)}
+.cu-sub{margin-top:2px;font-size:11px;color:var(--color-text-tertiary)}
+.cu-hist td{vertical-align:top}
+.cu-hist .num .md-tag{margin-top:4px}
+.cu-group td{background:var(--color-surface-base)}
+.cu-caret{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:none;border-radius:var(--radius-sm);background:none;color:var(--color-text-tertiary);cursor:pointer}
+.cu-caret:hover{background:var(--color-surface-sunken)}
+.cu-open{width:32px;text-align:center}
+.cu-open-ic{color:var(--color-action)}
+.cu-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cu-modal-foot{display:flex;justify-content:space-between;gap:8px}
+
+/* Versions + audit trail: old → new lines */
+.cu-ver{padding:16px 20px}
+.cu-ver-head{display:flex;align-items:center;gap:8px;width:100%;padding:0;border:none;background:none;font-family:var(--font-sans);cursor:pointer;text-align:left}
+.cu-ver-id{font-size:13px;color:var(--color-text-primary)}
+.cu-ver-caret{margin-left:auto;color:var(--color-text-tertiary)}
+.cu-ver-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:11px;color:var(--color-text-secondary)}
+.cu-ver-meta b{font-weight:500}
+.cu-dotsep{width:3px;height:3px;margin:0 4px;border-radius:50%;background:var(--color-text-tertiary)}
+.cu-ver-body{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:12px}
+.cu-snap{width:100%;margin-top:4px;padding-top:8px;border-top:1px solid var(--color-border-subtle)}
+.cu-change{display:grid;grid-template-columns:200px 1fr;gap:12px;font-size:12px;line-height:18px}
+.cu-change-lbl{color:var(--color-text-primary)}
+.cu-change-val{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--color-text-secondary)}
+.cu-change-val s{color:var(--color-text-tertiary)}
+.cu-change-arrow{color:var(--color-text-tertiary)}
+.cu-change-to{color:var(--color-success-text)}
+.cu-change-new{color:var(--color-text-tertiary)}
+.md-tl-body .cu-change{grid-template-columns:160px 1fr}
+
+/* Form */
+.cu-flag{display:inline-block;width:14px;height:10px;margin-right:6px;border-radius:2px;background:linear-gradient(#d62828 50%,#fff 50%);box-shadow:0 0 0 1px var(--color-border-default)}
+.cu-phone .md-affix-pre{padding:0 6px 0 10px;font-size:13px}
+.cu-select-affix select{flex:1;min-width:0;border:none;outline:none;padding:0 10px;background:transparent;font-family:var(--font-mono);font-size:13px;color:var(--color-text-primary);cursor:pointer}
+.cu-person{margin-top:16px;background:var(--color-surface-base-light,var(--color-surface-base))}
+.cu-person .md-subbox-title{justify-content:flex-start}
+.cu-person-x{margin-left:auto}
+.cu-primary{height:18px;padding:0 6px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;font-weight:500;line-height:18px}
+.cu-add{margin-top:14px}
+.cu-default{flex-shrink:0;font-size:11px;color:var(--color-text-tertiary)}
+.md-field .md-inline-row + .md-inline-row{margin-top:8px}
+.cu-attach-list{margin-bottom:4px}
+.cu-attach-btns{display:flex;gap:8px;flex-wrap:wrap}
+.cu-tier-note{margin-top:12px}

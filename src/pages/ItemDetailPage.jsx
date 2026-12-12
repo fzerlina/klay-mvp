@@ -1,644 +1,454 @@
-import { useState } from "react";
-import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useMemo, useRef, useState, useEffect } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useItems, VER_FIELD_LABEL } from "../state/ItemsContext";
 import { useInventorySubledger } from "../state/InventorySubledgerContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useAccountingSettings } from "../state/AccountingSettingsContext";
-import {
-  ITEM_CAT_LABELS, ITEM_TYPES, ITEM_TYPE_ORDER, ITEM_UOM_LABELS,
-  PRIMARY_UNITS, UNIT_DEFAULTS, UNIT_KIND_LABELS, CONVERSION_TYPE_LABELS,
-} from "../data/seed/items";
+import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
+import { useVendors } from "../state/VendorsContext";
+import { useRequests } from "../state/RequestsContext";
+import { useBills } from "../state/BillsContext";
+import { ITEM_CAT_LABELS, ITEM_TYPES, ITEM_UOM_LABELS, UNIT_KIND_LABELS } from "../data/seed/items";
 import { ITEM_LIFECYCLE_META } from "../data/seed/itemGovernance";
 import { COSTING_METHOD_LABELS } from "../data/seed/accountingSettings";
+import { COMPANY } from "../data/seed/company";
 import { DEFTAX_LABELS } from "../data/labels";
 import { itemUnits, itemAccounts, itemAudit, unitLock, isStocked } from "../lib/itemMaster";
-import { sourceBadge, stockGuard } from "../lib/inventorySubledger";
-import StockTimeline from "../components/StockTimeline";
+import { sourceBadge, stockGuard, ACTION_LABELS } from "../lib/inventorySubledger";
+import { PO_STATUS_LABEL } from "../lib/purchaseOrders";
+import { REQUEST_STATUS_LABEL } from "../lib/requests";
+import { DateRangeControls, inRange, useJeStatus } from "../components/StockTimeline";
 import RecordMovementModal from "../components/RecordMovementModal";
-import { formatRupiah, formatRupiahExact, formatDate } from "../lib/format";
-import "./vendor-detail.css";
+import { formatDate, formatDateEn } from "../lib/format";
+import {
+  MdDetailPage, MdVersion, MdKpis, MdCard, MdKvGrid, MdKv, MdActionBar, MdBanner, MdEmpty, MdModal,
+  MdGlAccountSet, MdLifecyclePill, MdPill, MdIcon, mdIdr,
+} from "../components/MasterData";
+import { ItemForm, useRecordOpening } from "./ItemCreatePage";
 import "./items.css";
 import "./item-detail.css";
 
 // ── Item Detail ──────────────────────────────────────────────────────────────
-// Route /items/:id. Six tabs: Information, Commercial, Accounting, Stock,
-// Versions, Audit Trail.
+// Route /items/:id (?wh=<warehouse> scopes the Stock tab, ?tab=, ?edit=1 opens
+// the edit form). Matches the production Figma "Item Detail Page" (Master Data
+// › Item Master, 12 Dec 2026): back link, SKU, name • warehouse, tabs
+// Information / Commercial / Accounting / Stock / Versions / Audit Trail,
+// "Version: …" on the right, and an action bar that follows the lifecycle
+// (Draft: Delete · Edit · Save Item; Active: Make Inactive · Edit; Inactive:
+// Edit · Reactivate).
 //
-// NOTHING ON THIS PAGE IS APPROVAL-GATED. Edits save immediately. What keeps
-// that safe is not a signature but the version freeze on every change: a
-// document copied its values at entry and keeps them, so an edit made today
-// cannot restate a bill raised in January. The audit trail records who changed
-// what afterwards.
-//
-// Two things still refuse, and neither is an approval — both are physical facts
-// reported by the Inventory Sub-Ledger, and no person can sign them away:
-//   • unit fields lock while stock exists (changing a conversion would
-//     reinterpret every quantity already recorded)
-//   • deactivation is blocked while stock exists (the quantity would leave the
-//     stock reports while its value stayed in the books)
-// Both fail closed when the sub-ledger cannot be reached.
-//
-// The Stock tab is the sub-ledger's view of this one item: its movements as a
-// timeline, filterable by date and location, with a Record Movement action. No
-// figure on it can be typed — a location's balance is the sum of its movements,
-// and each movement drafts the journal entry the books follow.
+// Nothing here is approval-gated. What keeps an edit safe is the version
+// freeze: a document copied its values at entry and keeps them. The two
+// refusals left are physical facts from the Inventory Sub-Ledger — units lock
+// and Make Inactive is blocked while stock exists — and both fail closed.
 
-// How a version snapshot came to exist. None of them involved an approver.
-const VER_ORIGIN_VERB = { created: "created", imported: "imported", changed: "changed" };
+const LIFECYCLE_HELP = "Active items can be picked on documents. Drafts and inactive items can't.";
+const JE_TONE = { posted: "success", pending: "warning", draft: "neutral" };
+const JE_LABEL = { posted: "Posted", pending: "Pending Review", draft: "Draft" };
+const AUDIT_TITLE = { Created: "Created item", "Item updated": "Edited item detail" };
+
+const money = (v) => (v == null ? null : mdIdr(v, { currency: "" }));
+const unitName = (u) => (u ? (ITEM_UOM_LABELS[u] || u) : null);
+
+// One field's value as the Versions and Audit Trail tabs print it.
+function fieldText(k, v) {
+  if (v == null || v === "") return "-";
+  if (["purchase_price", "sales_price", "cost_price"].includes(k)) return money(v);
+  if (k === "category") return ITEM_CAT_LABELS[v] || v;
+  if (k === "item_type") return ITEM_TYPES[v]?.label || v;
+  if (["primary_unit", "secondary_unit"].includes(k)) return unitName(v);
+  if (["unit_kind", "conversion_type"].includes(k)) return UNIT_KIND_LABELS[v] || v;
+  if (k === "tax_code") return DEFTAX_LABELS[v] || v;
+  if (k === "lifecycle") return ITEM_LIFECYCLE_META[v]?.label || v;
+  if (Array.isArray(v)) return `${v.length} warehouse${v.length === 1 ? "" : "s"}`;
+  return String(v);
+}
+
+function Diff({ label, from, to }) {
+  return (
+    <div className="it-diff">
+      {label && <span className="it-diff-label">{label}</span>}
+      <span className="it-diff-from">{from}</span>
+      <MdIcon name="back" className="it-diff-arrow" />
+      <span className="it-diff-to">{to}</span>
+    </div>
+  );
+}
 
 export default function ItemDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
-    itemById, updateItem, activateItem, deactivateItem, reactivateItem,
-    versionsOf, changeLog,
+    itemById, activateItem, deactivateItem, reactivateItem, deleteItem, versionsOf, changeLog,
   } = useItems();
   const { read } = useInventorySubledger();
   const { user } = useCurrentUser();
   const { inventoryCostingMethod } = useAccountingSettings();
+  const { pos } = usePurchaseOrders();
+  const { vendorById } = useVendors();
+  const { requests } = useRequests();
+  const { bills } = useBills();
+  const recordOpeningLines = useRecordOpening();
   const item = itemById(id);
 
-  const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState(() => searchParams.get("tab") || "information");
+  const tab = searchParams.get("tab") || "information";
+  const editing = searchParams.get("edit") === "1";
+  const setParam = (k, v) => setSearchParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
+
   const [moveOpen, setMoveOpen] = useState(false);
-  const [openVer, setOpenVer] = useState(null);
-  const [editOpen, setEditOpen] = useState(false);
-  const [form, setForm] = useState(null);
+  const [modal, setModal] = useState(null); // "inactive" | "delete"
+  const [reason, setReason] = useState("");
   const [toast, setToast] = useState("");
-  function flash(msg) { setToast(msg); setTimeout(() => setToast(""), 2600); }
+  const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
+
+  // Purchase order, bill and request lines that picked this item — the
+  // linkage the payables forms rely on. Bill lines carry it from 12 Dec 2026.
+  const poLines = useMemo(() => {
+    const out = [];
+    for (const po of pos) for (const l of po.lines || []) if (l.itemId === id) out.push({ po, l });
+    return out;
+  }, [pos, id]);
+  const usedIn = useMemo(() => [
+    ...poLines.map(({ po, l }) => ({
+      key: `po-${po.id}-${l.id}`, to: `/purchase-orders/${po.id}`, no: po.poNo, kind: "Purchase order",
+      party: vendorById(po.vendor)?.name || po.vendor, date: po.date, l, status: PO_STATUS_LABEL[po.status] || po.status,
+    })),
+    ...bills.flatMap((b) => (b.items || []).filter((l) => l.itemId === id).map((l, n) => ({
+      key: `bill-${b.id}-${n}`, to: `/bills/${b.id}`, no: b.invNo || b.id, kind: "Bill",
+      party: vendorById(b.vendor)?.name || b.vendorName || b.vendor, date: b.date, l,
+      status: b.approval === "approved" ? (b.pay === "paid" ? "Paid" : "Approved") : "Awaiting approval",
+    }))),
+    ...requests.flatMap((r) => (r.lines || []).filter((l) => l.itemId === id).map((l) => ({
+      key: `rq-${r.id}-${l.id}`, to: `/requests/${r.id}`, no: r.no, kind: "Request",
+      party: r.requester?.name || r.dept || "-", date: r.date, l, status: REQUEST_STATUS_LABEL[r.status] || r.status,
+    }))),
+  ].sort((a, b) => (b.date || "").localeCompare(a.date || "")), [poLines, bills, requests, id, vendorById]);
 
   if (!item) {
     return (
-      <div className="vd-page">
-        <div className="vd-empty" style={{ marginTop: 80 }}>
-          Item not found.{" "}
-          <button className="vd-btn" style={{ marginTop: 14 }} onClick={() => navigate("/items")}>Back to Item Master</button>
-        </div>
-      </div>
+      <MdDetailPage backLabel="Back to items" onBack={() => navigate("/items")} title="Item not found">
+        <MdCard><MdEmpty icon="box" title="This item doesn’t exist" body="It may have been deleted, or the link is wrong."
+          action={<button type="button" className="md-btn outline" onClick={() => navigate("/items")}>Back to items</button>} /></MdCard>
+      </MdDetailPage>
     );
+  }
+
+  if (editing) {
+    return <ItemForm item={item} onCancel={() => setParam("edit", null)} onDone={() => setParam("edit", null)} />;
   }
 
   const stocked = isStocked(item);
   const lifecycle = item.lifecycle || "active";
-  const lifeMeta = ITEM_LIFECYCLE_META[lifecycle] || ITEM_LIFECYCLE_META.active;
   const typeMeta = ITEM_TYPES[item.item_type] || ITEM_TYPES.stocked;
-  const catLabel = ITEM_CAT_LABELS[item.category] || item.category;
-
   const units = itemUnits(item);
-  const accounts = itemAccounts(item);
-  // The sub-ledger's published read. Nothing on this page recomputes any of it.
   const st = read(item, inventoryCostingMethod);
-  const badge = sourceBadge(st);
   const lock = unitLock(item, st);
   const guard = stockGuard(st);
-
   const vlist = versionsOf(item.id);
   const auditLog = [...(changeLog[item.id] || []), ...itemAudit(item).slice().reverse()];
   const meta = { actor: user.name };
+  const wh = st.locations.includes(searchParams.get("wh")) ? searchParams.get("wh") : "";
 
-  // ── Edit ──────────────────────────────────────────────────────────────────
-  // One form over the whole record. There is no cost field and never will be:
-  // what stock is carried at is replayed from movements, so there is nothing to
-  // put in an input. That absence is the fix — the number can no longer be typed.
-  function openEdit() {
-    setForm({
-      name: item.name || "",
-      description: item.description || "",
-      item_type: item.item_type || "stocked",
-      category: item.category || "supplies",
-      primary_unit: item.primary_unit || "pcs",
-      tax_code: item.tax_code || "ppn_masukan",
-      sales_price: item.sales_price == null ? "" : String(item.sales_price),
-      purchase_price: item.purchase_price == null ? "" : String(item.purchase_price),
-    });
-    setEditOpen(true);
-  }
-  const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-
-  function saveEdit() {
-    const patch = {};
-    if (form.name.trim() && form.name.trim() !== item.name) patch.name = form.name.trim();
-    if (form.description.trim() !== (item.description || "")) patch.description = form.description.trim();
-    if (form.category !== item.category) patch.category = form.category;
-    if (form.tax_code !== item.tax_code) patch.tax_code = form.tax_code;
-
-    const nextSales = form.sales_price === "" ? null : Number(form.sales_price);
-    const nextPurchase = form.purchase_price === "" ? null : Number(form.purchase_price);
-    if (nextSales !== (item.sales_price ?? null)) patch.sales_price = nextSales;
-    if (nextPurchase !== (item.purchase_price ?? null)) patch.purchase_price = nextPurchase;
-
-    // Type change rewrites the unit model: a service has none at all.
-    if (form.item_type !== item.item_type) {
-      patch.item_type = form.item_type;
-      if (form.item_type === "service") {
-        Object.assign(patch, {
-          primary_unit: null, unit_kind: null, secondary_unit: null,
-          conversion_type: null, conversion_ratio: null, precision: 0,
-        });
-      } else {
-        Object.assign(patch, { primary_unit: form.primary_unit, ...UNIT_DEFAULTS[form.primary_unit] });
-      }
-    } else if (!lock.locked && form.item_type !== "service" && form.primary_unit !== item.primary_unit) {
-      // Changing the primary unit re-derives the whole model — secondary unit,
-      // conversion type, ratio and precision all follow from it.
-      Object.assign(patch, { primary_unit: form.primary_unit, ...UNIT_DEFAULTS[form.primary_unit] });
-    }
-
-    const { changed } = updateItem(item.id, patch, meta);
-    setEditOpen(false);
-    flash(changed.length ? `Saved — ${changed.length} field${changed.length > 1 ? "s" : ""} changed` : "No changes");
-  }
-
-  function doDeactivate() {
-    const res = deactivateItem(item.id, guard, meta);
-    flash(res?.ok ? "Item deactivated" : (res?.error || "Could not deactivate"));
-  }
-
-  const TABS = [
-    ["information", "Information"],
-    ["commercial", "Commercial"],
-    ["accounting", "Accounting"],
-    ...(stocked ? [["stock", "Stock"]] : []),
-    ["versions", "Versions"],
-    ["audit", "Audit Trail"],
+  const tabs = [
+    { key: "information", label: "Information" },
+    { key: "commercial", label: "Commercial" },
+    { key: "accounting", label: "Accounting" },
+    ...(stocked ? [{ key: "stock", label: "Stock" }] : []),
+    { key: "versions", label: "Versions" },
+    { key: "audit", label: "Audit Trail" },
   ];
+  const activeTab = tabs.some((t) => t.key === tab) ? tab : "information";
 
-  const formIsService = form?.item_type === "service";
-  const formUnit = form ? (UNIT_DEFAULTS[form.primary_unit] || UNIT_DEFAULTS.pcs) : null;
+  // ── Actions ─────────────────────────────────────────────────────────────
+  // Save Item on a Draft = make it live. Opening lines it was saved with
+  // become movements now, in the same breath.
+  function saveDraftLive() {
+    // A draft saved half-done can't go live without a unit — finish it in Edit.
+    if (item.item_type !== "service" && !item.primary_unit) {
+      flash("Add a primary unit before saving this item.");
+      setParam("edit", "1");
+      return;
+    }
+    const waiting = item.opening_draft || [];
+    activateItem(item.id, { ...meta, patch: waiting.length ? { opening_draft: null } : {} });
+    const je = waiting.length ? recordOpeningLines(item, waiting, user.name) : null;
+    flash(`${item.name} is active${je ? ` · opening stock drafted as ${je}` : ""}`);
+  }
+  function doDeactivate() {
+    const res = deactivateItem(item.id, guard, { ...meta, reason: reason.trim() || undefined });
+    setModal(null);
+    setReason("");
+    flash(res.ok ? `${item.name} is inactive` : res.error);
+  }
+  const deleteBlock = (stocked && st.has_stock !== false && st.state !== "no_record")
+    ? (guard.reason || "This item holds stock.")
+    : usedIn.length ? `It is on ${usedIn.length} purchase order or request line${usedIn.length === 1 ? "" : "s"}. Make it inactive instead.` : null;
+  function doDelete() {
+    const res = deleteItem(item.id);
+    setModal(null);
+    if (res.ok) navigate("/items"); else flash(res.error);
+  }
+
+  const actionBar = (
+    <MdActionBar note="Edits save a new version. Documents keep the version they copied.">
+      {lifecycle === "draft" && (
+        <button type="button" className="md-btn danger" onClick={() => setModal("delete")}><MdIcon name="trash" /> Delete</button>
+      )}
+      {lifecycle === "active" && (
+        <button type="button" className="md-btn danger" onClick={() => setModal("inactive")}><MdIcon name="ban" /> Make Inactive</button>
+      )}
+      <button type="button" className="md-btn outline" onClick={() => setParam("edit", "1")}><MdIcon name="edit" /> Edit</button>
+      {lifecycle === "draft" && (
+        <button type="button" className="md-btn primary" onClick={saveDraftLive}><MdIcon name="checkCircle" /> Save Item</button>
+      )}
+      {lifecycle === "inactive" && (
+        <button type="button" className="md-btn primary" onClick={() => { reactivateItem(item.id, meta); flash(`${item.name} reactivated`); }}>
+          <MdIcon name="restore" /> Reactivate
+        </button>
+      )}
+    </MdActionBar>
+  );
+
+  // Name • [warehouse] — production shows the warehouse the row was opened
+  // from; here it is a switcher, since one item record spans every warehouse.
+  const titleExtra = (
+    <>
+      {lifecycle !== "active" && <MdLifecyclePill status={lifecycle} />}
+      {stocked && st.locations.length > 0 && (
+        <span className="it-title-wh">
+          <span className="it-dot" />
+          <MdIcon name="building" className="md-ic-lg" />
+          <select value={wh} onChange={(e) => setParam("wh", e.target.value)} aria-label="Warehouse">
+            <option value="">All warehouses</option>
+            {st.locations.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </span>
+      )}
+    </>
+  );
 
   return (
-    <div className="vd-page">
-      <div className="vd-scroll">
-        {/* ── Top bar ─────────────────────────────────────────────── */}
-        <div className="vd-top">
-          <button className="vd-back" onClick={() => navigate("/items")} aria-label="Back to Item Master">
-            <svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
-          </button>
-          <div className="vd-headinfo">
-            <div className="vd-title-row">
-              <span className="vd-title">{item.name}</span>
-              <span className={`im-status im-status-${lifeMeta.tone}`}>{lifeMeta.label}</span>
-            </div>
-            <div className="vd-sub">
-              <span style={{ fontFamily: "var(--font-mono)" }}>{item.sku}</span>
-              <span>·</span>
-              <span>{typeMeta.label}</span>
-              <span>·</span>
-              <span>{catLabel}</span>
-              {item.current_version > 0 && <><span>·</span><span>v{item.current_version}</span></>}
-            </div>
-          </div>
-          <div className="vd-actions">
-            <button className="vd-btn" onClick={openEdit}>
-              <svg viewBox="0 0 24 24"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg> Edit item
-            </button>
-            {lifecycle === "draft" && (
-              <button className="vd-btn primary" onClick={() => { activateItem(item.id, meta); flash("Item activated"); }}>
-                <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg> Activate
-              </button>
+    <MdDetailPage
+      backLabel="Back to items"
+      onBack={() => navigate("/items")}
+      code={item.sku}
+      title={item.name}
+      titleExtra={titleExtra}
+      tabs={tabs}
+      activeTab={activeTab}
+      onTab={(k) => setParam("tab", k === "information" ? null : k)}
+      version={<MdVersion label={vlist[0]?.versionId || "-"} />}
+      actionBar={actionBar}
+    >
+      {!st.reachable && stocked && (
+        <MdBanner tone="warning" icon="alert">
+          <b>Inventory Sub-Ledger unreachable.</b> Stock figures read “Unavailable”, never 0. Units are locked and Make
+          Inactive is blocked, because we can’t confirm this item holds no stock.
+        </MdBanner>
+      )}
+      {lifecycle === "draft" && (
+        <MdBanner>
+          <b>Draft — not selectable on documents yet.</b> Check its details, then Save Item to make it active.
+          {item.opening_draft?.length ? ` Opening stock for ${item.opening_draft.length} warehouse${item.opening_draft.length === 1 ? "" : "s"} is recorded when you do.` : ""}
+        </MdBanner>
+      )}
+
+      {activeTab === "information" && (
+        <>
+          <MdCard title="Status & Identity">
+            <MdKvGrid
+              left={<>
+                <MdKv label="Lifecycle Status" help={LIFECYCLE_HELP}><MdLifecyclePill status={lifecycle} /></MdKv>
+                <MdKv label="Current Version" mono value={vlist[0]?.versionId} />
+                <MdKv label="Item ID (SKU)" mono value={item.sku} />
+                <MdKv label="Item Name" value={item.name} />
+              </>}
+              right={<>
+                <MdKv label="Category" help="Decides the General Ledger accounts (Accounting tab)." value={ITEM_CAT_LABELS[item.category] || item.category} />
+                <MdKv label="Item Type" help={typeMeta.desc} value={typeMeta.label} />
+                <MdKv label="Entity Scope" help="Items belong to the company you're working in." value={COMPANY.legalName} />
+                <MdKv label="Description" value={item.description} />
+              </>}
+            />
+          </MdCard>
+
+          <MdCard title="Units of Measure" titleExtra={lock.locked ? <MdPill size="sm"><MdIcon name="lock" size="sm" /> Locked</MdPill> : null}>
+            {item.item_type === "service" ? (
+              <p className="it-muted">A service has no unit of measure — it isn’t counted, stocked or converted.</p>
+            ) : (
+              <>
+                <MdKvGrid
+                  left={<>
+                    <MdKv label="Primary Unit" help="The unit stock is counted and valued in." locked={lock.locked} value={unitName(units.primary)} />
+                    <MdKv label="Primary Unit Kind" help="Count: whole things only. Measure: decimals allowed." locked={lock.locked}>
+                      {units.kind ? <MdPill>{UNIT_KIND_LABELS[units.kind]}</MdPill> : null}
+                    </MdKv>
+                    <MdKv label="Secondary Unit" help="The smaller unit the primary converts into." locked={lock.locked} value={unitName(units.secondary)} />
+                  </>}
+                  right={<>
+                    <MdKv label="Conversion Type" help="Count: whole-number packaging. Measure: a continuous quantity." locked={lock.locked}>
+                      {units.secondary && units.conversionType ? <MdPill>{UNIT_KIND_LABELS[units.conversionType]}</MdPill> : null}
+                    </MdKv>
+                    <MdKv label="Conversion Ratio" help="How many secondary units make one primary unit." locked={lock.locked} value={units.conversionText} />
+                    <MdKv label="Conversion Precision" help="Decimal places a quantity may carry." locked={lock.locked}
+                      value={units.secondary ? String(units.precision) : null} />
+                  </>}
+                />
+                <div className="md-card-note">
+                  {lock.locked
+                    ? lock.reason
+                    : lock.provisioning
+                      ? "Editable during migration: this Draft's opening balances haven't posted, so nothing depends on these units yet."
+                      : stocked ? "Editable while the item holds no stock. Once it does they lock — changing a conversion would change what every recorded quantity meant." : null}
+                </div>
+              </>
             )}
-            {lifecycle === "active" && (
-              <button
-                className="vd-btn"
-                onClick={doDeactivate}
-                disabled={guard.blocked}
-                title={guard.blocked ? guard.reason : "Retire this item from new documents"}
-              >
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="4.9" y1="4.9" x2="19.1" y2="19.1" /></svg> Deactivate
-              </button>
-            )}
-            {lifecycle === "inactive" && (
-              <button className="vd-btn" onClick={() => { reactivateItem(item.id, meta); flash("Item reactivated"); }}>
-                <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9" /><polyline points="3 4 3 12 11 12" /></svg> Reactivate
-              </button>
-            )}
-            <button className="vd-btn" onClick={() => navigate("/items")}>Back to list</button>
-          </div>
-        </div>
+          </MdCard>
+        </>
+      )}
 
-        {/* ── Banners ─────────────────────────────────────────────── */}
-        {!st.reachable && (
-          <div className="vd-alert flagged">
-            <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>
-            <div>
-              <strong>Inventory Sub-Ledger unreachable.</strong> Stock figures read “Unavailable” — never
-              Rp&nbsp;0. Master data still edits normally, but units are locked and deactivation is blocked,
-              because we can’t confirm this item holds no stock. Unknown is treated as “there might be”.
+      {activeTab === "commercial" && (
+        <>
+          <MdCard title="Price & Tax Default">
+            <MdKvGrid
+              left={<>
+                <MdKv label="Sales Price Currency"><MdPill>{item.sales_currency || "IDR"}</MdPill></MdKv>
+                <MdKv label="Sales Price" help="Pre-fills an invoice line. Blank means the item isn't sold." mono value={money(item.sales_price)} />
+              </>}
+              right={<>
+                <MdKv label="Purchase Price" help="Pre-fills purchase order, bill and request lines. Reference only." mono value={money(item.purchase_price)} />
+                <MdKv label="Cost Price" help="Reference cost; pre-fills opening stock. Stock is valued by the Inventory Sub-Ledger." mono value={money(item.cost_price)} />
+                <MdKv label="Tax Default" help="Pre-fills the tax on a document line.">
+                  {item.tax_code ? <MdPill>{DEFTAX_LABELS[item.tax_code] || item.tax_code}</MdPill> : null}
+                </MdKv>
+              </>}
+            />
+            <div className="md-card-note">
+              These are copied onto a document line when it’s raised, and the document keeps its own copy — editing them
+              here never restates a posted line. None of them values stock.
             </div>
-          </div>
-        )}
-        {/* Draft is an INCOMPLETE record — a migration or import batch nobody has
-            finished off. Items created in the app never land here. Activate is a
-            completion step, not a sign-off. */}
-        {lifecycle === "draft" && (
-          <div className="vd-alert info">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-            <div><strong>Incomplete record.</strong> This item came in from a migration batch and hasn’t been finished off, so it isn’t selectable on bills yet. Check its units and prices, then Activate it.</div>
-          </div>
-        )}
+          </MdCard>
 
-        {/* ── Hero KPIs ───────────────────────────────────────────── */}
-        <div className="imd-hero">
-          <div className="imd-kpi">
-            <div className="imd-kpi-lbl">On-hand</div>
-            <div className="imd-kpi-val">
-              {!stocked ? <span className="imd-kpi-none">Not stocked</span>
-                : st.state === "unavailable" ? <span className="imd-kpi-none">Unavailable</span>
-                : st.state === "no_record" ? <span className="imd-kpi-none">No stock recorded</span>
-                : <>{st.on_hand_qty.toLocaleString("id-ID")} <span className="imd-kpi-unit">{units.primaryLabel}</span></>}
-            </div>
-            {stocked && <div className="imd-kpi-src">{badge}</div>}
-          </div>
-          <div className="imd-kpi">
-            <div className="imd-kpi-lbl">Stock Value</div>
-            <div className="imd-kpi-val">
-              {!stocked ? <span className="imd-kpi-none">Not stocked</span>
-                : st.state === "unavailable" ? <span className="imd-kpi-none">Unavailable</span>
-                : st.state === "no_record" ? <span className="imd-kpi-none">No stock recorded</span>
-                : formatRupiahExact(st.stock_value)}
-            </div>
-            {stocked && <div className="imd-kpi-src">{badge}</div>}
-          </div>
-          <div className="imd-kpi">
-            <div className="imd-kpi-lbl">Sales Price</div>
-            <div className="imd-kpi-val">
-              {item.sales_price == null ? <span className="imd-kpi-none">Not sold</span> : formatRupiah(item.sales_price)}
-            </div>
-            <div className="imd-kpi-src">Entered here · copied onto an invoice at entry</div>
-          </div>
-          <div className="imd-kpi">
-            <div className="imd-kpi-lbl">Locations</div>
-            <div className="imd-kpi-val">
-              {!stocked ? <span className="imd-kpi-none">—</span>
-                : st.state === "known" ? st.by_location.length
-                : <span className="imd-kpi-none">{st.state === "unavailable" ? "Unavailable" : "None"}</span>}
-            </div>
-            {stocked && <div className="imd-kpi-src">{badge}</div>}
-          </div>
-        </div>
-
-        {/* ── Tabs ────────────────────────────────────────────────── */}
-        <div className="vd-tabs">
-          {TABS.map(([k, lbl]) => (
-            <button key={k} className={`vd-tab${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>
-              {lbl}
-              {k === "versions" && vlist.length > 0 && <span className="vd-tab-count">{vlist.length}</span>}
-              {k === "audit" && auditLog.length > 0 && <span className="vd-tab-count">{auditLog.length}</span>}
-            </button>
-          ))}
-        </div>
-
-        {/* ── INFORMATION ─────────────────────────────────────────── */}
-        {tab === "information" && (
-          <div className="vd-body">
-            <div className="vd-grid">
-              <div className="vd-card">
-                <div className="vd-card-title">Identity</div>
-                <Row l="Item ID" v={item.sku} mono />
-                <Row l="Item Name" v={item.name} />
-                <Row l="Description" v={item.description || "—"} />
-                <Row l="Category" v={<span className={`cat-badge inv-${item.category}`}>{catLabel}</span>} />
-                <Row l="Item Type" v={<span className={`im-type im-type-${item.item_type}`}>{typeMeta.label}</span>} />
-                <Row l="Lifecycle" v={lifeMeta.label} />
-                <div className="imd-ro-note">{typeMeta.desc}</div>
-              </div>
-
-              <div className="vd-card">
-                <div className="vd-card-title">
-                  Units of Measure
-                  {lock.locked && (
-                    <span className="im-lock" style={{ marginLeft: 8 }}>
-                      <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                      Locked
-                    </span>
-                  )}
-                </div>
-                {!stocked ? (
-                  <div className="dim" style={{ fontSize: 12, lineHeight: "20px" }}>
-                    {item.item_type === "service"
-                      ? "A service has no unit model — it is not counted, stocked or converted."
-                      : "A non-stocked item is bought and expensed rather than held, so no quantity is tracked against it."}
-                  </div>
-                ) : (
-                  <>
-                    <Row l="Primary Unit" v={units.primaryLabel} />
-                    <Row l="Unit Kind" v={units.kind ? UNIT_KIND_LABELS[units.kind] : "—"} />
-                    <Row l="Secondary Unit" v={units.secondaryLabel} />
-                    <Row l="Conversion" v={units.conversionText || "—"} />
-                    <Row l="Conversion Type" v={units.conversionType ? CONVERSION_TYPE_LABELS[units.conversionType] : "—"} />
-                    <Row l="Precision" v={units.kind === "measure" ? `${units.precision} decimal places` : "Whole units only"} />
-                    <div className="imd-ro-note">
-                      {lock.locked
-                        ? lock.reason
-                        : lock.provisioning
-                          ? "Editable inside the provisioning window — this item is a Draft in an open migration batch whose opening balances have not posted, so no financial figure depends on these yet."
-                          : "Editable while this item holds no stock. Once it does, these lock: redefining a conversion would silently change what every quantity already recorded meant. That lock is not an approval — nobody can sign it away."}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── COMMERCIAL ──────────────────────────────────────────── */}
-        {tab === "commercial" && (
-          <div className="vd-body">
-            <div className="vd-grid">
-              <div className="vd-card">
-                <div className="vd-card-title">Prices <span className="imd-ro-tag">Entered</span></div>
-                <Row l="Sales Price" v={item.sales_price == null ? "Not sold" : formatRupiah(item.sales_price)} mono />
-                <Row l="Purchase Price" v={item.purchase_price == null ? "—" : formatRupiah(item.purchase_price)} mono />
-                <div className="imd-ro-note">
-                  A blank sales price stays blank — it is never estimated from cost, and an item without
-                  one can’t go on a sales document. Purchase price is <strong>reference only and values no
-                  stock</strong>: it pre-fills a bill line and refreshes from the last price a supplier
-                  invoiced. Editing either takes effect at once; documents already raised keep the price
-                  they copied.
-                </div>
-              </div>
-              <div className="vd-card">
-                <div className="vd-card-title">Tax Defaults <span className="imd-ro-tag">Copied</span></div>
-                <Row l="Default Tax Treatment" v={DEFTAX_LABELS[item.tax_code] || item.tax_code || "—"} />
-                <div className="imd-ro-note">
-                  Pre-fills the tax on a bill or invoice line at entry. The document stores its own copy,
-                  so re-reading this item later can never restate a posted line — that is the rule the
-                  whole module is built on, and the reason an edit here needs no sign-off.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── ACCOUNTING ──────────────────────────────────────────── */}
-        {tab === "accounting" && (
-          <div className="vd-body">
-            <div className="vd-grid">
-              <div className="vd-card span2">
-                <div className="vd-card-title">GL Account Set <span className="imd-ro-tag">Read-only</span></div>
-                {accounts.map((a) => (
-                  <div className="vd-row" key={a.key}>
-                    <span className="vd-row-lbl">{a.label}</span>
-                    <span className="vd-row-val imd-acct">
-                      {a.name ? <>{a.name} <span className="imd-acct-code">{a.code}</span></> : <span className="dim">Not applicable</span>}
-                    </span>
-                  </div>
-                ))}
-                <div className="imd-ro-note">
-                  Resolved from the item’s category, not set per item — editable in Settings → Items →
-                  Default accounts. Changing the category moves the Inventory account, and stock already posted
-                  to the old one has to be reclassified: that reclassification is a journal entry owned
-                  by the Inventory Sub-Ledger.
-                </div>
-              </div>
-              <div className="vd-card span2">
-                <div className="vd-card-title">Costing Method <span className="imd-ro-tag">Reference</span></div>
-                <Row l="Method" v={COSTING_METHOD_LABELS[inventoryCostingMethod] || inventoryCostingMethod} />
-                <div className="imd-ro-note">
-                  Shown here for reference only — <strong>applied by the Inventory Sub-Ledger, not by this
-                  page</strong>. It decides how a movement OUT is valued and nothing else. Company-wide
-                  policy.
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── STOCK ───────────────────────────────────────────────── */}
-        {tab === "stock" && (
-          <div className="vd-body">
-            <div className="vd-grid">
-              <div className="vd-card span2">
-                <div className="vd-card-title">
-                  Stock movements <span className="imd-ro-tag">From Inventory Sub-Ledger</span>
-                </div>
-                <div className="imd-ro-note" style={{ marginTop: 0, marginBottom: 12 }}>
-                  Stock isn’t edited — every change is a recorded movement, and each location’s
-                  balance is worked out from them. {badge}
-                </div>
-
-                {st.state === "unavailable" && (
-                  <div className="vd-empty">
-                    <strong>Unavailable.</strong> The Inventory Sub-Ledger did not answer.
-                    {st.as_of ? ` Last seen ${formatDate(st.as_of)}.` : ""} No figure is shown, and none is
-                    guessed — a zero here would look like a checked number. Movements can’t be recorded
-                    until it answers.
-                  </div>
-                )}
-
-                {st.state !== "unavailable" && (
-                  <>
-                    {/* Where it sits now — each card is the last balance in that
-                        location's movements, not a stored number. */}
-                    <div className="stl-locs">
-                      {st.locations.map((name) => {
-                        const l = st.by_location.find((x) => x.loc === name) || { qty: 0, value: 0 };
-                        return (
-                          <div className="stl-loc-card" key={name}>
-                            <div className="stl-loc-name">{name}</div>
-                            <div className="stl-loc-qty">{l.qty.toLocaleString("id-ID")} <span style={{ fontSize: 10, fontWeight: 500 }}>{units.primaryLabel}</span></div>
-                            <div className="stl-loc-val">{formatRupiahExact(l.value)}</div>
-                          </div>
-                        );
-                      })}
-                      {st.state === "known" && (
-                        <div className="stl-loc-card total">
-                          <div className="stl-loc-name">Total · {st.current_unit_cost == null ? "nothing on hand" : `${formatRupiah(Math.round(st.current_unit_cost))} / ${units.primaryLabel}`}</div>
-                          <div className="stl-loc-qty">{st.on_hand_qty.toLocaleString("id-ID")} <span style={{ fontSize: 10, fontWeight: 500 }}>{units.primaryLabel}</span></div>
-                          <div className="stl-loc-val">{formatRupiahExact(st.stock_value)}</div>
-                        </div>
-                      )}
-                    </div>
-
-                    {st.state === "no_record" && (
-                      <div className="vd-empty" style={{ marginBottom: 14 }}>
-                        <strong>No stock recorded.</strong> Nothing has moved yet — which is not the same
-                        as zero: nobody has counted it. Record the first movement to put stock on the books.
-                      </div>
-                    )}
-
-                    <StockTimeline
-                      movements={st.movements}
-                      unitLabel={units.primaryLabel}
-                      locations={st.locations}
-                      onRecord={() => setMoveOpen(true)}
-                    />
-                  </>
-                )}
-
-                <div className="imd-ro-note" style={{ marginTop: 14 }}>
-                  <button className="vd-btn" onClick={() => navigate(`/inventory?item=${item.id}`)}>
-                    Open in Inventory Sub-Ledger
-                  </button>
-                  <span style={{ marginLeft: 10 }}>Every item’s movements, in one ledger.</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── VERSIONS ────────────────────────────────────────────── */}
-        {tab === "versions" && (
-          <div className="vd-body">
-            <div className="vd-card">
-              <div className="vd-card-title">Version history</div>
-              <div className="vd-ver-intro">
-                A version is a frozen snapshot of the item’s master record, and a document copies from one
-                — which is what makes the copy safe. Every change freezes a new one, so a bill raised in
-                January keeps January’s values no matter what is edited afterwards. This, not a sign-off,
-                is what protects a closed month.
-              </div>
-              {vlist.length === 0 ? (
-                <div className="vd-empty">No versions recorded.</div>
-              ) : (
-                <div className="vd-ver-list">
-                  {vlist.map((ver, i) => {
-                    const open = openVer === ver.versionId;
-                    return (
-                      <div className={`vd-ver${open ? " open" : ""}`} key={ver.versionId}>
-                        <button className="vd-ver-head" onClick={() => setOpenVer(open ? null : ver.versionId)}>
-                          <span className="vd-ver-caret">{open ? "▾" : "▸"}</span>
-                          <span className="vd-ver-id">{ver.versionId}</span>
-                          {i === 0 && <span className="vd-ver-current">Current</span>}
-                          <span className="vd-ver-meta">{VER_ORIGIN_VERB[ver.origin] || "changed"} {formatDate(ver.at)} · {ver.by}</span>
-                          <span className="vd-ver-changed">
-                            {ver.changedFields.length > 0
-                              ? `changed: ${ver.changedFields.map((f) => VER_FIELD_LABEL[f] || f).join(", ")}`
-                              : "initial version"}
-                          </span>
-                        </button>
-                        {open && <VersionSnapshot data={ver.data} reason={ver.reason} />}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── AUDIT TRAIL ─────────────────────────────────────────── */}
-        {tab === "audit" && (
-          <div className="vd-body">
-            <div className="vd-card span2">
-              <div className="vd-card-title">Change Log</div>
-              <div className="vd-ver-intro">
-                Changes to the RECORD — created, edited, activated, deactivated. With no approval step in
-                front of an edit, this is how a change is caught: detection after the fact rather than
-                permission before it. Stock movements are a different ledger and are not shown here,
-                because this module does not own them.
-              </div>
-              {auditLog.length === 0 ? (
-                <div className="vd-empty">No changes recorded.</div>
-              ) : (
-                <ul className="vd-log">
-                  {auditLog.map((e, i) => (
-                    <li className="vd-log-item" key={i}>
-                      <span className="vd-log-dot" />
-                      <div className="vd-log-body">
-                        <div className="vd-log-action">{e.action} {e.detail && <span className="vd-log-detail">{e.detail}</span>}</div>
-                        <div className="vd-log-meta">{e.actor} · {formatDate(e.date)}</div>
-                      </div>
-                    </li>
+          {/* Not in production: where the item is used, so a price change can
+              be checked against the documents that copied the old one. */}
+          <MdCard title="Used On" sub="Purchase order, bill and request lines that picked this item, newest first. They keep the price they copied.">
+            {usedIn.length === 0 ? (
+              <p className="it-muted">Not on any purchase order, bill or request yet.</p>
+            ) : (
+              <table className="md-mini-table">
+                <thead>
+                  <tr><th>Document</th><th>Type</th><th>Vendor / Requester</th><th>Date</th><th className="num">Qty</th><th className="num">Unit Price (IDR)</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {usedIn.slice(0, 10).map((u) => (
+                    <tr key={u.key} className="click" onClick={() => navigate(u.to)}>
+                      <td><Link className="it-link mono" to={u.to} onClick={(e) => e.stopPropagation()}>{u.no}</Link></td>
+                      <td>{u.kind}</td>
+                      <td>{u.party}</td>
+                      <td>{formatDate(u.date)}</td>
+                      <td className="num">{Number(u.l.qty).toLocaleString("id-ID")} {u.l.unit}</td>
+                      <td className="num">{money(u.l.price)}</td>
+                      <td>{u.status}</td>
+                    </tr>
                   ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+                </tbody>
+              </table>
+            )}
+          </MdCard>
+        </>
+      )}
 
-      {/* ── Edit modal ────────────────────────────────────────────── */}
-      {editOpen && form && (
-        <div className="vd-modal-overlay" onClick={() => setEditOpen(false)}>
-          <div className="vd-modal imd-edit-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="vd-modal-title">Edit {item.name}</div>
-            <div className="vd-modal-body">
-              Changes save immediately. Documents already raised keep the values they copied, so nothing
-              posted can be restated by an edit here.
-            </div>
+      {activeTab === "accounting" && (
+        <>
+          <MdCard title="General Ledger Account Set">
+            <MdGlAccountSet
+              rows={itemAccounts(item).filter((a) => a.code).map((a) => ({ purpose: a.label, code: a.code, name: a.name }))}
+              note={<>These accounts come from the item’s category, not the item itself. Edit them in <Link to="/settings/items">Item Category Settings</Link>.</>}
+            />
+          </MdCard>
+          {/* Kept from the prototype: the company costing method, for reference. */}
+          {stocked && (
+            <MdCard title="Costing Method">
+              <MdKvGrid left={<MdKv label="Method" value={COSTING_METHOD_LABELS[inventoryCostingMethod] || inventoryCostingMethod} />} right={null} />
+              <div className="md-card-note">Company-wide, set in Accounting Settings and applied by the Inventory Sub-Ledger. It decides how stock going out is valued.</div>
+            </MdCard>
+          )}
+        </>
+      )}
 
-            <div className="imd-edit-grid">
-              <div className="form-fld imd-edit-full">
-                <label>Item Name</label>
-                <input type="text" value={form.name} onChange={(e) => setF("name", e.target.value)} />
-              </div>
-              <div className="form-fld imd-edit-full">
-                <label>Description</label>
-                <input type="text" value={form.description} onChange={(e) => setF("description", e.target.value)} />
-              </div>
-              <div className="form-fld">
-                <label>Item Type</label>
-                <select value={form.item_type} onChange={(e) => setF("item_type", e.target.value)}>
-                  {ITEM_TYPE_ORDER.map((t) => <option key={t} value={t}>{ITEM_TYPES[t].label}</option>)}
-                </select>
-              </div>
-              <div className="form-fld">
-                <label>Category</label>
-                <select value={form.category} onChange={(e) => setF("category", e.target.value)}>
-                  {Object.entries(ITEM_CAT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
+      {activeTab === "stock" && stocked && (
+        <StockTab item={item} st={st} wh={wh} unitLabel={units.primaryLabel} onRecord={() => setMoveOpen(true)}
+          canRecord={st.reachable && lifecycle === "active"} />
+      )}
 
-              {!formIsService && (
-                <>
-                  <div className="form-fld">
-                    <label>
-                      Primary Unit
-                      {lock.locked && <span className="imd-fld-tag">locked</span>}
-                    </label>
-                    <select
-                      value={form.primary_unit}
-                      onChange={(e) => setF("primary_unit", e.target.value)}
-                      disabled={lock.locked}
-                      title={lock.locked ? lock.reason : undefined}
-                    >
-                      {PRIMARY_UNITS.map((u) => <option key={u} value={u}>{ITEM_UOM_LABELS[u]}</option>)}
-                    </select>
+      {activeTab === "versions" && <VersionsTab vlist={vlist} />}
+
+      {activeTab === "audit" && (
+        <MdCard title="Audit Trail">
+          {auditLog.length === 0 ? <p className="it-muted">Nothing recorded yet.</p> : (
+            <div className="md-timeline">
+              {auditLog.map((e, i) => {
+                const diffs = (e.changes || []).filter((c) => !Array.isArray(c.from) && !Array.isArray(c.to));
+                return (
+                  <div className="md-tl-item" key={i}>
+                    <span className="md-tl-dot" />
+                    <div>
+                      <div className="md-tl-title">{AUDIT_TITLE[e.action] || e.action}</div>
+                      {diffs.length > 0
+                        ? <div className="it-diffs">{diffs.map((c) => <Diff key={c.field} label={VER_FIELD_LABEL[c.field]} from={fieldText(c.field, c.from)} to={fieldText(c.field, c.to)} />)}</div>
+                        : e.detail && <div className="md-tl-body">{e.detail}</div>}
+                      <div className="md-tl-meta">by {e.actor} · {formatDate(e.date)}</div>
+                    </div>
                   </div>
-                  <div className="form-fld">
-                    <label>Conversion</label>
-                    <input
-                      type="text"
-                      readOnly tabIndex={-1} className="imc-ro"
-                      value={formUnit.secondary_unit
-                        ? `1 ${ITEM_UOM_LABELS[form.primary_unit]} = ${formUnit.conversion_ratio.toLocaleString("id-ID")} ${ITEM_UOM_LABELS[formUnit.secondary_unit]}`
-                        : "—"}
-                    />
-                  </div>
-                </>
-              )}
-
-              <div className="form-fld">
-                <label>Sales Price (Rp)</label>
-                <input type="number" min="0" value={form.sales_price} onChange={(e) => setF("sales_price", e.target.value)} placeholder="Blank if not sold" style={{ fontFamily: "var(--font-mono)" }} />
-              </div>
-              <div className="form-fld">
-                <label>Purchase Price (Rp) <span className="imd-fld-tag">reference</span></label>
-                <input type="number" min="0" value={form.purchase_price} onChange={(e) => setF("purchase_price", e.target.value)} style={{ fontFamily: "var(--font-mono)" }} />
-              </div>
-              <div className="form-fld imd-edit-full">
-                <label>Default Tax Treatment</label>
-                <select value={form.tax_code} onChange={(e) => setF("tax_code", e.target.value)}>
-                  {Object.entries(DEFTAX_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
+                );
+              })}
             </div>
+          )}
+        </MdCard>
+      )}
 
-            <div className="imd-ro-note" style={{ marginBottom: 0 }}>
-              {lock.locked
-                ? <><strong>Units are locked.</strong> {lock.reason}</>
-                : <><strong>There is no cost field.</strong> What stock is carried at
-                  ({st.state === "known" && st.current_unit_cost != null ? formatRupiah(Math.round(st.current_unit_cost)) : "nothing on hand"})
-                  is replayed from movements in the Inventory Sub-Ledger. To change it, record a movement there.</>}
-            </div>
+      {modal === "inactive" && (
+        <MdModal
+          title={`Make ${item.name} inactive?`}
+          onClose={() => setModal(null)}
+          actions={guard.blocked ? (
+            <button type="button" className="md-btn outline neutral" onClick={() => setModal(null)}>Close</button>
+          ) : (
+            <>
+              <button type="button" className="md-btn outline neutral" onClick={() => setModal(null)}>Cancel</button>
+              <button type="button" className="md-btn danger-solid" onClick={doDeactivate}>Make Inactive</button>
+            </>
+          )}
+        >
+          {guard.blocked ? (
+            <MdBanner tone="danger" icon="alert">{guard.reason}</MdBanner>
+          ) : (
+            <>
+              <p>It can’t be picked on new purchase orders, bills, requests or invoices, across every warehouse. Documents already raised keep it, and you can reactivate it later.</p>
+              <textarea className="md-textarea" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)" />
+            </>
+          )}
+        </MdModal>
+      )}
 
-            <div className="vd-modal-actions">
-              <button className="vd-btn" onClick={() => setEditOpen(false)}>Cancel</button>
-              <button className="vd-btn primary" onClick={saveEdit}>Save changes</button>
-            </div>
-          </div>
-        </div>
+      {modal === "delete" && (
+        <MdModal
+          title={`Delete ${item.name}?`}
+          onClose={() => setModal(null)}
+          actions={deleteBlock ? (
+            <button type="button" className="md-btn outline neutral" onClick={() => setModal(null)}>Close</button>
+          ) : (
+            <>
+              <button type="button" className="md-btn outline neutral" onClick={() => setModal(null)}>Cancel</button>
+              <button type="button" className="md-btn danger-solid" onClick={doDelete}>Delete</button>
+            </>
+          )}
+        >
+          {deleteBlock
+            ? <MdBanner tone="danger" icon="alert">This draft can’t be deleted. {deleteBlock}</MdBanner>
+            : <p>The draft and its history are removed. This can’t be undone.</p>}
+        </MdModal>
       )}
 
       {moveOpen && (
@@ -652,38 +462,276 @@ export default function ItemDetailPage() {
         />
       )}
       {toast && <div className="toast show">{toast}</div>}
-    </div>
+    </MdDetailPage>
   );
 }
 
-function Row({ l, v, mono }) {
+// ── Stock tab ────────────────────────────────────────────────────────────────
+// Production "Stock Movements": KPI cards (Stock Value, Opening, In, Out,
+// Closing), search + filter, and the movements grouped by day with the JE
+// each one drafted. Every figure is the sub-ledger's — a warehouse's balance
+// is the sum of its movements, so nothing here can be typed.
+function StockTab({ item, st, wh, unitLabel, onRecord, canRecord }) {
+  const navigate = useNavigate();
+  const jeStatus = useJeStatus();
+  const [q, setQ] = useState("");
+  const [range, setRange] = useState({ preset: "all", from: "", to: "" });
+  const [dir, setDir] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const popRef = useRef(null);
+  useEffect(() => {
+    if (!filterOpen) return undefined;
+    const h = (e) => { if (popRef.current && !popRef.current.contains(e.target)) setFilterOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [filterOpen]);
+
+  const scoped = useMemo(() => (st.movements || []).filter((m) => !wh || m.loc === wh), [st.movements, wh]);
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return scoped.filter((m) => inRange(m.date, range)
+      && (!dir || (dir === "in" ? m.unit > 0 : m.unit < 0))
+      && (!s || [m.je, m.note, m.reason, m.loc, ACTION_LABELS[m.action]].some((x) => String(x || "").toLowerCase().includes(s))));
+  }, [scoped, range, dir, q]);
+
+  // Opening + In − Out = Closing for the period. Opening-balance movements
+  // count as Opening, as production shows them.
+  const sum = useMemo(() => {
+    const bal = (m) => (wh ? m.loc_balance : m.balance);
+    const inPeriod = scoped.filter((m) => inRange(m.date, range));
+    const before = range.from ? scoped.find((m) => m.date < range.from) : null;
+    let opening = before ? bal(before) : 0, inQ = 0, outQ = 0;
+    for (const m of inPeriod) {
+      if (m.action === "opening") opening += m.unit;
+      else if (m.unit > 0) inQ += m.unit;
+      else outQ += -m.unit;
+    }
+    return { opening, inQ, outQ, closing: opening + inQ - outQ };
+  }, [scoped, range, wh]);
+
+  const days = useMemo(() => {
+    const g = [];
+    for (const m of shown) {
+      if (!g.length || g[g.length - 1].date !== m.date) g.push({ date: m.date, rows: [] });
+      g[g.length - 1].rows.push(m);
+    }
+    return g;
+  }, [shown]);
+
+  const scopeValue = wh ? st.by_location.find((l) => l.loc === wh)?.value : st.stock_value;
+  const n = (v) => Number(v).toLocaleString("id-ID");
+  const withUnit = (v) => <>{v} <span className="it-kpi-unit">{unitLabel}</span></>;
+  const filterCount = (range.preset !== "all" ? 1 : 0) + (dir ? 1 : 0);
+  const draft = (item.lifecycle || "active") === "draft";
+
   return (
-    <div className="vd-row">
-      <span className="vd-row-lbl">{l}</span>
-      <span className={`vd-row-val${mono ? " mono" : ""}`}>{v}</span>
-    </div>
+    <MdCard
+      title="Stock Movements"
+      sub={wh ? `A record of stock entries logged for ${wh}.` : "A record of stock entries logged across every warehouse."}
+      actions={(
+        <button type="button" className="md-btn primary" onClick={onRecord} disabled={!canRecord}
+          title={!canRecord ? (st.reachable ? "Only an active item can move stock." : "The Inventory Sub-Ledger can't be reached.") : undefined}>
+          <MdIcon name="plus" /> Record Movement
+        </button>
+      )}
+    >
+      {st.state === "unavailable" ? (
+        <MdEmpty icon="alert" title="Stock is unavailable"
+          body={`The Inventory Sub-Ledger didn’t answer${st.as_of ? ` (last seen ${formatDate(st.as_of)})` : ""}. No figure is shown or guessed — a 0 here would look like a checked number.`} />
+      ) : (
+        <>
+          <MdKpis items={[
+            { label: "Stock Value", value: st.state === "known" ? mdIdr(scopeValue ?? 0) : "-", hint: sourceBadge(st) },
+            { label: "Opening", value: withUnit(n(sum.opening)) },
+            { label: "In", value: withUnit(`+${n(sum.inQ)}`) },
+            { label: "Out", value: withUnit(`-${n(sum.outQ)}`) },
+            { label: "Closing", value: withUnit(n(sum.closing)) },
+          ]} />
+
+          <div className="it-stock-toolbar">
+            <label className="md-search">
+              <MdIcon name="search" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search journal ID, goods receipt, or delivery order" aria-label="Search movements" />
+              {q && <button type="button" className="md-search-x" onClick={() => setQ("")} aria-label="Clear search">×</button>}
+            </label>
+            <div className="md-pop-wrap" ref={popRef}>
+              <button type="button" className={`md-btn outline neutral${filterCount ? " active" : ""}`} onClick={() => setFilterOpen((o) => !o)}>
+                <MdIcon name="filter" /> Filter {filterCount > 0 && <span className="md-btn-badge">{filterCount}</span>}
+              </button>
+              {filterOpen && (
+                <div className="md-pop it-stock-pop">
+                  <div className="md-pop-hd">Period</div>
+                  <div className="it-stock-pop-body"><DateRangeControls range={range} setRange={setRange} /></div>
+                  <div className="md-pop-hd">Direction</div>
+                  <div className="it-stock-pop-body it-seg">
+                    {[["", "All"], ["in", "In"], ["out", "Out"]].map(([k, l]) => (
+                      <button key={k || "all"} type="button" className={dir === k ? "on" : ""} onClick={() => setDir(k)}>{l}</button>
+                    ))}
+                  </div>
+                  <div className="md-pop-ft">
+                    <button type="button" className="md-link" onClick={() => { setRange({ preset: "all", from: "", to: "" }); setDir(""); }}>Reset filter</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {scoped.length === 0 ? (
+            <MdEmpty icon="box" title="No stock movements yet"
+              body={draft
+                ? "This item is still a draft. Save it first, and stock movements will start recording once the item is saved."
+                : "Once stock is received or issued, every movement is recorded here. “No stock recorded” isn’t the same as zero — nobody has counted it yet."} />
+          ) : days.length === 0 ? (
+            <MdEmpty title="No movements match" body="Try a different search or period." />
+          ) : days.map((d) => (
+            <div className="it-day" key={d.date}>
+              <div className="it-day-hd">{formatDateEn(d.date).toUpperCase()}</div>
+              {d.rows.map((m, i) => {
+                const status = jeStatus(m);
+                const up = m.unit > 0;
+                return (
+                  <div className="it-mv" key={m.id || `${d.date}-${i}`}>
+                    <span className="it-mv-dot" />
+                    <div className="it-mv-main">
+                      <div className="it-mv-head">
+                        <span className={`it-mv-qty ${up ? "in" : "out"}`}>{up ? "+" : "-"}{n(Math.abs(m.unit))} {unitLabel}</span>
+                        {m.je && (
+                          <>
+                            <span className="it-sep" />
+                            <button type="button" className="it-link mono" onClick={() => navigate(`/journal-entry?je=${encodeURIComponent(m.je)}`)}>{m.je}</button>
+                            {status && <MdPill size="sm" tone={JE_TONE[status] || "neutral"}>{JE_LABEL[status] || status}</MdPill>}
+                          </>
+                        )}
+                      </div>
+                      <div className="it-mv-meta">
+                        <span>{m.reason || ACTION_LABELS[m.action] || m.action}</span>
+                        {!wh && m.loc && <><span className="it-sep" /><span>{m.loc}</span></>}
+                        {m.note && <><span className="it-sep" /><span className="mono">{m.note}</span></>}
+                        {m.by && <><span className="it-sep" /><span>{m.by}</span></>}
+                      </div>
+                    </div>
+                    <div className="it-mv-right">
+                      <div className="it-mv-bal">{n(wh ? m.loc_balance : m.balance)}</div>
+                      <div className={`it-mv-val ${m.value >= 0 ? "in" : "out"}`}>{m.value >= 0 ? "+" : "-"} {mdIdr(Math.abs(Math.round(m.value)))}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          <div className="md-card-note">
+            <button type="button" onClick={() => navigate(`/inventory?item=${item.id}`)}>Open in Inventory Sub-Ledger</button> — every item’s movements in one ledger.
+          </div>
+        </>
+      )}
+    </MdCard>
   );
 }
 
-// Frozen snapshot of the MASTER record. Quantity and stock value are absent on
-// purpose: they are stock figures owned elsewhere, and freezing them into a
-// version would imply this module decides them.
-function VersionSnapshot({ data, reason }) {
-  const d = data || {};
-  const money = (v) => (v == null ? "—" : formatRupiah(v));
-  const unit = (v) => (v ? (ITEM_UOM_LABELS[v] || v) : "—");
+// ── Versions tab ─────────────────────────────────────────────────────────────
+// Production: one card per version, newest first — "N changes from <prev> ·
+// Last updated", the old → new values, and "Show more" for the full frozen
+// snapshot. A document copies from a version, which is what makes an edit safe.
+function VersionsTab({ vlist }) {
+  const [open, setOpen] = useState(() => new Set(vlist[0] ? [vlist[0].versionId] : []));
+  const [snap, setSnap] = useState(() => new Set());
+  const flip = (setter, k) => setter((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  if (!vlist.length) return <MdCard><p className="it-muted">No versions recorded.</p></MdCard>;
+  return vlist.map((ver, i) => {
+    const prev = vlist[i + 1];
+    const isOpen = open.has(ver.versionId);
+    const initial = !prev;
+    const fields = prev ? Object.keys(VER_FIELD_LABEL).filter((k) => JSON.stringify(prev.data?.[k] ?? null) !== JSON.stringify(ver.data?.[k] ?? null)) : [];
+    return (
+      <section className="md-card it-ver" key={ver.versionId}>
+        <button type="button" className="it-ver-head" onClick={() => flip(setOpen, ver.versionId)} aria-expanded={isOpen}>
+          <span className="mono it-ver-id">{ver.versionId}</span>
+          {i === 0 && <MdPill tone="success" size="sm">Current</MdPill>}
+          {initial && <MdPill size="sm">Initial Version</MdPill>}
+          <MdIcon name={isOpen ? "chevronUp" : "chevron"} className="md-ic-lg it-ver-chev" />
+        </button>
+        <div className="it-ver-sub">
+          {!initial && <>{fields.length} change{fields.length === 1 ? "" : "s"} <span className="it-muted">from <span className="mono">{prev.versionId}</span></span><span className="it-sep" /></>}
+          Last updated {formatDate(ver.at)}<span className="it-sep" />by {ver.by}
+          {ver.reason && <><span className="it-sep" />{ver.reason}</>}
+        </div>
+        {isOpen && (
+          <>
+            {fields.length > 0 && (
+              <div className="it-diffs">
+                {fields.map((k) => <Diff key={k} label={VER_FIELD_LABEL[k]} from={fieldText(k, prev.data?.[k])} to={fieldText(k, ver.data?.[k])} />)}
+              </div>
+            )}
+            <button type="button" className="md-link it-add" onClick={() => flip(setSnap, ver.versionId)}>
+              {snap.has(ver.versionId) ? "Show less" : "Show more"} <MdIcon name={snap.has(ver.versionId) ? "chevronUp" : "chevron"} size="sm" />
+            </button>
+            {snap.has(ver.versionId) && <VersionSnapshot data={ver.data || {}} versionId={ver.versionId} />}
+          </>
+        )}
+      </section>
+    );
+  });
+}
+
+// The frozen MASTER record. Quantities and stock value are absent on purpose:
+// they belong to the sub-ledger, and freezing them here would imply this
+// module decides them.
+function VersionSnapshot({ data: d, versionId }) {
+  const accounts = itemAccounts({ category: d.category }).filter((a) => a.code);
   return (
-    <div className="vd-ver-snap">
-      <Row l="Item ID" v={d.sku} mono />
-      <Row l="Name" v={d.name} />
-      <Row l="Item Type" v={ITEM_TYPES[d.item_type]?.label || "—"} />
-      <Row l="Category" v={ITEM_CAT_LABELS[d.category] || d.category || "—"} />
-      <Row l="Primary Unit" v={unit(d.primary_unit)} />
-      <Row l="Conversion" v={d.conversion_ratio ? `1 ${unit(d.primary_unit)} = ${d.conversion_ratio} ${unit(d.secondary_unit)}` : "—"} />
-      <Row l="Lifecycle" v={ITEM_LIFECYCLE_META[d.lifecycle]?.label || d.lifecycle || "—"} />
-      <Row l="Purchase Price" v={money(d.purchase_price)} mono />
-      <Row l="Sales Price" v={money(d.sales_price)} mono />
-      {reason && <div className="vd-ver-reason">Reason: {reason}</div>}
+    <div className="it-snap">
+      <div className="md-subbox">
+        <div className="md-subbox-title">Status & Identity</div>
+        <MdKvGrid
+          left={<>
+            <MdKv label="Lifecycle Status"><MdLifecyclePill status={d.lifecycle || "active"} /></MdKv>
+            <MdKv label="Version" mono value={versionId} />
+            <MdKv label="Item ID (SKU)" mono value={d.sku} />
+            <MdKv label="Item Name" value={d.name} />
+          </>}
+          right={<>
+            <MdKv label="Category" value={ITEM_CAT_LABELS[d.category] || d.category} />
+            <MdKv label="Item Type" value={ITEM_TYPES[d.item_type]?.label} />
+            <MdKv label="Entity Scope" value={COMPANY.legalName} />
+            <MdKv label="Description" value={d.description} />
+          </>}
+        />
+      </div>
+      {d.item_type !== "service" && (
+        <div className="md-subbox">
+          <div className="md-subbox-title">Units of Measure</div>
+          <MdKvGrid
+            left={<>
+              <MdKv label="Primary Unit" value={unitName(d.primary_unit)} />
+              <MdKv label="Primary Unit Kind" value={UNIT_KIND_LABELS[d.unit_kind]} />
+              <MdKv label="Secondary Unit" value={unitName(d.secondary_unit)} />
+            </>}
+            right={<>
+              <MdKv label="Conversion Type" value={d.secondary_unit ? UNIT_KIND_LABELS[d.conversion_type] : null} />
+              <MdKv label="Conversion Ratio" value={d.conversion_ratio && d.secondary_unit ? `1 ${unitName(d.primary_unit)} = ${Number(d.conversion_ratio).toLocaleString("id-ID")} ${unitName(d.secondary_unit)}` : null} />
+              <MdKv label="Conversion Precision" value={d.secondary_unit ? String(d.precision ?? 0) : null} />
+            </>}
+          />
+        </div>
+      )}
+      <div className="md-subbox">
+        <div className="md-subbox-title">Price & Tax Default</div>
+        <MdKvGrid
+          left={<>
+            <MdKv label="Sales Price Currency"><MdPill>{d.sales_currency || "IDR"}</MdPill></MdKv>
+            <MdKv label="Sales Price" mono value={money(d.sales_price)} />
+          </>}
+          right={<>
+            <MdKv label="Purchase Price" mono value={money(d.purchase_price)} />
+            <MdKv label="Cost Price" mono value={money(d.cost_price)} />
+            <MdKv label="Tax Default">{d.tax_code ? <MdPill>{DEFTAX_LABELS[d.tax_code] || d.tax_code}</MdPill> : null}</MdKv>
+          </>}
+        />
+      </div>
+      <div className="md-subbox">
+        <div className="md-subbox-title">General Ledger Account Set</div>
+        <MdGlAccountSet rows={accounts.map((a) => ({ purpose: a.label, code: a.code, name: a.name }))} />
+      </div>
     </div>
   );
 }

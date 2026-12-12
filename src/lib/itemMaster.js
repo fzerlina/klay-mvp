@@ -101,6 +101,31 @@ export function itemAccounts(it) {
   });
 }
 
+// ── What a document line copies from the item ────────────────────────────────
+// One place for Purchase Orders, Bills, Requests (purchase side) and Invoices
+// (sales side) to read an item's line defaults, so the forms agree on which
+// field means what (production "Price & Tax Default", 12 Dec 2026). The line
+// COPIES these at entry and keeps its own copy; nothing re-reads them later.
+//   purchase_price → unit price on a PO / bill / request line
+//   sales_price    → unit price on an invoice line
+//   tax_code       → the item's Tax Default (DEFTAX_LABELS key)
+//   primary_unit   → the line's unit; item_type → Goods / Service line type
+export function itemLineDefaults(item, side = "purchase") {
+  if (!item) return null;
+  const price = side === "sales" ? item.sales_price : item.purchase_price;
+  return {
+    itemId: item.id,
+    sku: item.sku,
+    desc: item.name,
+    unit: item.primary_unit || "",
+    price: price == null ? null : Number(price),
+    currency: side === "sales" ? (item.sales_currency || "IDR") : "IDR",
+    tax_code: item.tax_code || null,
+    item_type: item.item_type || "stocked",
+    lineType: item.item_type === "service" ? "service" : "goods",
+  };
+}
+
 // ── Audit trail ──────────────────────────────────────────────────────────────
 // The master-data change log: who created the record, edited it, and moved it
 // along the two status axes. Distinct from stock movements, which are the

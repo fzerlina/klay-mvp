@@ -449,6 +449,17 @@ export function buildSchedule(asset, { closedThrough } = {}) {
     rows.neverRan = true;
     return rows;
   }
+  // A draft is still being defined (production "Save as a Draft", 12 Dec
+  // 2026): nothing posts and no schedule exists until it is saved as an asset,
+  // so a draft with a past in-service date never leaks charges into the
+  // scheduled journals or the reports.
+  if (lifecycle === "draft") {
+    rows.periodsRemaining = durationMonths || null;
+    rows.finalPeriod = null;
+    rows.notInService = true;
+    rows.draft = true;
+    return rows;
+  }
   // An indefinite-life intangible has no useful life to spread a cost over.
   // It is not "not yet in service" and not an error: it sits at cost until an
   // impairment test moves it, and saying so is different from showing nothing.
@@ -958,4 +969,115 @@ export function bookEventLines(asset, event, summary) {
     default:
       return [];
   }
+}
+
+// ── Fiscal configuration (PMK asset groups) ─────────────────────────────────
+// Production's Asset Register (Figma "Master Data", 12 Dec 2026) carries a
+// second, fiscal book next to the commercial schedule: the PMK group sets the
+// statutory useful life and rate (UU PPh Pasal 11 / 11A as amended by UU HPP,
+// PMK 72/2023), and the Fiscal Board spreads cost on those terms for the
+// fiscal correction and the tax return. It never posts a journal — the ledger
+// only ever sees the commercial schedule above, so nothing here can move a
+// balance.
+export const FISCAL_GROUPS = {
+  kelompok_1: { label: "Kelompok 1 (4 tahun)", years: 4, sl: 25, db: 50, types: ["fixed_asset", "intangible"] },
+  kelompok_2: { label: "Kelompok 2 (8 tahun)", years: 8, sl: 12.5, db: 25, types: ["fixed_asset", "intangible"] },
+  kelompok_3: { label: "Kelompok 3 (16 tahun)", years: 16, sl: 6.25, db: 12.5, types: ["fixed_asset", "intangible"] },
+  kelompok_4: { label: "Kelompok 4 (20 tahun)", years: 20, sl: 5, db: 10, types: ["fixed_asset", "intangible"] },
+  // Buildings are straight line only.
+  bangunan_permanen: { label: "Bangunan Permanen (20 tahun)", years: 20, sl: 5, db: null, types: ["fixed_asset"] },
+  bangunan_tidak_permanen: { label: "Bangunan Tidak Permanen (10 tahun)", years: 10, sl: 10, db: null, types: ["fixed_asset"] },
+};
+// A prepaid is deducted over the period it covers, not depreciated by group,
+// so it has no fiscal configuration at all.
+export const fiscalGroupsForType = (type) =>
+  Object.entries(FISCAL_GROUPS).filter(([, g]) => g.types.includes(type)).map(([key, g]) => ({ key, ...g }));
+export const fiscalApplies = (type) => fiscalGroupsForType(type).length > 0;
+export const FISCAL_METHOD_LABELS = { straight_line: "Straight line", declining_balance: "Declining balance" };
+export const FISCAL_PERIOD_LABELS = { monthly: "Monthly", yearly: "Yearly" };
+export const fiscalMethodsForGroup = (group) =>
+  FISCAL_GROUPS[group]?.db == null ? ["straight_line"] : ["straight_line", "declining_balance"];
+// The statutory rate for a group and method, in percent.
+export const fiscalRate = (group, method) => {
+  const g = FISCAL_GROUPS[group];
+  if (!g) return null;
+  return method === "declining_balance" && g.db != null ? g.db : g.sl;
+};
+
+const lastDay = (ym) => {
+  const [y, m] = ym.split("-").map((n) => parseInt(n, 10));
+  return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+};
+
+// The Fiscal Board. Starts in the fiscal start month (the month of use, as
+// the PPh rules count it), charges a full month each month, and writes off
+// whatever is left in the last month of the useful life — for declining
+// balance that last-year write-off is the statutory rule, not a rounding fix.
+// An opening balance (Initial Fiscal Accumulated + Initial Remaining Life) is
+// the migration case: the board picks up from there instead of re-walking
+// years another system already filed. Returns { rows, reason } — rows is
+// empty with a reason when there is nothing to spread yet.
+export function buildFiscalSchedule(asset) {
+  const f = asset?.fiscal;
+  if (!asset || !fiscalApplies(asset.type)) return { rows: [], reason: "not_applicable" };
+  if (!f?.group || !FISCAL_GROUPS[f.group]) return { rows: [], reason: "not_configured" };
+  const start = f.start_date || asset.service_date;
+  if (!start || asset.lifecycle === "draft") return { rows: [], reason: "not_started" };
+
+  const lastRev = (asset.value_revisions || []).slice(-1)[0];
+  const cost = Number(lastRev?.new_value ?? asset.first_value) || 0;
+  const method = fiscalMethodsForGroup(f.group).includes(f.method) ? f.method : "straight_line";
+  const rate = (Number(f.annual_rate) || fiscalRate(f.group, method)) / 100;
+  const lifeYears = Number(f.useful_life) || FISCAL_GROUPS[f.group].years;
+  const opening = Math.max(0, Number(f.initial_accumulated) || 0);
+  const months = f.initial_remaining_life
+    ? Math.max(1, Math.round(Number(f.initial_remaining_life) * 12))
+    : Math.max(1, Math.round(lifeYears * 12));
+  const stopAt = asset.disposal?.date ? asset.disposal.date.slice(0, 7) : null;
+
+  const rows = [];
+  let period = start.slice(0, 7);
+  let accumulated = opening;
+  let yearOpenNbv = cost - opening;
+  let slMonthly = opening > 0 ? (cost - opening) / months : (cost * rate) / 12;
+  for (let i = 0; i < months && i < GUARD; i++) {
+    if (stopAt && period >= stopAt) break;
+    const nbv = cost - accumulated;
+    if (nbv <= 0) break;
+    if (period.endsWith("-01") || i === 0) yearOpenNbv = nbv;
+    const isLast = i === months - 1;
+    let charge = method === "declining_balance" ? (yearOpenNbv * rate) / 12 : slMonthly;
+    charge = isLast ? nbv : Math.min(nbv, Math.round(charge));
+    accumulated += charge;
+    rows.push({
+      period, taxYear: parseInt(period.slice(0, 4), 10), month: parseInt(period.slice(5, 7), 10),
+      periodEnd: lastDay(period), charge, accumulated, nbv: cost - accumulated,
+    });
+    period = nextPeriod(period);
+  }
+  if (f.board_period === "yearly") {
+    const byYear = new Map();
+    for (const r of rows) {
+      const y = byYear.get(r.taxYear);
+      byYear.set(r.taxYear, y ? { ...r, charge: y.charge + r.charge } : { ...r });
+    }
+    return { rows: [...byYear.values()], reason: null, cost, method, rate };
+  }
+  return { rows, reason: null, cost, method, rate };
+}
+
+// ── GL dimensions per account line ──────────────────────────────────────────
+// Production sets reporting dimensions on the asset, per GL line (Figma, 12
+// Dec 2026: "Dimensions are set here, per line, for this asset"). Only the
+// three lines a periodic journal or the acquisition touches carry them. An
+// asset with nothing stored falls back to its location and department, so
+// the register never shows a line with no tag it could have had.
+export const DIM_ROLES = ["asset", "accumulated", "expense"];
+export function assetGlDims(asset) {
+  if (asset?.gl_dims) return asset.gl_dims;
+  const base = {};
+  if (asset?.department) base.dept = asset.department;
+  const out = {};
+  for (const role of DIM_ROLES) out[role] = { ...base, ...(role === "asset" && asset?.location ? { loc: asset.location } : {}) };
+  return out;
 }

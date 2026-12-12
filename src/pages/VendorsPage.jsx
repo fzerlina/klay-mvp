@@ -1,532 +1,431 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { BILLS as bills } from "../data/seed/bills";
 import { useVendors } from "../state/VendorsContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
+import { useBills } from "../state/BillsContext";
 import { CAT_LABELS } from "../data/labels";
 import { TODAY, daysSince } from "../lib/clock";
-import { formatDate, termLabel } from "../lib/format";
+import { formatDate } from "../lib/format";
 import AiChatDrawer from "./AiChatDrawer";
 import SummaryDrawer from "./SummaryDrawer";
 import { computeVendorsInsights, makeVendorsAiContext } from "./ai-vendors-context";
-import { TierPill } from "../components/RelationshipTier";
-import "./modules.css";
+import {
+  MdListPage, MdToolbar, MdKebab, MdEmpty, MdPager, MdFooter, MdFilterDrawer,
+  MdLifecyclePill, MdApproval, MdModal, MdIcon, usePaged,
+} from "../components/MasterData";
 import "./invoices-ledger.css";
+import "./vendor-create.css";
 
-// NPWP display — mask the prefix, reveal the last 6 digits (PRD Vendor List spec).
-function maskNpwp(taxId) {
-  if (!taxId) return null;
-  const digits = taxId.replace(/\D/g, "");
-  if (digits.length < 6) return taxId;
-  const last6 = digits.slice(-6);
-  return `••• ${last6.slice(0, 3)}.${last6.slice(3)}`;
+// ── Vendor List (production Figma "Master Data" › Vendor List, 12 Dec 2026) ──
+// Tabs by lifecycle, search + Filter drawer + Sort, table, dark footer that
+// turns into the bulk bar on selection. Row and bulk actions follow the
+// production kebab / summary-row variants per POV: the maker (ap.vendor.create
+// / ap.vendor.edit) and the approver (ap.vendor.approve). A Finance Manager
+// holding both sees the union.
+
+const PAGE_SIZE = 20;
+
+// "NET 30" → "30 Days" (production wording).
+export function termDays(t) {
+  const n = parseInt(String(t || "").replace(/\D/g, ""), 10);
+  if (Number.isNaN(n)) return t || "-";
+  return n === 0 ? "Due on receipt" : `${n} Days`;
 }
 
-// Lifecycle badge (active | inactive) + approval badge (approved | pending).
-const LIFECYCLE_BADGE = {
-  draft:    { cls: "draft",    lbl: "Draft" },
-  inactive: { cls: "inactive", lbl: "Inactive" },
-  active:   { cls: "active",   lbl: "Active" },
-};
-function LifecycleBadge({ status }) {
-  const s = LIFECYCLE_BADGE[status] || LIFECYCLE_BADGE.active;
-  return <span className={`v-life ${s.cls}`}>{s.lbl}</span>;
-}
-function ApprovalBadge({ approval }) {
-  if (approval === "pending_approval") return <span className="v-appr pending">Pending approval</span>;
-  return <span className="v-appr approved">Approved</span>;
+// Approval key for display. A Draft has not been submitted ("Not submitted"),
+// unless its last event is a rejection, which production shows as Rejected.
+export function approvalKeyOf(v, changeLog) {
+  if (v.status === "draft") {
+    const last = changeLog?.[v.id]?.[0];
+    return last && /^Rejected/.test(last.action) ? "rejected" : "draft";
+  }
+  return v.approval || "approved";
 }
 
-function VendorRow({ r, onClick, onKebab, isSelected, isAlt, showKebab = true }) {
-  const stale = daysSince(r.lastTx) > 60 && r.status === "active";
-  const npwp = maskNpwp(r.tax_id);
+const TERM_OPTIONS = ["NET 7", "NET 14", "NET 15", "NET 30", "NET 45", "NET 60"];
+// Production filter offers the two non-default tiers only.
+const TIER_OPTIONS = [{ value: "strategic", label: "Strategic" }, { value: "at_risk", label: "In Dispute" }];
+const SORTS = [
+  { key: "name-asc", label: "Name A-Z" },
+  { key: "name-desc", label: "Name Z-A" },
+  { key: "code-asc", label: "Code A-Z" },
+  { key: "code-desc", label: "Code Z-A" },
+];
+const EMPTY_FILTER = { terms: [], tier: [] };
+
+function ChipGroup({ title, options, value, onChange }) {
+  const set = new Set(value);
+  const toggle = (v) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); onChange([...n]); };
   return (
-    <div className={`lg-row${isSelected ? " selected" : ""}${isAlt ? " alt" : ""}`} onClick={onClick}>
-      <div className="lg-cell-no">{r.code}</div>
-      <div className="lg-cell-customer">
-        <div className="lg-cell-customer-body">
-          <div className="lg-cell-customer-name">
-            <span className="vh-name">{r.legal_name || r.name}</span>
-            {r.relationship_tier && r.relationship_tier !== "standard" && <TierPill tier={r.relationship_tier} />}
-          </div>
-        </div>
-      </div>
-      <div className="lg-cell-date">{npwp || <span className="lg-cell-em-dash">—</span>}</div>
-      <div className="lg-cell-date">{termLabel(r.payment_terms)}</div>
-      <div style={{ fontSize: 12, color: stale ? "var(--color-warning-text)" : "var(--color-text-tertiary)", fontWeight: stale ? 500 : 400 }}>
-        {r.lastTx ? (
-          <>
-            {formatDate(r.lastTx)}
-            {stale && <div style={{ fontSize: 10, marginTop: 1 }}>{daysSince(r.lastTx)} days ago</div>}
-          </>
-        ) : (
-          <span className="lg-cell-em-dash">—</span>
-        )}
-      </div>
-      <div><LifecycleBadge status={r.status} /></div>
-      <div><ApprovalBadge approval={r.approval} /></div>
-      <div className="lg-cell-kebab" onClick={(e) => e.stopPropagation()}>
-        {showKebab && (
-          <button className="lg-kebab" onClick={() => onKebab(r.id)}>
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function RowMenu({ vendor, onClose, onAction, canTransact = true, canApprove = false }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [onClose]);
-  return (
-    <div className="row-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
-      {canTransact && (
-        <>
-          <div className="row-menu-item" onClick={() => onAction("edit", vendor)}>
-            <svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Edit
-          </div>
-          {vendor.status !== "draft" && (
-            <div className="row-menu-item" onClick={() => onAction("newBill", vendor)}>
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              New Bill
-            </div>
-          )}
-          <div className="row-menu-item" onClick={() => onAction("duplicate", vendor)}>
-            <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-            Duplicate
-          </div>
-          <div className="row-menu-sep" />
-          {vendor.status === "draft" && (
-            <div className="row-menu-item" onClick={() => onAction("submit", vendor)}>
-              <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              Submit for approval
-            </div>
-          )}
-          {vendor.status === "active" && vendor.approval === "pending_approval" && canApprove && (
-            <div className="row-menu-item" onClick={() => onAction("approve", vendor)}>
-              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-              Approve
-            </div>
-          )}
-          {vendor.status === "active" && (
-            <div className="row-menu-item" onClick={() => onAction("deactivate", vendor)}>
-              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-              Deactivate
-            </div>
-          )}
-          {vendor.status === "inactive" && (
-            <div className="row-menu-item" onClick={() => onAction("activate", vendor)}>
-              <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-              Reactivate
-            </div>
-          )}
-          <div className="row-menu-item danger" onClick={() => onAction("archive", vendor)}>
-            <svg viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-            Archive
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-const SORT_LABELS = {
-  "name-asc":     "Name A-Z",
-  "name-desc":    "Name Z-A",
-  "code-asc":     "Code A-Z",
-};
-function useClickOutside(ref, onClose) {
-  useEffect(() => {
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [ref, onClose]);
-}
-
-function SortPopover({ value, onPick, onClose }) {
-  const ref = useRef(null);
-  useClickOutside(ref, onClose);
-  return (
-    <div className="lg-popover" ref={ref}>
-      <div className="lg-popover-list">
-        {Object.entries(SORT_LABELS).map(([k, lbl]) => (
-          <button key={k} className={`lg-popover-item${value === k ? " selected" : ""}`} onClick={() => onPick(k)}>
-            {lbl}
-            {value === k && <svg className="lg-popover-check" viewBox="0 0 12 12"><polyline points="2 6 5 9 10 3"/></svg>}
-          </button>
+    <div className="md-drawer-group">
+      <h3>{title}</h3>
+      <div className="vd-chips">
+        {options.map((o) => (
+          <button key={o.value} type="button" aria-pressed={set.has(o.value)}
+            className={`vd-chip${set.has(o.value) ? " on" : ""}`} onClick={() => toggle(o.value)}>{o.label}</button>
         ))}
       </div>
     </div>
   );
 }
 
-const TIER_FILTER_OPTIONS = [
-  { k: "strategic", lbl: "Strategic" },
-  { k: "standard",  lbl: "Standard" },
-  { k: "at_risk",   lbl: "In Dispute" },
-];
-
-function FilterPopover({ values, onChange, onClose }) {
-  const ref = useRef(null);
-  useClickOutside(ref, onClose);
-  const [draft, setDraft] = useState(values);
-
-  const toggleIn = (key, v) => setDraft((d) => {
-    const next = new Set(d[key]);
-    next.has(v) ? next.delete(v) : next.add(v);
-    return { ...d, [key]: next };
-  });
-
-  const reset = () => setDraft({ terms: new Set(), tier: new Set() });
-  const apply = () => { onChange(draft); onClose(); };
-
-  const allTerms = ["NET 7", "NET 14", "NET 15", "NET 30", "NET 45", "NET 60"];
-
-  const summary = (set) => (set.size > 0 ? `${set.size} selected` : "all");
-
-  return (
-    <div className="lg-popover lg-filter-pop" ref={ref}>
-      <div className="lg-filter-body">
-        <div className="lg-filter-fld">
-          <div className="lg-filter-fld-lbl">Payment Terms ({summary(draft.terms)})</div>
-          <div className="lg-toggle-row">
-            {allTerms.map((t) => (
-              <button key={t} className={`lg-toggle${draft.terms.has(t) ? " on" : ""}`} onClick={() => toggleIn("terms", t)}>
-                {termLabel(t)}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="lg-filter-fld">
-          <div className="lg-filter-fld-lbl">Relationship tier ({summary(draft.tier)})</div>
-          <div className="lg-toggle-row">
-            {TIER_FILTER_OPTIONS.map((t) => (
-              <button key={t.k} className={`lg-toggle${draft.tier.has(t.k) ? " on" : ""}`} onClick={() => toggleIn("tier", t.k)}>
-                {t.lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="lg-filter-foot">
-        <button className="lg-filter-reset" onClick={reset}>Reset</button>
-        <button className="lg-filter-apply" onClick={apply}>Apply filter</button>
-      </div>
-    </div>
-  );
-}
-
-// ─── Page ───────────────────────────────────────────────────────────────────
-
 export default function VendorsPage() {
   const navigate = useNavigate();
-  const { hasLevel, hasCapability } = useCurrentUser();
-  const canCreate = hasLevel("ap", "transact");
-  // Onboarding a vendor is a discrete capability (roles.js): AP Staff holds it;
+  const { user, hasLevel, hasCapability } = useCurrentUser();
+  // Onboarding is a discrete capability (roles.js): AP Staff holds it; the
   // Finance Manager is excluded by SoD (create + pay = fake-vendor fraud).
   const canCreateVendor = hasCapability("ap.vendor.create");
-  // Approving a pending vendor (and unblocking a held one) is an approver
-  // control action — SoD-separated from creating it. Gate on ap.vendor.approve,
-  // which the Finance Manager and CFO hold (AP Staff does not).
+  // Maker POV: whoever keeps vendor records (create or edit).
+  const canMaker = canCreateVendor || hasCapability("ap.vendor.edit");
+  // Approver POV (Finance Manager, CFO) — SoD-separated from creating.
   const canApprove = hasCapability("ap.vendor.approve");
-  const { vendors, setVendorStatus, setVendorApproval, submitVendor } = useVendors();
-  // AP balance as of vendor (derived from bills)
-  const apBalance = useMemo(() => {
-    const m = {};
-    for (const b of bills) {
-      if (b.pay === "paid") continue;
-      m[b.vendor] = (m[b.vendor] || 0) + b.sisa;
-    }
-    return m;
-  }, []);
+  const canBill = hasLevel("ap", "transact");
+  const { vendors, changeLog, setVendorStatus, setVendorApproval, submitVendor, deleteVendor } = useVendors();
+  const { bills } = useBills();
 
+  const [tab, setTab] = useState("active");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState({ kind: "tab", value: "active" });
-  const [sortChoice, setSortChoice] = useState(null);
-  const emptyFilters = { terms: new Set(), tier: new Set() };
-  const [filterValues, setFilterValues] = useState(emptyFilters);
-
-  const [menuOpenFor, setMenuOpenFor] = useState(null);
-
-  const [sortPopOpen, setSortPopOpen] = useState(false);
-  const [filterPopOpen, setFilterPopOpen] = useState(false);
-
+  const [sort, setSort] = useState("name-asc");
+  const [filter, setFilter] = useState(EMPTY_FILTER);
+  const [drawer, setDrawer] = useState(null); // draft filter while the drawer is open
+  const [selected, setSelected] = useState(() => new Set());
+  const [confirm, setConfirm] = useState(null); // { kind: "inactive" | "delete", ids }
   const [aiOpen, setAiOpen] = useState(false);
   const [aiSeedQuestion, setAiSeedQuestion] = useState(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
-
   const [toast, setToast] = useState("");
   const toastTmr = useRef(null);
   function showToast(msg) {
     setToast(msg);
     if (toastTmr.current) clearTimeout(toastTmr.current);
-    toastTmr.current = setTimeout(() => setToast(""), 1800);
+    toastTmr.current = setTimeout(() => setToast(""), 2000);
   }
 
   const insights = useMemo(() => computeVendorsInsights(vendors), [vendors]);
   const aiContext = useMemo(() => makeVendorsAiContext(vendors), [vendors]);
 
-  function askAi(question) {
-    setSummaryOpen(false);
-    setAiSeedQuestion(question);
-    setAiOpen(true);
-  }
+  // Open AP per vendor (live bills) — carried into the CSV export.
+  const apBalance = useMemo(() => {
+    const m = {};
+    for (const b of bills) if (b.pay !== "paid") m[b.vendor] = (m[b.vendor] || 0) + (b.sisa || 0);
+    return m;
+  }, [bills]);
 
-  // ── Tab counts (by lifecycle status) ─────────────────────────────────────
-  const statusCounts = useMemo(() => {
-    const c = { draft: 0, active: 0, inactive: 0 };
-    for (const v of vendors) if (c[v.status] != null) c[v.status]++;
+  const counts = useMemo(() => {
+    const c = { all: vendors.length, active: 0, inactive: 0, draft: 0 };
+    for (const v of vendors) if (c[v.status] != null) c[v.status] += 1;
     return c;
   }, [vendors]);
   const tabs = [
-    { k: "active",   lbl: "Active",   count: statusCounts.active },
-    { k: "draft",    lbl: "Draft",    count: statusCounts.draft },
-    { k: "inactive", lbl: "Inactive", count: statusCounts.inactive },
+    { key: "all", label: "All", count: counts.all },
+    { key: "active", label: "Active", count: counts.active },
+    { key: "inactive", label: "Inactive", count: counts.inactive },
+    { key: "draft", label: "Draft", count: counts.draft },
   ];
 
-  // ── Corpus — tabs map 1:1 to lifecycle status ───────────────────────────
-  const corpus = useMemo(() => {
-    if (filter.kind === "tab") return vendors.filter((v) => v.status === filter.value);
-    return vendors;
-  }, [filter, vendors]);
+  const filterCount = (filter.terms.length ? 1 : 0) + (filter.tier.length ? 1 : 0);
+  const q = search.trim().toLowerCase();
 
-  const hasActiveFilters = useMemo(() => (
-    filterValues.terms.size > 0 ||
-    filterValues.tier.size > 0 ||
-    sortChoice !== null
-  ), [filterValues, sortChoice]);
-
-  const activeFilterCount = useMemo(() => {
-    let n = 0;
-    if (filterValues.terms.size > 0) n++;
-    if (filterValues.tier.size > 0) n++;
-    return n;
-  }, [filterValues]);
-
-  // ── Apply filter values + search ───────────────────────────────────────
-  const filteredRows = useMemo(() => {
-    let list = corpus;
-    if (filterValues.terms.size > 0) list = list.filter((v) => filterValues.terms.has(v.payment_terms));
-    if (filterValues.tier.size > 0) list = list.filter((v) => filterValues.tier.has(v.relationship_tier || "standard"));
-
-    // Search: legal/display name, NPWP (full or partial), and vendor code.
-    const q = search.toLowerCase().trim();
-    const qDigits = q.replace(/\D/g, "");
-    if (q) list = list.filter((v) =>
-      v.name.toLowerCase().includes(q) ||
-      (v.legal_name && v.legal_name.toLowerCase().includes(q)) ||
-      v.code.toLowerCase().includes(q) ||
-      (v.tax_id && (
-        v.tax_id.toLowerCase().includes(q) ||
-        (qDigits && v.tax_id.replace(/\D/g, "").includes(qDigits))
-      )),
-    );
-    return list.map((v) => ({
-      id: v.id,
-      code: v.code,
-      name: v.name,
-      legal_name: v.legal_name,
-      contact: v.contact,
-      email: v.email,
-      address: v.address,
-      category: v.category,
-      type: v.type,
-      status: v.status,
-      approval: v.approval,
-      relationship_tier: v.relationship_tier,
-      pph: v.pph,
-      tax_id: v.tax_id,
-      banks: v.banks,
-      payment_terms: v.payment_terms,
-      lastTx: v.lastTx,
-      apBalance: apBalance[v.id] || 0,
-      raw: v,
-    }));
-  }, [corpus, filterValues, search, apBalance]);
-
-  // ── Sort — vendor name or code ─────────────────────────────────────────
-  const effectiveSort = sortChoice || "name-asc";
-
-  const sortedRows = useMemo(() => {
-    const arr = [...filteredRows];
-    const nameOf = (r) => (r.legal_name || r.name || "");
-    switch (effectiveSort) {
-      case "name-asc":    arr.sort((a, b) => nameOf(a).localeCompare(nameOf(b))); break;
-      case "name-desc":   arr.sort((a, b) => nameOf(b).localeCompare(nameOf(a))); break;
-      case "code-asc":    arr.sort((a, b) => a.code.localeCompare(b.code)); break;
-      default: break;
+  const rows = useMemo(() => {
+    let list = tab === "all" ? vendors : vendors.filter((v) => v.status === tab);
+    if (filter.terms.length) list = list.filter((v) => filter.terms.includes(v.payment_terms));
+    if (filter.tier.length) list = list.filter((v) => filter.tier.includes(v.relationship_tier || "standard"));
+    // Search: legal/display name, NPWP (full or digits only), code.
+    if (q) {
+      const qd = q.replace(/\D/g, "");
+      list = list.filter((v) => (v.legal_name || "").toLowerCase().includes(q)
+        || (v.name || "").toLowerCase().includes(q)
+        || (v.code || "").toLowerCase().includes(q)
+        || (v.tax_id && (v.tax_id.toLowerCase().includes(q) || (qd && v.tax_id.replace(/\D/g, "").includes(qd)))));
     }
+    const nameOf = (v) => v.legal_name || v.name || "";
+    const arr = [...list];
+    if (sort === "name-asc") arr.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    else if (sort === "name-desc") arr.sort((a, b) => nameOf(b).localeCompare(nameOf(a)));
+    else if (sort === "code-asc") arr.sort((a, b) => a.code.localeCompare(b.code));
+    else if (sort === "code-desc") arr.sort((a, b) => b.code.localeCompare(a.code));
     return arr;
-  }, [filteredRows, effectiveSort]);
+  }, [vendors, tab, filter, q, sort]);
 
-  // ── Handlers ───────────────────────────────────────────────────────────
-  function selectTab(t) { setFilter({ kind: "tab", value: t }); }
-  const isTabActive  = (t) => filter.kind === "tab" && filter.value === t;
+  const { page, setPage, pageCount, pageRows, total } = usePaged(rows, PAGE_SIZE);
+  const selectedRows = vendors.filter((v) => selected.has(v.id));
 
-  function resetAll() {
-    setSortChoice(null);
-    setFilterValues(emptyFilters);
-    setSearch("");
+  // ── Actions per vendor + POV (production kebab, 12 Dec 2026) ─────────────
+  const awaiting = (v) => v.status === "active" && v.approval === "pending_approval";
+  function actionsFor(v) {
+    const out = [];
+    const isMaker = canMaker;
+    if (v.status === "draft") {
+      if (isMaker) {
+        out.push({ label: "Edit", onClick: () => navigate(`/vendors/${v.id}/edit`) });
+        out.push({ label: "Submit for Approval", onClick: () => doSubmit([v.id]) });
+        if ((v.current_version || 0) === 0) out.push({ label: "Delete", danger: true, onClick: () => setConfirm({ kind: "delete", ids: [v.id] }) });
+      }
+      return out;
+    }
+    if (v.status === "active") {
+      if (canApprove && awaiting(v)) out.push({ label: "Approve", onClick: () => doApprove([v.id]) });
+      if (isMaker) {
+        out.push({ label: "Edit", onClick: () => navigate(`/vendors/${v.id}/edit`) });
+        if (canBill) out.push({ label: "Create New Bill", onClick: () => navigate(`/bills/new?vendor=${v.id}`) });
+      }
+      if (isMaker || canApprove) out.push({ label: "Make Inactive", danger: true, onClick: () => setConfirm({ kind: "inactive", ids: [v.id] }) });
+      return out;
+    }
+    // inactive
+    if (isMaker) out.push({ label: "Edit", onClick: () => navigate(`/vendors/${v.id}/edit`) });
+    if (isMaker || canApprove) out.push({ label: "Reactivate", onClick: () => doReactivate([v.id]) });
+    return out;
   }
 
-  function exportCsv() {
-    const headers = ["Code", "Name", "Category", "Type", "PIC", "Email", "Telepon", "Address", "NPWP", "Terms", "Status", "Last Transaction", "AP Balance"];
-    const esc = (v) => {
-      const s = String(v == null ? "" : v);
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
+  // Bulk actions = the ones every selected vendor allows (production summary row).
+  function bulkKeysFor(v) {
+    const k = new Set();
+    if (v.status === "draft" && canMaker) k.add("submit");
+    if (v.status === "active" && (canMaker || canApprove)) k.add("inactive");
+    if (awaiting(v) && canApprove) k.add("approve");
+    if (v.status === "inactive" && (canMaker || canApprove)) k.add("reactivate");
+    return k;
+  }
+  const bulkKeys = selectedRows.length
+    ? selectedRows.map(bulkKeysFor).reduce((acc, s) => new Set([...acc].filter((x) => s.has(x))))
+    : new Set();
+
+  const meta = { actor: user?.name };
+  function doSubmit(ids) {
+    ids.forEach((id) => submitVendor(id, meta));
+    showToast(ids.length === 1 ? "Submitted — now Active, pending approval" : `${ids.length} vendors submitted for approval`);
+    setSelected(new Set());
+  }
+  function doApprove(ids) {
+    ids.forEach((id) => setVendorApproval(id, "approved", { ...meta, event: "Approved" }));
+    showToast(ids.length === 1 ? "Vendor approved" : `${ids.length} vendors approved`);
+    setSelected(new Set());
+  }
+  function doReactivate(ids) {
+    ids.forEach((id) => setVendorStatus(id, "active", { ...meta, event: "Reactivated" }));
+    showToast(ids.length === 1 ? "Vendor reactivated" : `${ids.length} vendors reactivated`);
+    setSelected(new Set());
+  }
+  function runConfirm() {
+    if (!confirm) return;
+    if (confirm.kind === "inactive") {
+      confirm.ids.forEach((id) => setVendorStatus(id, "inactive", { ...meta, event: "Deactivated" }));
+      showToast(confirm.ids.length === 1 ? "Vendor made inactive" : `${confirm.ids.length} vendors made inactive`);
+    } else {
+      confirm.ids.forEach((id) => deleteVendor(id));
+      showToast("Draft vendor deleted");
+    }
+    setSelected(new Set());
+    setConfirm(null);
+  }
+
+  // ── Selection ───────────────────────────────────────────────────────────
+  const pageIds = pageRows.map((v) => v.id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const someOnPage = pageIds.some((id) => selected.has(id));
+  const toggleAll = () => setSelected((prev) => {
+    const n = new Set(prev);
+    if (allOnPage) pageIds.forEach((id) => n.delete(id)); else pageIds.forEach((id) => n.add(id));
+    return n;
+  });
+  const toggleOne = (id) => setSelected((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const changeTab = (k) => { setTab(k); setSelected(new Set()); setPage(1); };
+
+  // ── Export (CSV) — visible page, or the selection ───────────────────────
+  function exportCsv(list, label) {
+    const headers = ["Code", "Legal Name", "Category", "Entity Type", "NPWP/NIK", "Terms", "Lifecycle", "Approval", "Contact", "Email", "Phone", "Address", "Last Transaction", "AP Balance"];
+    const esc = (x) => { const s = String(x == null ? "" : x); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [headers.join(",")];
-    for (const r of sortedRows) {
-      lines.push([r.code, r.name, CAT_LABELS[r.category] || r.category, r.type, r.contact, r.email, r.raw.phone, r.address, r.raw.tax_id || "", r.payment_terms, r.status, r.lastTx, r.apBalance].map(esc).join(","));
+    for (const v of list) {
+      lines.push([v.code, v.legal_name || v.name, CAT_LABELS[v.category] || v.category, v.type, v.tax_id, termDays(v.payment_terms), v.status, approvalKeyOf(v, changeLog), v.contact, v.email, v.phone, v.address, v.lastTx, apBalance[v.id] || 0].map(esc).join(","));
     }
     const blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url;
     const stamp = `${TODAY.getFullYear()}${String(TODAY.getMonth() + 1).padStart(2, "0")}${String(TODAY.getDate()).padStart(2, "0")}`;
-    a.download = `klay-vendors-${filter.value}-${stamp}.csv`;
+    a.href = url;
+    a.download = `klay-vendors-${label}-${stamp}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast(`${sortedRows.length} vendor exported to CSV`);
+    showToast(`${list.length} vendor${list.length === 1 ? "" : "s"} exported`);
   }
 
-  function onRowAction(action, v) {
-    setMenuOpenFor(null);
-    if (action === "edit") showToast(`Edit ${v.name} (demo)`);
-    else if (action === "newBill") showToast(`New bill for ${v.name} (demo)`);
-    else if (action === "duplicate") showToast(`Duplicated ${v.name} (demo)`);
-    else if (action === "submit") { submitVendor(v.id, { actor: undefined }); showToast(`${v.name} submitted — now active, pending approval`); }
-    else if (action === "approve") { setVendorApproval(v.id, "approved", { event: "Approved" }); showToast(`${v.name} approved`); }
-    else if (action === "activate") { setVendorStatus(v.id, "active"); showToast(`${v.name} reactivated`); }
-    else if (action === "deactivate") { setVendorStatus(v.id, "inactive"); showToast(`${v.name} set to inactive`); }
-    else if (action === "archive") showToast(`${v.name} archived (demo)`);
+  // ── Empty states (production: search / filter / nothing yet) ────────────
+  function emptyState() {
+    if (q) return <MdEmpty icon="search" title={`No results for "${search.trim()}"`} body="No vendors match your search. Try different keywords." />;
+    if (filterCount) {
+      return (
+        <MdEmpty icon="filter" title="No vendors match your filters" body="Try adjusting or clearing your filters to see more results."
+          action={<button type="button" className="md-btn outline" onClick={() => setFilter(EMPTY_FILTER)}>Reset filter</button>} />
+      );
+    }
+    if (vendors.length === 0) {
+      return (
+        <MdEmpty icon="building" title="No vendors yet" body="Add the people and companies you buy from, so bills and payments can name them."
+          action={canCreateVendor && <button type="button" className="md-btn primary" onClick={() => navigate("/vendors/new")}><MdIcon name="plus" /> Create Vendor</button>} />
+      );
+    }
+    const word = tab === "all" ? "" : `${tab} `;
+    return <MdEmpty icon="building" title={`No ${word}vendors`} body={tab === "draft" ? "Vendors saved as a draft wait here until they are submitted for approval." : "Nothing to show on this tab."} />;
   }
+
+  const footer = (
+    <MdFooter selected={selectedRows.length} onClear={() => setSelected(new Set())} showing={total} noun="vendor">
+      {selectedRows.length > 0 ? (
+        <>
+          <button type="button" className="md-footer-btn" onClick={() => exportCsv(selectedRows, "selected")}><MdIcon name="download" size="sm" /> Export {selectedRows.length} Selected</button>
+          {bulkKeys.has("submit") && <button type="button" className="md-footer-btn solid" onClick={() => doSubmit(selectedRows.map((v) => v.id))}><MdIcon name="send" size="sm" /> Submit for Approval</button>}
+          {bulkKeys.has("approve") && <button type="button" className="md-footer-btn solid" onClick={() => doApprove(selectedRows.map((v) => v.id))}><MdIcon name="check" size="sm" /> Approve</button>}
+          {bulkKeys.has("reactivate") && <button type="button" className="md-footer-btn solid" onClick={() => doReactivate(selectedRows.map((v) => v.id))}><MdIcon name="restore" size="sm" /> Reactivate</button>}
+          {bulkKeys.has("inactive") && !bulkKeys.has("approve") && <button type="button" className="md-footer-btn danger" onClick={() => setConfirm({ kind: "inactive", ids: selectedRows.map((v) => v.id) })}><MdIcon name="ban" size="sm" /> Make Inactive</button>}
+        </>
+      ) : (
+        <button type="button" className="md-footer-btn" disabled={!pageRows.length} onClick={() => exportCsv(pageRows, tab)}><MdIcon name="download" size="sm" /> Export {pageRows.length} Visible</button>
+      )}
+    </MdFooter>
+  );
 
   return (
-    <div className="lg-page">
-      <div className="lg-scroll-container">
-        {/* ── Editorial header ──────────────────────────────────────── */}
-        <div className="lg-head lg-head-plain">
-          <div className="lg-head-top">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h1 className="lg-title">Vendors</h1>
-            </div>
-            <div className="lg-head-actions">
-              <button
-                className="lg-btn-brand"
-                disabled={!canCreateVendor}
-                title={canCreateVendor ? undefined : "Requires the Create Vendors capability (AP Staff)"}
-                onClick={() => canCreateVendor && navigate("/vendors/new")}
-              >
-                <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Add Vendor
-              </button>
-            </div>
-          </div>
+    <>
+      <MdListPage
+        title="Vendor"
+        subtitle="Manage your vendors and keep their details up to date."
+        actions={(
+          <button type="button" className="md-btn primary lg" disabled={!canCreateVendor}
+            title={canCreateVendor ? undefined : "Requires the Create Vendors capability (AP Staff)"}
+            onClick={() => canCreateVendor && navigate("/vendors/new")}>
+            <MdIcon name="plus" /> Create Vendor
+          </button>
+        )}
+        tabs={tabs}
+        activeTab={tab}
+        onTab={changeTab}
+        footer={footer}
+      >
+        <MdToolbar
+          search={search}
+          onSearch={(s) => { setSearch(s); setPage(1); }}
+          placeholder="Search vendor name, NPWP, or code"
+          filterCount={filterCount}
+          onFilter={() => setDrawer(filter)}
+          sort={sort}
+          sortOptions={SORTS}
+          onSort={setSort}
+          // Klay AI summary + chat over the vendor master (kept from the
+          // prototype; production has no AI entry on this list).
+          extra={<button type="button" className="md-btn ghost" onClick={() => setSummaryOpen(true)}>Ask Klay AI</button>}
+        />
+
+        <div className="md-table-card">
+          {rows.length === 0 ? emptyState() : (
+            <>
+              <div className="md-table-scroll">
+                <table className="md-table">
+                  <thead>
+                    <tr>
+                      <th className="chk">
+                        <input type="checkbox" className="md-check" aria-label="Select all on this page" checked={allOnPage}
+                          ref={(el) => { if (el) el.indeterminate = !allOnPage && someOnPage; }} onChange={toggleAll} />
+                      </th>
+                      <th>Code</th>
+                      <th>Legal Name</th>
+                      <th>NPWP/NIK</th>
+                      <th>Terms</th>
+                      <th>Last Transaction</th>
+                      <th>Lifecycle Status</th>
+                      <th>Approval Status</th>
+                      <th className="act">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageRows.map((v) => {
+                      const name = v.legal_name || v.name;
+                      const stale = v.status === "active" && v.lastTx && daysSince(v.lastTx) > 60;
+                      const items = actionsFor(v);
+                      return (
+                        <tr key={v.id} className={selected.has(v.id) ? "selected" : undefined} onClick={() => navigate(`/vendors/${v.id}`)}>
+                          <td className="chk" onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" className="md-check" aria-label={`Select ${name}`} checked={selected.has(v.id)} onChange={() => toggleOne(v.id)} />
+                          </td>
+                          <td className="code">{v.code}</td>
+                          <td>
+                            <div className="md-cell-name">
+                              <span title={name}>{name}</span>
+                              {v.relationship_tier === "at_risk" && <span className="md-tag" title={v.relationship_tier_note || undefined}>In Dispute</span>}
+                            </div>
+                          </td>
+                          <td className="code">{v.tax_id || <span className="muted">-</span>}</td>
+                          <td>{termDays(v.payment_terms)}</td>
+                          <td>
+                            {v.lastTx ? formatDate(v.lastTx) : <span className="muted">-</span>}
+                            {/* Prototype signal kept: an active vendor gone quiet. */}
+                            {stale && <div className="md-cell-sub">{daysSince(v.lastTx)} days ago</div>}
+                          </td>
+                          <td><MdLifecyclePill status={v.status} /></td>
+                          <td><MdApproval status={approvalKeyOf(v, changeLog)} /></td>
+                          <td className="act" onClick={(e) => e.stopPropagation()}>
+                            {items.length > 0 && <MdKebab items={items} label={`Actions for ${name}`} />}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <MdPager page={page} pageCount={pageCount} onPage={setPage} total={total} pageSize={PAGE_SIZE} />
+            </>
+          )}
         </div>
 
-        {/* ── Table card ─────────────────────────────────────────────── */}
-        <div className="lg-table-wrap">
-          <div className="lg-card lg-table-vendor">
-            <div className="bp-tabs-row">
-              {tabs.map((t) => (
-                <button key={t.k} className={`bp-tab${isTabActive(t.k) ? " active" : ""}`} onClick={() => selectTab(t.k)}>
-                  {t.lbl}
-                  <span className="bp-tab-count">{t.count}</span>
-                </button>
-              ))}
-            </div>
+        {/* Klay AI drawers (prototype feature), absolute to .lg-page. */}
+        <div className={`ai-backdrop${aiOpen || summaryOpen ? " open" : ""}`}
+          onClick={() => { setAiOpen(false); setSummaryOpen(false); }} aria-hidden={!(aiOpen || summaryOpen)} />
+        <SummaryDrawer open={summaryOpen} insights={insights} onClose={() => setSummaryOpen(false)}
+          onAsk={(question) => { setSummaryOpen(false); setAiSeedQuestion(question); setAiOpen(true); }} />
+        <AiChatDrawer
+          open={aiOpen}
+          onClose={() => { setAiOpen(false); setAiSeedQuestion(null); }}
+          initialQuestion={aiSeedQuestion}
+          onConsumedInitialQuestion={() => setAiSeedQuestion(null)}
+          context={aiContext}
+          contextLabel="Vendors"
+        />
+      </MdListPage>
 
-            <div className="lg-filter-row">
-              <div className="lg-search">
-                <svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="3.5"/><path d="M9 9l3 3" strokeLinecap="round"/></svg>
-                <input placeholder="Search vendor name, NPWP, or code…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              </div>
-              <div className="lg-filter-meta">
-                <div className="lg-meta-btn-wrap">
-                  <button className={`lg-meta-btn${activeFilterCount > 0 ? " active" : ""}`} onClick={() => { setFilterPopOpen(!filterPopOpen); setSortPopOpen(false); }}>
-                    <svg viewBox="0 0 12 12"><path d="M2 3h8M3 6h6M4 9h4" strokeLinecap="round"/></svg>
-                    Filter
-                    {activeFilterCount > 0 && <span className="lg-filter-badge">{activeFilterCount}</span>}
-                  </button>
-                  {filterPopOpen && <FilterPopover values={filterValues} onChange={setFilterValues} onClose={() => setFilterPopOpen(false)} />}
-                </div>
-                <div className="lg-meta-btn-wrap">
-                  <button className="lg-meta-btn" onClick={() => { setSortPopOpen(!sortPopOpen); setFilterPopOpen(false); }}>
-                    <span className="meta-lbl">Sort:</span>
-                    <span className="meta-val">{SORT_LABELS[effectiveSort]}</span>
-                  </button>
-                  {sortPopOpen && <SortPopover value={effectiveSort} onPick={(v) => { setSortChoice(v); setSortPopOpen(false); }} onClose={() => setSortPopOpen(false)} />}
-                </div>
-                <button className="lg-filter-export" onClick={exportCsv}>
-                  <svg viewBox="0 0 12 12"><path d="M6 2v6M3 6l3 3 3-3M2 10.5h8" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                  Export CSV
-                </button>
-                {hasActiveFilters && <button className="lg-reset-all" onClick={resetAll}>Reset all</button>}
-              </div>
-            </div>
+      {drawer && (
+        <MdFilterDrawer
+          onClose={() => setDrawer(null)}
+          onReset={() => setDrawer(EMPTY_FILTER)}
+          onApply={() => { setFilter(drawer); setDrawer(null); setPage(1); }}
+        >
+          <ChipGroup title="Terms" options={TERM_OPTIONS.map((t) => ({ value: t, label: termDays(t) }))} value={drawer.terms} onChange={(terms) => setDrawer({ ...drawer, terms })} />
+          <ChipGroup title="Relationship Tier" options={TIER_OPTIONS} value={drawer.tier} onChange={(tier) => setDrawer({ ...drawer, tier })} />
+        </MdFilterDrawer>
+      )}
 
-            <div className="lg-col-header">
-              <div>Code</div>
-              <div>Legal Name</div>
-              <div>NPWP</div>
-              <div>Terms</div>
-              <div>Last Transaction</div>
-              <div>Lifecycle</div>
-              <div>Approval</div>
-              <div />
-            </div>
+      {confirm && (
+        <MdModal
+          title={confirm.kind === "delete" ? "Delete this draft vendor?" : confirm.ids.length > 1 ? `Make ${confirm.ids.length} vendors inactive?` : "Make this vendor inactive?"}
+          onClose={() => setConfirm(null)}
+          actions={(
+            <>
+              <button type="button" className="md-btn outline neutral" onClick={() => setConfirm(null)}>Cancel</button>
+              <button type="button" className="md-btn danger-solid" onClick={runConfirm}>{confirm.kind === "delete" ? "Delete" : "Make Inactive"}</button>
+            </>
+          )}
+        >
+          <p>
+            {confirm.kind === "delete"
+              ? "The draft is removed. It was never approved, so nothing has been posted against it."
+              : "Inactive vendors can't be picked on new bills or purchase orders. Their history stays, and you can reactivate them later."}
+          </p>
+        </MdModal>
+      )}
 
-            <div>
-              {sortedRows.length === 0 && <div className="lg-empty">None vendor matching</div>}
-              {sortedRows.map((r, i) => (
-                <div key={r.id} style={{ position: "relative" }}>
-                  <VendorRow
-                    r={r}
-                    onClick={() => navigate(`/vendors/${r.id}`)}
-                    onKebab={(id) => setMenuOpenFor(menuOpenFor === id ? null : id)}
-                    isAlt={i % 2 === 1}
-                    showKebab={canCreate}
-                  />
-                  {menuOpenFor === r.id && (
-                    <div style={{ position: "absolute", right: 32, top: 32, zIndex: 5 }}>
-                      <RowMenu vendor={r.raw} onClose={() => setMenuOpenFor(null)} onAction={onRowAction} canTransact={canCreate} canApprove={canApprove} />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>{/* /lg-scroll-container */}
-
-
-      {/* ── Klay AI drawers ────────────────────────────────────────── */}
-      <div
-        className={`ai-backdrop${aiOpen || summaryOpen ? " open" : ""}`}
-        onClick={() => { setAiOpen(false); setSummaryOpen(false); }}
-        aria-hidden={!(aiOpen || summaryOpen)}
-      />
-      <SummaryDrawer open={summaryOpen} insights={insights} onClose={() => setSummaryOpen(false)} onAsk={askAi} />
-      <AiChatDrawer
-        open={aiOpen}
-        onClose={() => { setAiOpen(false); setAiSeedQuestion(null); }}
-        initialQuestion={aiSeedQuestion}
-        onConsumedInitialQuestion={() => setAiSeedQuestion(null)}
-        context={aiContext}
-        contextLabel="Vendors"
-      />
-
-      {toast && <div className="toast show">{toast}</div>}
-    </div>
+      {toast && <div className="vd-toast" role="status">{toast}</div>}
+    </>
   );
 }

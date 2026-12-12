@@ -32,12 +32,21 @@ const I = {
 };
 
 // Journal entries sit under General Ledger (daily work, as DualEntry lists them);
-// fixed assets too (depreciation is a ledger posting). Vendors/customers sit
-// with the bills/invoices they're used on; the GL report itself is in Reports.
+// the GL report itself is in Reports. Vendors, customers, items and assets sit
+// together under Master Data, as production has them.
 const NAV_GROUPS = [
   { label: "Overview", items: [
     { label: "Command Center", to: "/command-center", icon: I.home },
     { label: "Reports", to: "/reports", module: "reports", icon: I.reports },
+  ] },
+  // Master Data (production nav, 12 Dec 2026): the records every module links
+  // to — vendors on requests/POs/bills/payments, items on lines, customers on
+  // invoices, assets capitalised from bills. One group, right under Overview.
+  { label: "Master Data", items: [
+    { label: "Vendor", to: "/vendors", module: "ap", icon: I.people },
+    { label: "Customer", to: "/customers", module: "ar", icon: I.globe },
+    { label: "Items", to: "/items", icon: I.box },
+    { label: "Asset Register", to: "/assets", icon: I.asset },
   ] },
   { label: "Payables", items: [
     // Purchase & Expense Requests (12 Dec 2026 draft): first in the flow
@@ -47,18 +56,12 @@ const NAV_GROUPS = [
     { label: "Purchase orders", to: "/purchase-orders", module: "purchasing", icon: I.doc },
     { label: "Bills", to: "/bills", module: "ap", icon: I.bills },
     { label: "Payment", to: "/payments", module: "ap", icon: I.payment },
-    { label: "Vendors", to: "/vendors", module: "ap", icon: I.people },
   ] },
   { label: "Receivables", items: [
     { label: "Invoices", to: "/invoices", module: "ar", icon: I.doc },
-    { label: "Customers", to: "/customers", module: "ar", icon: I.globe },
   ] },
   { label: "General Ledger", items: [
     { label: "Journal Entries", to: "/journal-entry", module: "gl", icon: I.journal },
-    { label: "Fixed Assets", to: "/assets", icon: I.asset },
-  ] },
-  { label: "Inventory", items: [
-    { label: "Items", to: "/items", icon: I.box },
   ] },
   { label: "Reconciliation", items: [
     { label: "Bank Reconciliation", to: "/bank-reconciliation", module: "gl", icon: I.bank },

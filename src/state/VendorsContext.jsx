@@ -3,6 +3,8 @@ import { VENDORS as SEED_VENDORS } from "../data/seed/vendors";
 import { seedTierFor, seedTierNoteFor } from "../data/seed/vendorTiers";
 import { seedStatusFor, seedApprovalFor } from "../data/seed/vendorHealth";
 import { TODAY } from "../lib/clock";
+import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
+import { COA_BY_CODE } from "../data/seed/coa";
 
 const VendorsContext = createContext(null);
 
@@ -21,13 +23,42 @@ const SEED_DRAFTS = [
   { id: "V082", code: "V-082", name: "UD Rukun Sentosa", legal_name: "UD Rukun Sentosa", initials: "RS", contact: "Andi Wijaya", contact_role: "Owner", phone: "+62-274-555-7788", email: "andi@rukunsentosa.id", address: "Jl. Kaliurang KM 7, Yogyakarta 55283", tax_id: "", payment_terms: "NET 14", currency: "IDR", pkp: "NON_PKP", pph: "pph21", category: "expense", type: "individual", status: "draft", approval: "pending_approval", source: "MANUAL", lastTx: null, notes: "", acct: "6-2300", banks: [], relationship_tier: "standard" },
 ];
 
+// Production Master Data fields (Figma, 12 Dec 2026) the generated seed lacks:
+// party type, company mobile, contact person email/mobile, attachments. A few
+// vendors carry them so the Detail page shows them filled in.
+const SEED_EXTRAS = {
+  V001: { mobile: "+62 813 2765 4098", mobile_wa: true, contact_role: "Finance Staff", contact_email: "suko@supplierelektronik.id", contact_mobile: "+62 812 3456 7890", contact_mobile_wa: true, attachments: [{ label: "Company Profile", name: "CompanyProfile.pdf", size: "1 MB" }] },
+  V003: { party_type: "related", contact_role: "Operations", attachments: [{ label: "Company Profile", name: "CompanyProfile-JLC.pdf", size: "2 MB" }] },
+  V008: { contact_role: "Account Manager", contact_email: "fajar@teksoldigital.id", contact_mobile: "+62 811 9988 7766" },
+};
+
+// Payable account(s): production lets a vendor carry more than one, the first
+// being the default. The old seed's `acct` is the vendor's default EXPENSE
+// account, so only a liability code there is read as a payable.
+function payableAcctsFor(v) {
+  if (Array.isArray(v.payable_accts) && v.payable_accts.length) return v.payable_accts;
+  if (v.acct && COA_BY_CODE[v.acct]?.type === "liability") return [v.acct];
+  return [DEFAULT_ACCOUNTS.ap];
+}
+
 // Layer vendor-master attributes that live outside the auto-generated seed
 // (relationship tier, lifecycle + approval status, paying account) onto each
 // record so the vendor stays the single source of truth.
-function withDerived(v) {
+function withDerived(raw) {
+  const v = { ...(SEED_EXTRAS[raw.id] || {}), ...raw };
   const approval = v.approval || seedApprovalFor(v.id);
   return {
     ...v,
+    // Production fields (12 Dec 2026), defaulted when the seed has none.
+    party_type: v.party_type || "third",
+    mobile: v.mobile || "",
+    mobile_wa: !!v.mobile_wa,
+    contact_email: v.contact_email || "",
+    contact_mobile: v.contact_mobile || "",
+    contact_mobile_wa: !!v.contact_mobile_wa,
+    payable_accts: payableAcctsFor(v),
+    company_banks: v.company_banks || [v.company_bank || DEFAULT_COMPANY_BANK],
+    attachments: v.attachments || [],
     // Entity type collapses to two kinds for MVP: company | individual.
     // (Cooperative / government are treated as companies — PKP, need faktur.)
     type: v.type === "individual" ? "individual" : "company",
@@ -49,11 +80,17 @@ function withDerived(v) {
 // (SoD-sensitive: payee, tax identity, legal identity, and posting account).
 // Any OTHER field (address, contact, notes, terms, currency, tier, company
 // paying account…) is logged but does not gate.
-export const APPROVAL_TRIGGER_FIELDS = ["legal_name", "tax_id", "pkp", "pph", "acct", "banks"];
+// payable_accts (12 Dec 2026) is production's Payable Account list, gated like acct.
+export const APPROVAL_TRIGGER_FIELDS = ["legal_name", "tax_id", "pkp", "pph", "acct", "banks", "payable_accts"];
 export const APPROVAL_TRIGGER_LABEL = {
   legal_name: "Legal name", tax_id: "NPWP/NIK", pkp: "PKP status",
   pph: "Withholding", acct: "AP account", banks: "Vendor bank account",
+  payable_accts: "Payable account",
 };
+
+// Display labels shared by the Vendor list, detail and form (12 Dec 2026).
+export const VENDOR_TYPE_LABEL = { company: "Company (CV/PT/UD)", individual: "Individual" };
+export const PARTY_TYPE_LABEL = { third: "Third Party", related: "Related Party" };
 
 // Fields captured in an approved-version snapshot — the vendor's complete
 // business record at the moment an approval cycle completes.
@@ -65,6 +102,9 @@ const VERSIONED_FIELDS = [
   "contact", "contact_role", "email", "phone",
   "notes", "relationship_tier", "relationship_tier_note",
   "status", "approval",
+  // Production fields (12 Dec 2026).
+  "party_type", "mobile", "contact_email", "contact_mobile",
+  "payable_accts", "company_banks", "attachments",
 ];
 
 // Deep, immutable copy of the versioned fields (banks/company_bank are cloned).
@@ -161,6 +201,16 @@ export function VendorsProvider({ children }) {
       relationship_tier_note: draft.relationship_tier_note || "",
       relationship_tier_set_by: null,
       relationship_tier_set_at: null,
+      // Production fields (12 Dec 2026).
+      party_type: draft.party_type || "third",
+      mobile: draft.mobile || "",
+      mobile_wa: !!draft.mobile_wa,
+      contact_email: draft.contact_email || "",
+      contact_mobile: draft.contact_mobile || "",
+      contact_mobile_wa: !!draft.contact_mobile_wa,
+      payable_accts: draft.payable_accts?.length ? draft.payable_accts : [draft.acct || DEFAULT_ACCOUNTS.ap],
+      company_banks: draft.company_banks?.length ? draft.company_banks : [draft.company_bank || DEFAULT_COMPANY_BANK],
+      attachments: draft.attachments || [],
     };
     setVendors((prev) => [record, ...prev]);
     return record;
@@ -286,14 +336,23 @@ export function VendorsProvider({ children }) {
     return { changed, triggered };
   }, [vendors, logEvent]);
 
+  // Delete a Draft that never completed an approval (production kebab / action
+  // bar, 12 Dec 2026). An approved vendor is made Inactive instead.
+  const deleteVendor = useCallback((id) => {
+    const v = vendors.find((x) => x.id === id);
+    if (!v || v.status !== "draft" || (v.current_version || 0) > 0) return false;
+    setVendors((prev) => prev.filter((x) => x.id !== id));
+    return true;
+  }, [vendors]);
+
   const vendorById = useCallback((id) => vendors.find((v) => v.id === id) || null, [vendors]);
   const tierOf = useCallback((id) => vendors.find((v) => v.id === id)?.relationship_tier || "standard", [vendors]);
 
   const versionsOf = useCallback((id) => versions[id] || [], [versions]);
 
   const value = useMemo(
-    () => ({ vendors, addVendor, setVendorTier, setVendorStatus, submitVendor, rejectVendor, setVendorApproval, setVendorBank, setCompanyBank, updateVendor, changeLog, versions, versionsOf, vendorById, tierOf }),
-    [vendors, addVendor, setVendorTier, setVendorStatus, submitVendor, rejectVendor, setVendorApproval, setVendorBank, setCompanyBank, updateVendor, changeLog, versions, versionsOf, vendorById, tierOf],
+    () => ({ vendors, addVendor, setVendorTier, setVendorStatus, submitVendor, rejectVendor, setVendorApproval, setVendorBank, setCompanyBank, updateVendor, deleteVendor, changeLog, versions, versionsOf, vendorById, tierOf }),
+    [vendors, addVendor, setVendorTier, setVendorStatus, submitVendor, rejectVendor, setVendorApproval, setVendorBank, setCompanyBank, updateVendor, deleteVendor, changeLog, versions, versionsOf, vendorById, tierOf],
   );
   return <VendorsContext.Provider value={value}>{children}</VendorsContext.Provider>;
 }

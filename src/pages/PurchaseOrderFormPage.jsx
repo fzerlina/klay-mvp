@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { useVendors } from "../state/VendorsContext";
-import { useItems } from "../state/ItemsContext";
+import { useItems, isUsableInBills } from "../state/ItemsContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBills } from "../state/BillsContext";
 import { getActiveAccounts } from "../data/seed/coa";
@@ -17,6 +17,13 @@ import {
 import { isServiceItem } from "../data/seed/items";
 import { useRequests } from "../state/RequestsContext";
 import { fromRequestCheck, orderedByLine } from "../lib/requests";
+import { useAssets } from "../state/AssetsContext";
+import { ASSET_LINE_CATEGORIES, assetAccountFor, linkableAssets, carryLink } from "../lib/lineLinks";
+
+// A PO line books to an Account, an Item (Item Master) or an Asset (Asset
+// Register: a new asset of a category, or more cost on an existing one) —
+// 12 Dec 2026. The kind is derived from what the line links to.
+const kindOf = (l) => (l.itemId ? "item" : (l.assetId || l.assetCategory) ? "asset" : "account");
 import "./modules.css";
 import "./bill-detail.css";
 import "./bill-create.css";
@@ -96,7 +103,7 @@ export default function PurchaseOrderFormPage() {
   // Ramp's rule: once a bill is linked the vendor can't change.
   const vendorLocked = isOpenEdit && linkedBills(editing, bills).length > 0;
 
-  const [vendor, setVendor] = useState(editing?.vendor || (reqSeed ? fromReq.vendor || "" : ""));
+  const [vendor, setVendor] = useState(editing?.vendor || (reqSeed ? fromReq.vendor || "" : "") || params.get("vendor") || "");
   const [date, setDate] = useState(editing?.date || iso(TODAY));
   const [deliveryDate, setDeliveryDate] = useState(editing?.deliveryDate || (reqSeed && fromReq.neededBy) || iso(addDays(TODAY, 14)));
   const [terms, setTerms] = useState(editing?.terms || "NET 30");
@@ -105,9 +112,9 @@ export default function PurchaseOrderFormPage() {
   const [memo, setMemo] = useState(editing?.memo || (reqSeed ? `${fromReq.purpose} (${fromReq.no})` : ""));
   const [noteToVendor, setNoteToVendor] = useState(editing?.noteToVendor || "");
   const [lines, setLines] = useState(() => (editing?.lines?.length
-    ? editing.lines.map((l) => ({ kind: l.itemId ? "item" : "account", itemId: "", ...l, lineType: lineTypeOf(l) }))
+    ? editing.lines.map((l) => ({ kind: kindOf(l), itemId: "", ...l, lineType: lineTypeOf(l) }))
     : reqSeed?.length
-      ? reqSeed.map((r) => ({ ...blankLine(), kind: "account", lineType: r.line.lineType || "goods", desc: r.line.desc, qty: r.leftQty, unit: r.line.unit || "", price: Number(r.line.price) || 0, requestLineId: r.line.id }))
+      ? reqSeed.map((r) => ({ ...blankLine(), kind: kindOf(r.line), ...carryLink(r.line), account: assetAccountFor(r.line), lineType: r.line.lineType || "goods", desc: r.line.desc, qty: r.leftQty, unit: r.line.unit || "", price: Number(r.line.price) || 0, requestLineId: r.line.id }))
       : [blankLine()]));
   const [attachments, setAttachments] = useState(editing?.attachments || (reqSeed ? fromReq.attachments || [] : []));
   const [showErrors, setShowErrors] = useState(false);
@@ -127,7 +134,17 @@ export default function PurchaseOrderFormPage() {
   const fileRef = useRef(null);
 
   const activeVendors = useMemo(() => vendors.filter((v) => v.status === "active" && !v.employeeOf).sort((a, b) => a.name.localeCompare(b.name)), [vendors]);
-  const activeItems = useMemo(() => items.filter((i) => i.status === "active"), [items]);
+  // Item Master lifecycle (Active only), the same rule bills use.
+  const activeItems = useMemo(() => items.filter(isUsableInBills), [items]);
+  const { assets: registerAssets } = useAssets();
+  const assetOptions = useMemo(() => linkableAssets(registerAssets), [registerAssets]);
+  // "new:<category>" or "asset:<id>" → the line's link and its asset account.
+  const pickAsset = (lid, v) => {
+    const [mode, key] = String(v).split(":");
+    const link = mode === "asset" ? { assetId: key, assetCategory: undefined } : mode === "new" ? { assetId: undefined, assetCategory: key } : { assetId: undefined, assetCategory: undefined };
+    const asset = link.assetId ? registerAssets.find((a) => a.id === link.assetId) : null;
+    patchLine(lid, { ...link, lineType: "goods", account: assetAccountFor({ ...link, asset }), ...(asset ? { desc: lines.find((x) => x.id === lid)?.desc || asset.name } : {}) });
+  };
   const v = vendorById(vendor);
   const poNo = editing?.poNo || nextPoNumber(pos, date);
 
@@ -205,6 +222,7 @@ export default function PurchaseOrderFormPage() {
   filled.forEach((l, i) => {
     if (l.kind === "account" && !l.account) blocks.push(`Line ${i + 1}: pick an account`);
     if (l.kind === "item" && !l.itemId) blocks.push(`Line ${i + 1}: pick an item`);
+    if (l.kind === "asset" && !l.assetId && !l.assetCategory) blocks.push(`Line ${i + 1}: pick an asset`);
     if (!(Number(l.qty) > 0)) blocks.push(`Line ${i + 1}: quantity must be more than 0`);
     if (!(Number(l.price) > 0)) blocks.push(`Line ${i + 1}: enter a unit price`);
   });
@@ -213,7 +231,12 @@ export default function PurchaseOrderFormPage() {
   const canSaveDraft = !!vendor;
 
   function payload() {
-    return { ...draft, lines: filled.map(({ kind, ...l }) => (kind === "item" ? { ...l, account: "" } : { ...l, itemId: "" })) };
+    const clean = { itemId: "", assetId: undefined, assetCategory: undefined };
+    return { ...draft, lines: filled.map(({ kind, ...l }) => (
+      kind === "item" ? { ...l, account: "", assetId: undefined, assetCategory: undefined }
+        : kind === "asset" ? { ...l, itemId: "" }
+          : { ...l, ...clean }
+    )) };
   }
   function save(mode) {
     if (mode !== "draft" && !canSubmit) { setShowErrors(true); return; }
@@ -482,12 +505,13 @@ export default function PurchaseOrderFormPage() {
                             </div>
                           </td>
                           <td className="r"><span className="bc-cell-amt">{fmt2(lineNet(l))}</span></td>
-                          <td className={bad(l.kind === "account" ? !l.account : !l.itemId).trim()}>
+                          <td className={bad(l.kind === "account" ? !l.account : l.kind === "asset" ? !(l.assetId || l.assetCategory) : !l.itemId).trim()}>
                             <div className="pof-kind-row">
                               {/* What it books to: an account, or a catalogue item */}
                               <div className="pof-kind" role="group" aria-label={`Line ${i + 1} books to`}>
-                                <button type="button" className={l.kind === "account" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "account", itemId: "" })}>Account</button>
-                                <button type="button" className={l.kind === "item" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "item", account: "" })}>Item</button>
+                                <button type="button" className={l.kind === "account" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "account", itemId: "", assetId: undefined, assetCategory: undefined })}>Account</button>
+                                <button type="button" className={l.kind === "item" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "item", account: "", assetId: undefined, assetCategory: undefined })}>Item</button>
+                                <button type="button" className={l.kind === "asset" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "asset", itemId: "", account: "" })}>Asset</button>
                               </div>
                               {/* Goods or Service (12 Dec 2026). An item line takes it from the item. */}
                               {l.kind === "account" ? (
@@ -495,6 +519,8 @@ export default function PurchaseOrderFormPage() {
                                   <button type="button" className={l.lineType === "goods" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "goods" })}>Goods</button>
                                   <button type="button" className={l.lineType !== "goods" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "service" })}>Service</button>
                                 </div>
+                              ) : l.kind === "asset" ? (
+                                <span className="pod-type-tag goods" title="An asset is goods">{LINE_TYPE_LABEL.goods}</span>
                               ) : l.itemId ? (
                                 <span className={`pod-type-tag ${l.lineType}`} title="From the item's type">{LINE_TYPE_LABEL[l.lineType]}</span>
                               ) : null}
@@ -502,6 +528,19 @@ export default function PurchaseOrderFormPage() {
                             {l.kind === "account" ? (
                               <div className="pof-book">
                                 <AccountCombobox value={l.account} onChange={(code) => patchLine(l.id, { account: code || "" })} accounts={ACCOUNTS} placeholder="Expense or asset account…" invalid={showErrors && !l.account} />
+                              </div>
+                            ) : l.kind === "asset" ? (
+                              <div className="bc-native-sel pof-book">
+                                <select className="bc-input" value={l.assetId ? `asset:${l.assetId}` : l.assetCategory ? `new:${l.assetCategory}` : ""} onChange={(e) => pickAsset(l.id, e.target.value)} aria-label={`Line ${i + 1} asset`}>
+                                  <option value="">Choose an asset…</option>
+                                  <optgroup label="New asset">
+                                    {ASSET_LINE_CATEGORIES.map((c) => <option key={c.key} value={`new:${c.key}`}>New asset · {c.label} ({c.typeLabel})</option>)}
+                                  </optgroup>
+                                  <optgroup label="Add to an existing asset">
+                                    {assetOptions.map((a) => <option key={a.id} value={`asset:${a.id}`}>{a.asset_tag} · {a.name}</option>)}
+                                  </optgroup>
+                                </select>
+                                {Ico.chev}
                               </div>
                             ) : (
                               <div className="bc-native-sel pof-book">
@@ -529,7 +568,7 @@ export default function PurchaseOrderFormPage() {
                 </div>
                 <div className="bc-net"><span>TOTAL (IDR)</span><span className="bc-amt">{fmt2(totals.total)}</span></div>
               </div>
-              <div className="bc-help">A line books to an account, or takes its price, unit and type from a catalogue item. Goods are billed by qty and unit price; a service is billed by amount. PPh 23 is withheld on the bill, not here.</div>
+              <div className="bc-help">A line books to an account, takes its price, unit and type from an Item, or buys an Asset (a new one, drafted in the Asset Register when the bill is submitted, or more cost on an existing one). Goods are billed by qty and unit price; a service is billed by amount. PPh 23 is withheld on the bill, not here.</div>
             </section>
 
             {/* Approval preview */}

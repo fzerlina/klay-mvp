@@ -17,6 +17,11 @@ import { useModuleSettings } from "../state/ModuleSettingsContext";
 import { TAX_CODES } from "../data/seed/taxCodes";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import PoMatchRow from "../components/PoMatchRow";
+import LineLinkPicker from "../components/LineLinkPicker";
+import LineLinkTag from "../components/LineLinkTag";
+import { useAssets } from "../state/AssetsContext";
+import { ASSET_CATEGORIES } from "../data/seed/fixedAssets";
+import { ASSET_LINE_CATEGORIES, assetAccountFor, assetLink, itemLink, carryLink } from "../lib/lineLinks";
 import "./modules.css";
 import "./invoice-create.css";
 import "./bill-detail.css";
@@ -392,38 +397,8 @@ function VendorPicker({ id, value, vendors, onChange, onGoToMaster }) {
   );
 }
 
-// Description cell — pick an Active catalogue item (copies its purchase price
-// and account) or type a free description for a one-off line.
-function ProductPicker({ value, products, onText, onPick, onGoToMaster }) {
-  const p = usePopover(320);
-  const s = (value || "").toLowerCase().trim();
-  const list = products.filter((x) => !s || x.name.toLowerCase().includes(s) || (x.sku || "").toLowerCase().includes(s)).slice(0, 40);
-  return (
-    <>
-      <div ref={p.anchorRef} className={`bc-input bc-select bc-combo${p.open ? " open" : ""}`}>
-        <input value={value} placeholder="Select product" title={value} aria-label="Description"
-          onFocus={() => { if (!p.open) p.show(); }}
-          onChange={(e) => { onText(e.target.value); if (!p.open) p.show(); }} />
-        <button type="button" tabIndex={-1} className="bc-combo-chev" onClick={p.toggle} aria-label="Show products">{Ico.chev}</button>
-      </div>
-      {p.open && (
-        <div ref={p.popRef} className="bc-pop" style={p.style}>
-          <div className="bc-pop-list">
-            {list.length === 0 && <div className="bc-pop-empty">No product matches — the line keeps your description.</div>}
-            {list.map((x) => (
-              <button type="button" key={x.id} className={`bc-pop-opt${x.name === value ? " sel" : ""}`}
-                onClick={() => { onPick(x); p.close(); }}>
-                <span className="bc-pop-opt-name"><Highlight text={x.name} q={s} /></span>
-                <span className="bc-pop-opt-sub">{ITEM_KIND_LABEL[x.item_type] || "Product"} · {x.sku}</span>
-              </button>
-            ))}
-          </div>
-          <div className="bc-pop-foot">Add a new product? <button type="button" onClick={onGoToMaster}>Go to Product Master</button></div>
-        </div>
-      )}
-    </>
-  );
-}
+// Description cell: LineLinkPicker (components/) — an Item, an Asset or free
+// text (12 Dec 2026).
 
 const ACCOUNT_GROUPS = { 1: "Assets", 5: "Cost of Goods Sold", 6: "Operating Expenses" };
 function AccountPicker({ value, accounts, onChange }) {
@@ -686,23 +661,36 @@ export default function BillCreatePage() {
   const [searchParams] = useSearchParams();
 
   const vendor = useMemo(() => vendors.find((v) => v.id === vendorId), [vendors, vendorId]);
+  // Vendor Master (12 Dec 2026): only Active vendors can be billed; Draft and
+  // Inactive ones stay in Master Data. The current pick stays listed so a PO
+  // or OCR prefill never shows an empty field.
+  const pickableVendors = useMemo(() => vendors.filter((v) => v.status === "active" || v.id === vendorId), [vendors, vendorId]);
   const { vendorCategories } = useModuleSettings();
   // Where a line starts when the vendor has no history: its category's default
   // account (Settings → Payables → Vendor categories), else the company's
   // (seed/defaultAccounts.js).
   const fallbackAcct = vendorCategories.find((c) => c.key === vendor?.category)?.defaultAccount || DEFAULT_ACCOUNTS.billExpense;
   // The picker offers the curated list plus the fallback, wherever Settings put it.
-  const pickerAccounts = useMemo(() => (
-    EXPENSE_ACCOUNTS.some((a) => a.code === fallbackAcct) || !COA_BY_CODE[fallbackAcct]
+  // Asset Register lines book to their category's asset account, so those
+  // accounts are on the picker too.
+  const pickerAccounts = useMemo(() => {
+    const base = EXPENSE_ACCOUNTS.some((a) => a.code === fallbackAcct) || !COA_BY_CODE[fallbackAcct]
       ? EXPENSE_ACCOUNTS
-      : [...EXPENSE_ACCOUNTS, { code: fallbackAcct, name: COA_BY_CODE[fallbackAcct].name }]
-  ), [fallbackAcct]);
+      : [...EXPENSE_ACCOUNTS, { code: fallbackAcct, name: COA_BY_CODE[fallbackAcct].name }];
+    const extra = [...new Set(ASSET_LINE_CATEGORIES.map((c) => c.acct))]
+      .filter((code) => COA_BY_CODE[code] && !base.some((a) => a.code === code))
+      .map((code) => ({ code, name: COA_BY_CODE[code].name }));
+    return [...base, ...extra].sort((a, b) => a.code.localeCompare(b.code));
+  }, [fallbackAcct]);
+  const { assets: registerAssets, addAsset: addRegisterAsset, addBill: attachBillToAsset } = useAssets();
 
   // Per-row account suggestions (Tier 1/2/3). No chip in the production
   // design: the suggestion is the account a new line starts on, and a weak
   // one raises an advisory.
   const itemSuggestions = useMemo(
-    () => items.map((it) => (it.desc ? suggestAccount(it.desc, vendor, bills) : null)),
+    // A line linked to an Item or Asset takes its account from Master Data, so
+    // there is no guess to flag.
+    () => items.map((it) => (it.desc && !it.itemId && !it.assetId && !it.assetCategory ? suggestAccount(it.desc, vendor, bills) : null)),
     [items, vendor, bills],
   );
   const defaultNewRowAcct = useMemo(() => {
@@ -836,6 +824,14 @@ export default function BillCreatePage() {
   }
   function linkSuggested(po) { setPoNoRaw(po.poNo); setPoLinkedFrom("suggested"); }
 
+  // "Create New Bill" on a vendor in Master Data lands here with ?vendor=… —
+  // the vendor is picked; a ?po=… link below still wins.
+  useEffect(() => {
+    const vid = searchParams.get("vendor");
+    if (vid && !searchParams.get("po") && vendors.some((v) => v.id === vid && v.status === "active")) setVendorId(vid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // "Record a bill" on a PO lands here with ?po=… — vendor, PO and lines
   // come from the PO; the user checks them against the vendor's invoice.
   useEffect(() => {
@@ -856,6 +852,7 @@ export default function BillCreatePage() {
       return {
         ...blankLine(l.account || defaultNewRowAcct),
         desc: l.desc,
+        ...carryLink(l),
         poLineId: l.id,
         ...(untouched
           ? { qty: Number(l.qty) || 1, price: unit }
@@ -918,16 +915,32 @@ export default function BillCreatePage() {
     const invAcct = ITEM_CATEGORY_ACCOUNTS[p.category]?.inventory;
     setItems((prev) => prev.map((it, idx) => {
       if (idx !== i) return it;
-      const next = { ...it, desc: p.name, price: p.purchase_price || 0, kind, kindLabel: ITEM_KIND_LABEL[p.item_type] || "" };
+      // itemId keeps the link to Item Master, so the item shows where it was billed.
+      const next = { ...it, ...itemLink(p), desc: p.name, price: p.purchase_price || 0, kind, kindLabel: ITEM_KIND_LABEL[p.item_type] || "" };
       if (invAcct && pickerAccounts.some((a) => a.code === invAcct)) next.acct = invAcct;
       if (!it.taxTouched) next.taxes = defaultTaxes(vendor, kind);
+      return next;
+    }));
+  }
+  // An Asset Register line: a new asset of a category, or more cost on an
+  // existing one. It books to the category's asset account.
+  function onPickAsset(i, link) {
+    const asset = link.assetId ? registerAssets.find((a) => a.id === link.assetId) : null;
+    const acct = assetAccountFor({ assetCategory: link.assetCategory, asset });
+    setItems((prev) => prev.map((it, idx) => {
+      if (idx !== i) return it;
+      const next = { ...it, ...assetLink(link), kind: "product", kindLabel: "" };
+      // Text that was only a search for the asset becomes its name.
+      if (asset && (!it.desc || it.itemId || asset.name.toLowerCase().includes(it.desc.trim().toLowerCase()))) next.desc = asset.name;
+      if (acct) next.acct = acct;
+      if (!it.taxTouched) next.taxes = defaultTaxes(vendor, "product");
       return next;
     }));
   }
   function onRowText(i, value) {
     const p = billableProducts.find((x) => x.name.toLowerCase() === value.trim().toLowerCase());
     if (p) { onPickProduct(i, p); return; }
-    updateRow(i, { desc: value, kindLabel: "" });
+    updateRow(i, { desc: value, kindLabel: "", itemId: undefined });
   }
 
   // ── Attachments ─────────────────────────────────────────────────────────
@@ -991,6 +1004,7 @@ export default function BillCreatePage() {
     audit: [{ date }],
     items: items.map((it) => ({
       desc: it.desc,
+      ...carryLink(it),
       acct: it.acct,
       acctName: (pickerAccounts.find((a) => a.code === it.acct) || {}).name,
     })),
@@ -1121,6 +1135,7 @@ export default function BillCreatePage() {
       no_document_justification: !hasInvoice ? noDocJustification.trim() : "",
       items: lines.map(({ it, c, netIdr, ml }) => ({
         desc:     it.desc,
+        ...carryLink(it),
         // The PO line it was matched to, kept so the match doesn't drift.
         ...(ml?.role === "paired" ? { poLineId: ml.poLineId } : ml?.role === "notOnPo" ? { notOnPo: true } : ml?.role === "extra" ? { poLineId: "none" } : {}),
         kind:     it.kind || undefined,
@@ -1144,6 +1159,27 @@ export default function BillCreatePage() {
   const submitBlockers = activeExceptions.filter((e) => !e.match);
   const canSubmit = canSaveDraft && submitBlockers.length === 0 && !poBlocks;
 
+  // Asset Register link on submit: a "New asset" line becomes a Draft asset
+  // (nothing depreciates until Finance completes and saves it); an "Add to"
+  // line attaches this bill to that asset. Drafts of the bill register nothing.
+  function registerAssetLines(rec) {
+    if (!rec) return 0;
+    let n = 0;
+    const po = pos.find((p) => p.poNo === rec.poNo);
+    (rec.items || []).forEach((l, idx) => {
+      const entry = { bill_id: rec.id, line_no: idx + 1, desc: l.desc, date: rec.date, amount: l.subtotal };
+      if (l.assetId) { if (attachBillToAsset(l.assetId, entry)?.ok) n += 1; return; }
+      if (!l.assetCategory) return;
+      addRegisterAsset({
+        name: l.desc, category: l.assetCategory, type: ASSET_CATEGORIES[l.assetCategory]?.type || "fixed_asset",
+        first_value: l.subtotal, acquisition_date: rec.date, lifecycle: "draft",
+        bills: [entry], source_bill_id: rec.id, po_id: po?.id || null, actor: "Sarah Wijaya",
+      });
+      n += 1;
+    });
+    return n;
+  }
+
   function onSaveDraft() {
     const draft = buildDraft("draft");
     if (!draft) { showToast("Pick a vendor first"); return; }
@@ -1162,9 +1198,10 @@ export default function BillCreatePage() {
       return;
     }
     const draft = buildDraft("review");
-    addBill(draft);
+    const rec = addBill(draft);
+    const registered = registerAssetLines(rec);
     setNoDocOpen(false);
-    showToast("Bill submitted for review");
+    showToast(registered ? `Bill submitted for review · ${registered} line${registered === 1 ? "" : "s"} in Asset Register` : "Bill submitted for review");
     setTimeout(() => navigate("/bills"), 700);
   }
 
@@ -1272,7 +1309,7 @@ export default function BillCreatePage() {
               <div className="bc-grid3">
                 <div className={`bc-fld${flagCls("vendor")}`} data-fx="vendor">
                   <label htmlFor="bc-vendor">Vendor</label>
-                  <VendorPicker id="bc-vendor" value={vendorId} vendors={vendors} onChange={setVendorId} onGoToMaster={() => navigate("/vendors/new")} />
+                  <VendorPicker id="bc-vendor" value={vendorId} vendors={pickableVendors} onChange={setVendorId} onGoToMaster={() => navigate("/vendors/new")} />
                   <FieldMsg msg={fieldMsgs.vendor} />
                 </div>
                 <div className={`bc-fld${flagCls("invNo")}`} data-fx="invNo">
@@ -1401,10 +1438,12 @@ export default function BillCreatePage() {
                           <Fragment key={i}>
                           <tr className={ml && ml.status !== "empty" ? "bc-has-po" : ""}>
                             <td>
-                              <ProductPicker value={it.desc} products={billableProducts}
-                                onText={(v) => onRowText(i, v)} onPick={(p) => onPickProduct(i, p)}
-                                onGoToMaster={() => navigate("/items/new")} />
-                              {it.kindLabel && <div className="bc-cell-sub">{it.kindLabel}</div>}
+                              <LineLinkPicker value={it.desc} link={it} items={billableProducts} assets={registerAssets}
+                                onText={(v) => onRowText(i, v)} onPickItem={(p) => onPickProduct(i, p)} onPickAsset={(l) => onPickAsset(i, l)}
+                                onGoToItems={() => navigate("/items/new")} onGoToAssets={() => navigate("/assets")} placeholder="Select item or asset" />
+                              {(it.itemId || it.assetId || it.assetCategory)
+                                ? <LineLinkTag line={it} note={it.assetCategory ? "drafted on submit" : it.itemId ? it.kindLabel : undefined} />
+                                : it.kindLabel && <div className="bc-cell-sub">{it.kindLabel}</div>}
                             </td>
                             <td>
                               <input className="bc-input bc-num" type="text" inputMode="numeric" value={it.qty || ""} placeholder="000" aria-label="Quantity"

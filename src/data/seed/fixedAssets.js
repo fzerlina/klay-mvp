@@ -504,6 +504,60 @@ export const ASSETS = [
   },
 ];
 
+// ── Production fields (Figma "Master Data" Asset Register, 12 Dec 2026) ──────
+// Added on top of the records above rather than written into each one, so
+// the scenarios keep reading as they were designed:
+//   location       Location dimension value (Identity card, list column)
+//   department     default Department tag for the GL lines (see assetGlDims)
+//   po_id          the purchase order the asset was bought on — a real id
+//                  from seed/purchaseOrders.js, opens /purchase-orders/:id
+//   source_bill_id the bill the asset was capitalised from — a real id from
+//                  seed/bills.js, opens /bills/:id. `bills` above stays the
+//                  full list (capital additions add to it); this is the first.
+//   fiscal         PMK fiscal configuration (lib/fixedAssets.js FISCAL_GROUPS)
+//                  — null for a prepaid, which has no fiscal group.
+//   gl_dims        per-line dimension overrides; null = derived (assetGlDims)
+const fiscal = (group, start, extra = {}) => ({
+  group, method: "straight_line", board_period: "monthly", start_date: start,
+  useful_life: null, annual_rate: null, initial_accumulated: null, initial_remaining_life: null, ...extra,
+});
+const PRODUCTION_FIELDS = {
+  // Migrated from the previous system: the fiscal board picks up from the
+  // opening balance at 1 Jan 2025 instead of re-walking 2016–2024.
+  AST001: { location: "Jakarta", department: "Operations", fiscal: fiscal("bangunan_permanen", "2025-01-01", { initial_accumulated: 7_725_000_000, initial_remaining_life: 11.42 }) },
+  AST002: { location: "Surabaya", department: "Operations", fiscal: fiscal("kelompok_3", "2023-03-10", { method: "declining_balance" }) },
+  AST003: { location: "Jakarta", department: "Operations", fiscal: fiscal("kelompok_2", "2022-09-01") },
+  AST004: { location: "Jakarta", department: "Technology", po_id: "po-0011", fiscal: fiscal("kelompok_1", "2024-05-15") },
+  AST005: { location: "Jakarta", department: "Executive", fiscal: fiscal("kelompok_1", "2024-02-09") },
+  AST006: { location: "Jakarta", department: "Finance", fiscal: null },
+  AST007: { location: "Jakarta", department: "Technology", po_id: "po-0003", fiscal: null },
+  AST008: { location: "Jakarta", department: "Technology", po_id: "po-0003", fiscal: fiscal("kelompok_1", "2023-09-01") },
+  AST009: { location: "Jakarta", department: "Sales", fiscal: fiscal("kelompok_2", "2022-03-15") },
+  AST010: { location: "Surabaya", department: "Operations", fiscal: fiscal("kelompok_3", "2021-02-01") },
+  AST011: { location: "Surabaya", department: "Operations", fiscal: fiscal("kelompok_3", "2022-05-01") },
+  AST012: { location: "Jakarta", department: "Operations", fiscal: fiscal("kelompok_2", "2018-03-01") },
+  AST013: { location: "Bandung", department: "Operations", fiscal: fiscal("kelompok_1", "2023-06-01") },
+  AST014: { location: "Semarang", department: "Operations", fiscal: fiscal("kelompok_3", "2024-02-15") },
+  AST015: { location: "Jakarta", department: "Operations", po_id: "po-0004", fiscal: fiscal("kelompok_2", "2020-08-01") },
+  AST016: { location: "Bandung", department: "Operations", fiscal: null },
+  AST017: { location: "Jakarta", department: "Operations", fiscal: fiscal("bangunan_permanen", null) },
+  AST018: { location: "Jakarta", department: "Operations", fiscal: fiscal("kelompok_2", null) },
+  AST019: { location: "Surabaya", department: "Operations", fiscal: null },
+  AST020: { location: "Jakarta", department: "Technology", fiscal: fiscal("kelompok_2", null) },
+  AST021: { location: "Jakarta", department: "Executive", fiscal: null },
+};
+for (const a of ASSETS) {
+  const extra = PRODUCTION_FIELDS[a.id] || {};
+  Object.assign(a, {
+    location: extra.location ?? "",
+    department: extra.department ?? "",
+    po_id: extra.po_id ?? null,
+    source_bill_id: extra.source_bill_id ?? a.bills?.[0]?.bill_id ?? null,
+    fiscal: extra.fiscal ?? null,
+    gl_dims: null,
+  });
+}
+
 export function assetById(id) {
   return ASSETS.find((a) => a.id === id) || null;
 }

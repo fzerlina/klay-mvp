@@ -3,6 +3,8 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { VENDORS } from "../data/seed/vendors";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
+import { useAssets } from "../state/AssetsContext";
+import { ASSET_CATEGORIES } from "../data/seed/fixedAssets";
 import { usePayments, PAYMENT_STATUS_META } from "../state/PaymentsContext";
 import { useJournalEntries } from "../state/JournalEntriesContext";
 import { formatRupiah, formatRupiahExact, formatDateEn, initials } from "../lib/format";
@@ -1337,6 +1339,44 @@ function periodLabel(yyyymm) {
   return `${MONTH_LABEL[m - 1] || ""} ${y}`;
 }
 
+// Asset Register link (12 Dec 2026): the assets capitalised from this bill,
+// and lines booked to an asset account that aren't registered yet. Assets keep
+// the bill in `bills[]` (bill_id + line_no), so this reads that, not a copy.
+const ASSET_ACCOUNTS = new Set(Object.values(ASSET_CATEGORIES).map((c) => c.accounts?.asset).filter(Boolean));
+function BillAssetsCard({ bill, assets, canRegister, onOpen }) {
+  const lineAssetIds = new Set((bill.items || []).map((l) => l.assetId).filter(Boolean));
+  const linked = assets.filter((a) => a.source_bill_id === bill.id || lineAssetIds.has(a.id) || (a.bills || []).some((b) => b.bill_id === bill.id));
+  const takenLines = new Set(linked.flatMap((a) => (a.bills || []).filter((b) => b.bill_id === bill.id).map((b) => b.line_no)));
+  // Lines picked as "New asset" on create (assetCategory), or booked to an
+  // asset account, that no asset holds yet.
+  const open = (bill.items || []).map((it, i) => ({ it, lineNo: i + 1 }))
+    .filter(({ it, lineNo }) => !it.assetId && (it.assetCategory || ASSET_ACCOUNTS.has(it.acct)) && !takenLines.has(lineNo));
+  if (!linked.length && !open.length) return null;
+  return (
+    <section className="bdx-card">
+      <h2 className="bdx-card-title">Asset Register</h2>
+      <div className="bdx-kv-grid" style={{ gridTemplateColumns: "1fr" }}>
+        {linked.map((a) => (
+          <div key={a.id} className="bdx-kv">
+            <span className="bdx-kv-label"><button type="button" className="md-link mono" onClick={() => onOpen(`/assets/${a.id}`)}>{a.asset_tag || a.id}</button></span>
+            <span>{a.name}</span>
+            <span className={`bdx-pill ${a.lifecycle === "draft" ? "draft" : "approved"}`}>{a.lifecycle === "draft" ? "Draft asset" : "Registered"}</span>
+          </div>
+        ))}
+        {open.map(({ it, lineNo }) => (
+          <div key={lineNo} className="bdx-kv">
+            <span className="bdx-kv-label">Line {lineNo}</span>
+            <span>{it.desc}{it.assetCategory && <span className="bdx-card-sub" style={{ display: "inline", marginLeft: 6 }}>New asset · {ASSET_CATEGORIES[it.assetCategory]?.label}</span>}</span>
+            {canRegister
+              ? <button type="button" className="bdx-btn outline sm" onClick={() => onOpen(`/assets/new?bill=${bill.id}&line=${lineNo}${it.assetCategory ? `&category=${it.assetCategory}` : ""}`)}>Register as asset</button>
+              : <span className="bdx-pill draft" title="Register it once the bill is approved">Not registered</span>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function BillDetailPage() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -1347,6 +1387,7 @@ export default function BillDetailPage() {
   const { closedThrough, autoAssignLateBills, nextOpenPeriod } = useClosePeriod();
   const { hasLevel, hasCapability, level, user } = useCurrentUser();
   const { vendorById, versionsOf } = useVendors();
+  const { assets: registerAssets } = useAssets();
   const { requirement: poRule, poByNo: findPo, matchTolerance } = usePurchaseOrders();
   // ?tab=payment opens straight on a tab (the task hub links there).
   const [searchParams] = useSearchParams();
@@ -2122,6 +2163,8 @@ export default function BillDetailPage() {
                   </div>
                 </div>
               </section>
+
+              <BillAssetsCard bill={bill} assets={registerAssets} canRegister={bill.approval !== "draft" && bill.approval !== "rejected"} onOpen={(to) => navigate(to)} />
 
               <section className="bdx-card" data-fx="attachments">
                 <h2 className="bdx-card-title">Attachment</h2>

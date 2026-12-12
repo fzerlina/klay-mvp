@@ -40,6 +40,10 @@ const VERSIONED_FIELDS = [
   "acquisition_date", "service_date", "salvage_value",
   "asset_account", "depreciation_account", "expense_account", "loss_account",
   "lifecycle", "book_status",
+  // Production fields (Figma Asset Register, 12 Dec 2026). The fiscal
+  // configuration drives the Fiscal Board a tax return is filed from, so a
+  // change to it is versioned like any other governed field.
+  "location", "po_id", "fiscal", "gl_dims",
 ];
 export const VER_FIELD_LABEL = {
   name: "Name", description: "Description", category: "Category", serial_no: "Serial Number",
@@ -52,6 +56,7 @@ export const VER_FIELD_LABEL = {
   loss_account: "Loss on Disposal Account",
   lifecycle: "Record Lifecycle", book_status: "Book Status",
   operational_status: "Operational Status",
+  location: "Location", po_id: "Purchase Order", fiscal: "Fiscal Configuration", gl_dims: "GL Dimensions",
 };
 
 function snapshotData(asset) {
@@ -82,6 +87,9 @@ const today = () => TODAY.toISOString().slice(0, 10);
 const blank = (v) => v == null || v === "";
 function sameValue(a, b) {
   if (blank(a) && blank(b)) return true;
+  // Fiscal configuration and GL dimensions are objects; String() would make
+  // every pair of them look equal.
+  if ((a && typeof a === "object") || (b && typeof b === "object")) return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const na = Number(blank(a) ? 0 : a), nb = Number(blank(b) ? 0 : b);
   if (!Number.isNaN(na) && !Number.isNaN(nb) && (typeof a === "number" || typeof b === "number" || blank(a) || blank(b))) return na === nb;
   return String(a ?? "") === String(b ?? "");
@@ -161,7 +169,11 @@ export function AssetsProvider({ children }) {
   // the second builds a schedule.
   const addAsset = useCallback((draft) => {
     const id = nextId(assetsRef.current);
-    const asset_tag = nextTag(assetsRef.current);
+    // Production lets the Asset ID be typed ("Leave blank to auto-generate").
+    const typedTag = draft.asset_tag?.trim();
+    const asset_tag = typedTag && !assetsRef.current.some((a) => a.asset_tag === typedTag) ? typedTag : nextTag(assetsRef.current);
+    // "Save as a Draft" lands the record as a draft: no schedule, nothing posts.
+    const lifecycle = draft.lifecycle === "draft" ? "draft" : "active";
     const book_status = draft.book_status || "in_service";
     const service_date = book_status === "in_service" ? (draft.service_date || draft.acquisition_date || today()) : null;
     const record = {
@@ -181,15 +193,21 @@ export function AssetsProvider({ children }) {
       duration_value: Number(draft.duration_value) || 1,
       duration_unit: draft.duration_unit || "months",
       computation: draft.computation || "constant_period",
-      lifecycle: "active",
+      lifecycle,
       book_status,
       operational_status: draft.operational_status || null,
+      location: draft.location || "",
+      department: draft.department || "",
+      po_id: draft.po_id || null,
+      source_bill_id: draft.source_bill_id || draft.bills?.[0]?.bill_id || null,
+      fiscal: draft.fiscal || null,
+      gl_dims: draft.gl_dims || null,
       value_revisions: [], holds: [], disposal: null,
       book_events: [{
         date: service_date || draft.acquisition_date || today(),
         period: (service_date || draft.acquisition_date || today()).slice(0, 7),
         event: book_status === "in_service" ? "placed_in_service" : "created",
-        note: "Created", by: draft.actor || "—",
+        note: lifecycle === "draft" ? "Saved as draft" : "Created", by: draft.actor || "—",
       }],
       bills: draft.bills || [],
       notes: "", updated: today(),
@@ -197,7 +215,7 @@ export function AssetsProvider({ children }) {
     assetsRef.current = [record, ...assetsRef.current];
     setAssets(assetsRef.current);
     pushVersion(record, { origin: "created", by: draft.actor, reason: "Asset created" });
-    logEvent(id, "Created", bookStatusLabel(record), draft.actor);
+    logEvent(id, lifecycle === "draft" ? "Saved as draft" : "Created", bookStatusLabel(record), draft.actor);
     return record;
   }, [findAsset, writeAsset, logEvent, pushVersion]);
 
@@ -209,7 +227,11 @@ export function AssetsProvider({ children }) {
   // account set, so once a period has posted, categoryChangeGuard refuses it
   // (the posted value would have to be reclassified). The caller disables the
   // field; this is the backstop.
-  const IDENTITY_FIELDS = ["name", "description", "category", "serial_no", "subsidiary", "notes"];
+  // location / po_id / fiscal / gl_dims (production, 12 Dec 2026) never touch
+  // the commercial schedule — fiscal feeds only the Fiscal Board, and a GL
+  // dimension change applies to future journals only — so they stay editable
+  // after the first posting, like the identity fields.
+  const IDENTITY_FIELDS = ["name", "description", "category", "serial_no", "subsidiary", "notes", "location", "po_id", "fiscal", "gl_dims"];
 
   // PRD §0.10 always said these are editable until the first period posts and
   // frozen afterwards. Only the freeze was built; there was no field behind the
@@ -234,7 +256,10 @@ export function AssetsProvider({ children }) {
     // The lock is the gate: once anything has posted, only identity fields get
     // through, and a caller that tries anyway is refused rather than ignored.
     const lock = scheduleLocked(asset, read(asset));
-    const editable = lock.locked ? IDENTITY_FIELDS : [...IDENTITY_FIELDS, ...SCHEDULE_FIELDS];
+    // A draft has no schedule and no events yet, so where it will land on the
+    // book axis is still a plain choice (production Create/Edit, 12 Dec 2026).
+    const draftFields = asset.lifecycle === "draft" ? ["book_status"] : [];
+    const editable = lock.locked ? IDENTITY_FIELDS : [...IDENTITY_FIELDS, ...SCHEDULE_FIELDS, ...draftFields];
     // Only a schedule field that actually changes is an attempt — the edit
     // dialog sends every field back, changed or not, with blanks as "" or 0.
     const attempted = Object.keys(patch).filter((k) => SCHEDULE_FIELDS.includes(k) && !sameValue(asset[k], patch[k]));
@@ -486,6 +511,21 @@ export function AssetsProvider({ children }) {
     return { ok: true };
   }, [findAsset, writeAsset]);
 
+  // Draft → Active (production "Save Asset" on a draft, 12 Dec 2026). The
+  // schedule only exists from here on, so this is the moment it starts.
+  const activateDraft = useCallback((id, { actor } = {}) => {
+    const asset = findAsset(id);
+    if (!asset) return { ok: false, error: "Asset not found." };
+    if (asset.lifecycle !== "draft") return { ok: false, error: "Only a draft can be saved as an asset." };
+    if (!(Number(asset.first_value) > 0)) return { ok: false, error: "Enter the original value before saving the draft as an asset." };
+    if (asset.book_status === "in_service" && !asset.service_date) return { ok: false, error: "Enter the in-service date before saving the draft as an asset." };
+    const next = { ...asset, lifecycle: "active", updated: today() };
+    writeAsset(next);
+    pushVersion(next, { origin: "changed", by: actor, reason: "Draft saved as asset", changedFields: ["lifecycle"] });
+    logEvent(id, "Saved as asset", bookStatusLabel(next), actor);
+    return { ok: true };
+  }, [findAsset, writeAsset, logEvent, pushVersion]);
+
   // What screens read: Fully depreciated derived from each schedule.
   const shown = useMemo(() => assets.map((a) => withDerivedStatus(a, read(a))), [assets, read]);
   const assetById = useCallback((id) => shown.find((a) => a.id === id) || null, [shown]);
@@ -495,7 +535,7 @@ export function AssetsProvider({ children }) {
     assets: shown, read, addAsset, updateAsset, reviseValue, previewValueRevision,
     setOperationalStatus,
     placeInService, holdForSale, returnToService,
-    deactivateAsset, reactivateAsset, disposeAsset, addBill,
+    deactivateAsset, reactivateAsset, disposeAsset, addBill, activateDraft,
     assetById, versionsOf, changeLog, closedThrough,
     scheduleLocked: (asset) => scheduleLocked(asset, read(asset)),
     categoryChangeGuard: (asset) => categoryChangeGuard(asset, read(asset)),
@@ -506,7 +546,7 @@ export function AssetsProvider({ children }) {
     deactivateGuard: (asset) => deactivateGuard(asset, read(asset)),
   }), [shown, read, addAsset, updateAsset, reviseValue, previewValueRevision,
       setOperationalStatus, placeInService, holdForSale, returnToService,
-      deactivateAsset, reactivateAsset, disposeAsset, addBill,
+      deactivateAsset, reactivateAsset, disposeAsset, addBill, activateDraft,
       assetById, versionsOf, changeLog, closedThrough]);
   return <AssetsContext.Provider value={value}>{children}</AssetsContext.Provider>;
 }

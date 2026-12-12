@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, useCallback } from "react";
 import { CUSTOMERS as SEED_CUSTOMERS } from "../data/seed/customers";
 import { seedTierFor, seedTierNoteFor } from "../data/seed/customerTiers";
-import { seedStatusFor, seedApprovalFor, seedHoldFor } from "../data/seed/customerHealth";
+import { seedStatusFor, seedApprovalFor, seedHoldFor, seedProfileFor } from "../data/seed/customerHealth";
 import { TODAY } from "../lib/clock";
 import { COA, COA_BY_CODE } from "../data/seed/coa";
 import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
@@ -23,6 +23,23 @@ export const arAcctLabel = (code) => (COA_BY_CODE[code] ? `${code} · ${COA_BY_C
 
 // Ship-to resolution. An empty shippingAddress means "ships to the billing
 // address" — the fallback lives here so no surface re-implements it.
+// Approval status as the production screens show it (Figma, 12 Dec 2026): a
+// Draft has none yet ("-"), and a rejected record reads "Rejected" until it is
+// resubmitted. The stored `approval` field keeps its two values.
+export function customerApprovalKey(c) {
+  if (!c) return "draft";
+  if (c.rejection) return "rejected";
+  if (c.status === "draft") return "draft";
+  return c.approval;
+}
+
+// Terms as production prints them: "30 Days" (COD stays COD).
+export function customerTermLabel(top) {
+  const m = String(top || "").match(/(\d+)/);
+  if (!m) return top || "-";
+  return `${parseInt(m[1], 10)} Days`;
+}
+
 export function shipsToBilling(c) { return !(c?.shippingAddress || "").trim(); }
 export function shipToAddress(c) {
   return (c?.shippingAddress || "").trim() || (c?.address || "").trim();
@@ -41,7 +58,9 @@ const SEED_DRAFTS = [
 // tier) onto each record so the customer stays the single source of truth.
 // Mirrors VendorsContext.withDerived. The seed carries a boolean `active`; we
 // derive the lifecycle from it (+ overrides) and keep `active` in sync.
-function withDerived(c) {
+function withDerived(raw) {
+  // Seed-only profile fields (customerHealth.js) under anything already on the record.
+  const c = { ...seedProfileFor(raw.id), ...raw };
   // Entity type collapses to two kinds: perusahaan (company) | individu.
   const type = c.type === "individu" ? "individu" : "perusahaan";
   const status = seedStatusFor(c.id, c.status || (c.active ? "active" : "inactive"));
@@ -72,8 +91,31 @@ function withDerived(c) {
     relationship_tier_note: c.relationship_tier_note || seedTierNoteFor(c.id),
     relationship_tier_set_by: c.relationship_tier_set_by || null,
     relationship_tier_set_at: c.relationship_tier_set_at || null,
+    // Production Master Data fields (Figma, 12 Dec 2026). Party type separates
+    // related parties (affiliates, disclosed in the notes) from third parties;
+    // a Free Trade Zone customer gets no PPN. Company email/phone/mobile are the
+    // company's own lines; the people sit in `contacts`.
+    partyType: c.partyType || "third_party",
+    freeTradeZone: !!c.freeTradeZone,
+    companyEmail: c.companyEmail || "",
+    companyPhone: c.companyPhone || "",
+    companyMobile: c.companyMobile || "",
+    companyMobileWa: !!c.companyMobileWa,
+    attachments: c.attachments || [],
+    // Last rejection (reason + who) — shown until the record is resubmitted.
+    rejection: c.rejection || null,
   };
 }
+
+// Labels for the non-gated fields, used in the change log alongside
+// CUSTOMER_APPROVAL_TRIGGER_LABEL.
+export const CUSTOMER_FIELD_LABEL = {
+  name: "Display name", type: "Entity type", partyType: "Party type", currency: "Currency",
+  freeTradeZone: "Free Trade Zone", companyEmail: "Company email", companyPhone: "Company phone",
+  companyMobile: "Company mobile", companyMobileWa: "Company WhatsApp", contacts: "Contact persons",
+  attachments: "Attachments", notes: "Internal note", relationship_tier: "Relationship tier",
+  relationship_tier_note: "Tier note", code: "Customer code",
+};
 
 // Master-data fields whose creation or change requires a fresh approval cycle
 // (SoD-sensitive: legal identity, tax identity, credit exposure, where the
@@ -100,6 +142,7 @@ const VERSIONED_FIELDS = [
   "company_bank", "contacts",
   "notes", "relationship_tier", "relationship_tier_note",
   "status", "approval",
+  "partyType", "freeTradeZone", "companyEmail", "companyPhone", "companyMobile", "attachments",
 ];
 
 // Deep, immutable copy of the versioned fields (objects/arrays are cloned).
@@ -158,6 +201,17 @@ export function CustomersProvider({ children }) {
   // Frozen snapshots per customer, newest-first — one per completed approval.
   const [versions, setVersions] = useState(() => seedVersions([...SEED_DRAFTS, ...SEED_CUSTOMERS].map(withDerived)));
 
+  // In-session change log — customerId → [{ts, actor, action, detail, changes}],
+  // newest first. Stands in for an append-only customer_change_log. `changes`
+  // ([{field, from, to}]) lets the Audit Trail show old → new (production).
+  const [changeLog, setChangeLog] = useState({});
+  const logEvent = useCallback((id, action, detail, actor, changes) => {
+    setChangeLog((prev) => ({
+      ...prev,
+      [id]: [{ ts: TODAY.toISOString(), actor: actor || "—", action, detail: detail || "", changes: changes || null }, ...(prev[id] || [])],
+    }));
+  }, []);
+
   const addCustomer = useCallback((draft) => {
     const id = nextId(customers);
     const code = draft.code?.trim() || nextCode(customers);
@@ -205,10 +259,26 @@ export function CustomersProvider({ children }) {
       relationship_tier_note: draft.relationship_tier_note || "",
       relationship_tier_set_by: null,
       relationship_tier_set_at: null,
+      entityForm: draft.entityForm || "",
+      partyType: draft.partyType || "third_party",
+      freeTradeZone: !!draft.freeTradeZone,
+      companyEmail: draft.companyEmail || "",
+      companyPhone: draft.companyPhone || "",
+      companyMobile: draft.companyMobile || "",
+      companyMobileWa: !!draft.companyMobileWa,
+      attachments: draft.attachments || [],
+      rejection: null,
     };
     setCustomers((prev) => [record, ...prev]);
+    logEvent(id, "Created customer", "", draft.actor);
     return record;
-  }, [customers]);
+  }, [customers, logEvent]);
+
+  // Delete a Draft customer (production: Draft rows only — it has never been
+  // used, so there is nothing to keep). Anything past Draft is made inactive.
+  const deleteCustomer = useCallback((id) => {
+    setCustomers((prev) => prev.filter((c) => !(c.id === id && c.status === "draft")));
+  }, []);
 
   // Set a customer's relationship tier — writes to the customer record so every
   // surface reflects it. Note is required (captured for the change log).
@@ -218,16 +288,6 @@ export function CustomersProvider({ children }) {
         ? { ...c, relationship_tier: tier, relationship_tier_note: (note || "").slice(0, 200), relationship_tier_set_by: byName || null, relationship_tier_set_at: new Date().toISOString() }
         : c
     )));
-  }, []);
-
-  // In-session change log — customerId → [{ts, actor, action, detail}], newest
-  // first. Stands in for an append-only customer_change_log.
-  const [changeLog, setChangeLog] = useState({});
-  const logEvent = useCallback((id, action, detail, actor) => {
-    setChangeLog((prev) => ({
-      ...prev,
-      [id]: [{ ts: TODAY.toISOString(), actor: actor || "—", action, detail: detail || "" }, ...(prev[id] || [])],
-    }));
   }, []);
 
   // LIFECYCLE axis — active ⇄ inactive (Deactivate / Reactivate). Draft → active
@@ -241,7 +301,7 @@ export function CustomersProvider({ children }) {
   // usable to CREATE invoices; approval stays Pending until a manager signs off
   // (posting blocked until then). Maker action (creator, not approver).
   const submitCustomer = useCallback((id, meta = {}) => {
-    setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, status: "active", active: true } : c)));
+    setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, status: "active", active: true, rejection: null } : c)));
     logEvent(id, "Submitted for approval", "Draft → Active", meta.actor);
   }, [logEvent]);
 
@@ -249,11 +309,14 @@ export function CustomersProvider({ children }) {
   // for the maker to revise; a pending change on an already-approved customer is
   // discarded (approval reverts to Approved, current version stands).
   const rejectCustomer = useCallback((id, meta = {}) => {
+    // The reason is kept on the record so the detail page can show the
+    // production "Rejected" banner until the maker resubmits.
+    const rejection = { reason: meta.reason || "", by: meta.actor || "—", at: TODAY.toISOString() };
     setCustomers((prev) => prev.map((c) => {
       if (c.id !== id) return c;
       return (c.current_version || 0) === 0
-        ? { ...c, status: "draft", active: false }
-        : { ...c, approval: "approved" };
+        ? { ...c, status: "draft", active: false, rejection }
+        : { ...c, approval: "approved", rejection };
     }));
     const customer = customers.find((c) => c.id === id);
     const backToDraft = (customer?.current_version || 0) === 0;
@@ -280,7 +343,7 @@ export function CustomersProvider({ children }) {
           data,
         };
         setVersions((prev) => ({ ...prev, [id]: [snap, ...(prev[id] || [])] }));
-        setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, approval, current_version: n } : c)));
+        setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, approval, current_version: n, rejection: null } : c)));
         logEvent(id, meta.event || "Approved", `${snap.versionId}${snap.changedFields.length ? ` · ${snap.changedFields.length} field(s) changed` : ""}`, meta.actor);
         return;
       }
@@ -318,12 +381,14 @@ export function CustomersProvider({ children }) {
     const triggered = changed.filter((k) => CUSTOMER_APPROVAL_TRIGGER_FIELDS.includes(k));
     if (!changed.length) return { changed, triggered };
     setCustomers((prev) => prev.map((c) => (
-      c.id === id ? { ...c, ...patch, approval: triggered.length ? "pending_approval" : c.approval } : c
+      c.id === id ? { ...c, ...patch, approval: triggered.length ? "pending_approval" : c.approval, rejection: triggered.length ? null : c.rejection } : c
     )));
+    const labelOf = (k) => CUSTOMER_APPROVAL_TRIGGER_LABEL[k] || CUSTOMER_FIELD_LABEL[k] || k;
+    const changes = changed.map((k) => ({ field: k, from: customer[k], to: patch[k] }));
     if (triggered.length) {
-      logEvent(id, "Sensitive change — pending approval", triggered.map((k) => CUSTOMER_APPROVAL_TRIGGER_LABEL[k] || k).join(", "), meta.actor);
+      logEvent(id, "Sensitive change — pending approval", triggered.map(labelOf).join(", "), meta.actor, changes);
     } else {
-      logEvent(id, "Customer updated", changed.map((k) => CUSTOMER_APPROVAL_TRIGGER_LABEL[k] || k).join(", "), meta.actor);
+      logEvent(id, "Customer updated", changed.map(labelOf).join(", "), meta.actor, changes);
     }
     return { changed, triggered };
   }, [customers, logEvent]);
@@ -333,8 +398,8 @@ export function CustomersProvider({ children }) {
   const versionsOf = useCallback((id) => versions[id] || [], [versions]);
 
   const value = useMemo(
-    () => ({ customers, addCustomer, setCustomerTier, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval, setCustomerHold, setCompanyBank, updateCustomer, changeLog, versions, versionsOf, customerById, tierOf }),
-    [customers, addCustomer, setCustomerTier, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval, setCustomerHold, setCompanyBank, updateCustomer, changeLog, versions, versionsOf, customerById, tierOf],
+    () => ({ customers, addCustomer, deleteCustomer, setCustomerTier, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval, setCustomerHold, setCompanyBank, updateCustomer, changeLog, versions, versionsOf, customerById, tierOf }),
+    [customers, addCustomer, deleteCustomer, setCustomerTier, setCustomerStatus, submitCustomer, rejectCustomer, setCustomerApproval, setCustomerHold, setCompanyBank, updateCustomer, changeLog, versions, versionsOf, customerById, tierOf],
   );
   return <CustomersContext.Provider value={value}>{children}</CustomersContext.Provider>;
 }

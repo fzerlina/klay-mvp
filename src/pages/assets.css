@@ -1,132 +1,87 @@
-/* ── Fixed Assets — register list, create form, detail chrome ────────────────
-   Builds on the shared vd-, lg- and ap- prefixed shells (vendor-detail.css,
-   modules.css/invoices-ledger.css, invoice-create.css) the same way
-   items.css/item-detail.css do for Item Master — only what is genuinely new
-   to this module lives here. */
+/* ── Asset Register — list, detail, create/edit ──────────────────────────────
+   Built on the Master Data kit (components/master-data.css, md- classes),
+   matched to the production Figma "Master Data" › Asset Register (12 Dec
+   2026). Only what the kit doesn't carry lives here. Prefix: as- */
 
-/* Page subtitle */
-.fa-lede { margin-top: 4px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); max-width: 640px; }
+.as-nowrap { white-space: nowrap; }
+.as-ellip { display: inline-block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 
-/* ── Register list grid ──────────────────────────────────────────────────── */
-.fa-scroll { overflow-x: auto; }
-.fa-inner { min-width: 1138px; }
-/* Asset ID · Name · Type · Category · In Service · Original Value · Book Value · Operational · Book Status */
-.fa-col-header, .fa-row {
-  display: grid;
-  grid-template-columns: 88px minmax(128px, 1fr) 84px 108px 100px 138px 138px 146px 128px;
-  gap: 10px;
-  align-items: center;
-  padding: 8px;
+/* List */
+.as-list td { white-space: nowrap; }
+.as-name { display: flex; align-items: center; gap: 6px; max-width: 220px; }
+.as-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-conflict { display: inline-flex; color: var(--color-warning-text); flex-shrink: 0; }
+
+/* Filter drawer: chip groups, ranges, Original/Book toggle */
+.as-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.as-chip { height: 30px; padding: 0 12px; border: 1px solid var(--color-border-default); border-radius: 999px; background: var(--color-surface-raised); font-family: var(--font-sans); font-size: 12px; color: var(--color-text-primary); cursor: pointer; white-space: nowrap; }
+.as-chip:hover { border-color: var(--color-surface-gray); }
+.as-chip.on { border-color: var(--color-action-subtle, var(--color-action)); background: var(--color-action-wash); color: var(--color-action); }
+.as-chip.sm { height: 24px; padding: 0 10px; font-size: 11px; color: var(--color-text-secondary); }
+.as-range { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; color: var(--color-text-tertiary); }
+.as-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.as-group-head h3 { margin: 0; }
+.as-seg { display: inline-flex; padding: 2px; border-radius: var(--radius-md); background: var(--color-surface-sunken); }
+.as-seg button { height: 24px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: none; font-family: var(--font-sans); font-size: 11px; color: var(--color-text-secondary); cursor: pointer; }
+.as-seg button.on { background: var(--color-surface-raised); color: var(--color-text-primary); box-shadow: var(--shadow-1, 0 1px 2px rgba(0,0,0,.08)); }
+
+/* Modals */
+.as-modal-fld { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.as-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.as-two > div { display: flex; flex-direction: column; gap: 6px; }
+
+/* Toast */
+.as-toast { position: fixed; right: 24px; bottom: 72px; z-index: 95; display: flex; align-items: flex-start; gap: 10px; width: 360px; max-width: calc(100vw - 32px); padding: 14px 16px; border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-surface-raised); box-shadow: var(--shadow-3); color: var(--color-success-text); }
+.as-toast.danger { color: var(--color-danger-text); }
+.as-toast .md-ic { margin-top: 2px; }
+.as-toast-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
+.as-toast-body { margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--color-text-tertiary); }
+
+/* Detail: links inside key/value rows and tables */
+.as-link { padding: 0; border: none; background: none; font: inherit; color: var(--color-action); cursor: pointer; text-decoration: none; }
+.as-link:hover { text-decoration: underline; }
+.as-mono { font-family: var(--font-mono); }
+.as-muted { color: var(--color-text-tertiary); }
+.as-sub { display: block; font-size: 11px; color: var(--color-text-tertiary); }
+
+/* GL account set with several dimension pills per line */
+.as-dims { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.as-dim { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--color-surface-sunken-dark, var(--color-surface-sunken)); font-size: 10px; color: var(--color-text-tertiary); white-space: nowrap; }
+.as-dim b { font-weight: 600; color: var(--color-text-secondary); }
+.as-dim-sel { height: 24px; padding: 0 22px 0 6px; font-size: 11px; background-position: right 6px center; width: auto; }
+
+/* Boards (depreciation / fiscal) */
+.as-board-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.as-board-head h2 { margin: 0; font-family: var(--font-sans); font-size: 16px; font-weight: 500; line-height: 24px; color: var(--color-text-primary); }
+.as-board-head p { margin: 2px 0 0; font-size: 12px; color: var(--color-text-tertiary); }
+.as-board-acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.as-board-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.as-board-tools .md-select { width: auto; min-width: 150px; height: 32px; }
+.as-board-wrap { max-height: 560px; overflow: auto; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); }
+.as-board-wrap .md-mini-table { border: none; border-radius: 0; }
+.as-board-wrap .md-mini-table th { position: sticky; top: 0; z-index: 1; }
+.as-board-wrap tr.scheduled td { color: var(--color-text-tertiary); }
+.as-board-wrap tr.held td { color: var(--color-text-tertiary); font-style: italic; }
+.as-board-wrap tr.click { cursor: pointer; }
+.as-board-wrap tr.click:hover td { background: var(--color-surface-base); }
+.as-board-wrap tr.je td { padding-top: 4px; padding-bottom: 4px; background: var(--color-surface-base); font-size: 12px; color: var(--color-text-secondary); }
+.as-board-wrap .md-mini-table td { vertical-align: middle; }
+.as-board-total td { font-weight: 600; background: var(--color-surface-base); }
+.as-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: none; border-radius: var(--radius-sm); background: none; color: var(--color-action); cursor: pointer; }
+.as-icon-btn:hover { background: var(--color-action-wash); }
+.as-tags { display: inline-flex; gap: 4px; margin-left: 6px; }
+
+/* Create / edit */
+.as-bill-pick { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; margin-top: 10px; }
+.as-bill-opt { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-raised); font-family: var(--font-sans); font-size: 13px; text-align: left; color: var(--color-text-primary); cursor: pointer; }
+.as-bill-opt:hover { border-color: var(--color-action); background: var(--color-action-wash); }
+.as-bill-opt .num { font-family: var(--font-mono); text-align: right; }
+.as-modal-wide .md-modal { width: 620px; }
+.as-rate { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.as-pct { display: flex; align-items: center; justify-content: center; width: 28px; border-radius: var(--radius-md); background: var(--color-surface-base); font-size: 12px; color: var(--color-text-secondary); }
+.as-inline { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.as-event { display: flex; flex-direction: column; gap: 16px; padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-surface-base-light, var(--color-surface-base)); }
+
+@media (max-width: 900px) {
+  .as-two, .as-inline { grid-template-columns: 1fr; }
 }
-/* Table header row */
-.fa-col-header {
-  background: var(--color-surface-sunken);
-  min-height: 36px; box-sizing: border-box;
-  font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: normal; text-transform: uppercase;
-  color: var(--color-text-tertiary);
-  padding: 10px 8px;
-  border-bottom: 1px solid var(--color-border-default);
-}
-/* Table body row */
-.fa-row { background: var(--color-surface-raised); border-bottom: 1px solid var(--color-border-default); cursor: pointer; font-size: 12px; line-height: 20px; color: var(--color-text-primary); }
-.fa-row:hover { background: var(--color-surface-base); }
-.fa-num { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
-.fa-col-header .fa-num { font-family: inherit; }
-.fa-tag { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
-.fa-name { font-weight: 500; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fa-value { font-weight: 700; color: var(--color-text-primary); }
-.fa-dash { color: var(--color-text-tertiary); }
-.fa-class { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
-
-/* A figure the schedule can't compute — never a bare zero. */
-.fa-none { color: var(--color-text-tertiary); font-size: 12px; font-style: italic; }
-
-/* Status pill — extends vd-status with the two lifecycle tones Item Master
-   never needed (Paused; Disposed/Cancelled both read as Closed). */
-.vd-status.paused { background: var(--color-warning-surface); color: var(--color-warning-text); }
-.vd-status.closed { background: var(--color-surface-light); color: var(--color-text-tertiary); }
-
-/* Locked-field marker (scheduleLocked) */
-.fa-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: .02em; color: var(--color-text-tertiary); }
-.fa-lock svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2.2; }
-/* Gated-field tag (badge xs, neutral) */
-.fa-fld-tag { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; margin-left: 6px; padding: 4px 8px; border-radius: var(--radius-full); font-size: 10px; line-height: 16px; font-weight: 500; text-transform: none; letter-spacing: normal; background: var(--color-surface-light); color: var(--color-text-tertiary); border: none; white-space: nowrap; }
-/* Explanatory note (neutral banner) */
-.fac-note { padding: 12px; border: none; border-radius: var(--radius-md); background: var(--color-surface-sunken); font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
-
-/* Schedule table (reuses vd-tx-table conventions) */
-.fa-sched-row.suspended { color: var(--color-text-tertiary); font-style: italic; }
-.fa-sched-row.revised td { border-top: 2px solid var(--color-action); }
-.fa-journal-row { background: var(--color-surface-sunken); font-size: 12px; }
-.fa-journal-row td { padding-top: 4px; padding-bottom: 4px; background: var(--color-surface-base); border-bottom: 1px solid var(--color-border-default); }
-/* Schedule-row tag (badge xs) */
-.fa-sched-tag { display: inline-flex; align-items: center; height: 24px; box-sizing: border-box; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: normal; text-transform: none; padding: 4px 8px; border-radius: var(--radius-full); border: none; margin-left: 6px; white-space: nowrap; font-style: normal; }
-.fa-sched-tag.paused { background: var(--color-warning-surface); color: var(--color-warning-text); }
-.fa-sched-tag.revised { background: var(--color-action-wash); color: var(--color-action); }
-
-
-/* ── The three status axes ───────────────────────────────────────────────────
-   Weighted by consequence: the book status keeps the full pill, the lifecycle
-   is a small badge that only appears when it isn't Active, and the operational
-   status is deliberately the quietest thing on the row — it moves no money. */
-
-/* Lifecycle badge (Draft / Void) — badge xs */
-.fa-life {
-  display: inline-flex; align-items: center; height: 24px; box-sizing: border-box;
-  margin-left: 8px; padding: 4px 8px; border-radius: var(--radius-full);
-  font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: normal; text-transform: none;
-  background: var(--color-surface-light); color: var(--color-text-tertiary);
-  border: none; vertical-align: middle; white-space: nowrap;
-}
-.fa-life.draft { background: var(--color-action-wash); color: var(--color-action); }
-.fa-life.closed { background: var(--color-danger-surface); color: var(--color-danger-text); }
-
-/* Operational status uses the SAME pill as the book status (.vd-status plus a
-   tone), so the two axes are read the same way. On the detail page it is also
-   the control that changes it, so it carries a pointer and a hover state that
-   an ordinary pill does not. */
-/* Both axes are dropdowns on the detail page, wearing the pill they set. The
-   native arrow is suppressed and replaced with a small caret so the control
-   still reads as a status first and a menu second. */
-.fa-status-select {
-  margin-left: 8px; cursor: pointer; font-family: inherit;
-  -webkit-appearance: none; appearance: none;
-  padding-right: 22px;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 12px) 52%, calc(100% - 8px) 52%;
-  background-size: 4px 4px, 4px 4px;
-  background-repeat: no-repeat;
-}
-.fa-status-select:hover:not(:disabled) { filter: brightness(0.96); }
-.fa-status-select:disabled { cursor: default; opacity: .75; background-image: none; padding-right: 8px; }
-.fa-status-select option { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--color-text-primary); background: var(--color-surface-raised); }
-
-/* Section divider inside the edit dialog */
-.fa-edit-sec {
-  margin: 18px 0 2px; padding-top: 14px; border-top: 1px solid var(--color-border-default);
-  font-size: 16px; line-height: 26px; font-weight: 500; letter-spacing: normal; text-transform: none;
-  color: var(--color-text-primary);
-}
-/* Input */
-.fa-edit-input { width: 100%; height: 37px; box-sizing: border-box; padding: 7px 11px; border: 1px solid var(--color-border-default); border-radius: var(--radius-sm); background: var(--color-surface-raised); font-family: var(--font-sans); font-size: 14px; line-height: 22px; font-weight: 400; color: var(--color-text-primary); }
-.fa-edit-input::placeholder { color: var(--color-text-disabled); }
-.fa-edit-input:focus { outline: none; border-color: var(--color-action); }
-.fa-op-unset {
-  background: var(--color-surface-light); color: var(--color-text-tertiary);
-}
-
-
-/* Where the floor and the books disagree */
-.fa-conflict { display: inline-flex; margin-left: 6px; vertical-align: middle; }
-.fa-conflict svg { width: 12px; height: 12px; stroke: var(--color-warning-text); fill: none; stroke-width: 2; stroke-linejoin: round; }
-
-/* Banner */
-.fa-flag {
-  border-radius: var(--radius-md); padding: 12px; font-size: 12px; line-height: 20px;
-  margin-bottom: 8px; border: none;
-}
-.fa-flag.review { background: var(--color-warning-surface); color: var(--color-warning-text); }
-.fa-flag.advisory { background: var(--color-action-wash); color: var(--color-action); }
-
-/* One line under each axis on the detail page saying what it does (hint) */
-.fa-axis-note { display: block; margin-top: 2px; font-size: 12px; line-height: 20px; color: var(--color-text-disabled); font-weight: 400; }

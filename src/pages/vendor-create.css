@@ -92,3 +92,37 @@
 .vc-noaccess{max-width:520px;margin:64px auto;text-align:center;padding:36px 32px;background:var(--color-surface-raised);border:1px solid var(--color-border-default);border-radius:var(--radius-lg)}
 .vc-noaccess h2{font-size:20px;line-height:28px;color:var(--color-text-primary);margin:0 0 8px;font-family:var(--font-heading);font-weight:400;letter-spacing:0}
 .vc-noaccess p{font-size:14px;color:var(--color-text-tertiary);line-height:22px;margin:0 0 18px}
+
+/* ── Vendor List / Detail / Form, production match (Figma "Master Data",
+   12 Dec 2026). Built on the md- kit; only what the kit lacks lives here.
+   The vc- rules above stay: Customer and Asset forms still use them. ── */
+.vd-chips{display:flex;flex-wrap:wrap;gap:8px}
+.vd-chip{height:32px;padding:0 12px;border:1px solid var(--color-border-default);border-radius:999px;background:var(--color-surface-raised);font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);cursor:pointer}
+.vd-chip:hover{border-color:var(--color-surface-gray)}
+.vd-chip.on{border-color:var(--color-action);background:var(--color-action-wash);color:var(--color-action);font-weight:500}
+.vd-toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);z-index:9999;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:var(--radius-lg);border:1px solid var(--color-border-default);background:var(--color-surface-raised);box-shadow:var(--shadow-3);font-size:13px;font-weight:500;color:var(--color-text-primary)}
+.vd-strong{font-weight:500;color:var(--color-text-primary)}
+.vd-muted{font-size:12px;color:var(--color-text-tertiary)}
+.vd-mono{font-family:var(--font-mono)}
+.vd-subline{margin-top:2px;font-family:var(--font-sans);font-size:11px;color:var(--color-text-tertiary)}
+.vd-note{font-size:13px;line-height:20px;color:var(--color-text-primary);white-space:pre-wrap}
+.vd-cbit{display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.vd-cbit.wa{color:var(--color-action)}
+.vd-acct-list{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.vd-attach + .vd-attach{margin-top:10px}
+.vd-attach-label{margin-bottom:6px;font-size:12px;color:var(--color-text-secondary)}
+.vd-link-text{color:var(--color-text-primary);font-weight:500}
+.vd-gap-top{margin-top:12px}
+.vd-gap-bottom{margin-bottom:10px}
+.vd-spread{justify-content:space-between}
+.vd-pkp{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:36px;justify-content:center}
+.vd-rows{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.vd-half{width:50%;min-width:280px}
+.vd-half .md-x:disabled{opacity:.35;cursor:not-allowed;background:none;color:var(--color-text-tertiary)}
+.vd-ver2{border:1px solid var(--color-border-default);border-radius:var(--radius-md)}
+.vd-ver2 + .vd-ver2{margin-top:8px}
+.vd-ver2-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;padding:10px 12px;border:none;background:none;font-family:var(--font-sans);font-size:13px;color:var(--color-text-primary);text-align:left;cursor:pointer}
+.vd-ver2-head:hover{background:var(--color-surface-base)}
+.vd-ver2-changed{margin-left:auto;font-size:12px;color:var(--color-text-tertiary)}
+.vd-ver2-snap{padding:4px 16px 12px;border-top:1px solid var(--color-border-subtle)}
+.vd-ver2-snap .md-banner{margin:10px 0 4px}
