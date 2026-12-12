@@ -33,7 +33,55 @@ export const PO_STATUS_BADGE = {
   cancelled: "rejected",
 };
 
-export const BILLING_LABEL = { none: "Not billed", partial: "Partly billed", full: "Fully billed", over: "Over-billed" };
+export const BILLING_LABEL = { none: "Not billed", partial: "Partially billed", full: "Fully billed", over: "Over-billed" };
+
+// ── Progress status (SME, 11 Dec 2026) ──────────────────────────────────────
+// The one status a PO shows, like paid / partially paid on bills: once it's
+// approved it reads Not billed → Partially billed → Fully billed, or Closed
+// when purchasing stops it short (reason required; ordered qty stays as is).
+// The record status (draft → pending → open → closed | cancelled) still
+// drives what can be done; this is only what's shown. MVP tracks billing —
+// goods receipt (GRN) comes later as a second "received" track.
+export const PO_PROGRESS_LABEL = {
+  draft: "Draft",
+  pending: "Waiting approval",
+  none: "Not billed",
+  partial: "Partially billed",
+  full: "Fully billed",
+  short: "Closed",
+  cancelled: "Cancelled",
+};
+export function poProgress(po, billing) {
+  if (po.status === "draft" || po.status === "pending" || po.status === "cancelled") return po.status;
+  if (effectiveStatus(po, billing) === "closed") {
+    const fullyBilled = billing && (billing.state === "full" || billing.state === "over");
+    return fullyBilled || !(billing?.closed > 0 || po.status === "closed") ? "full" : "short";
+  }
+  if (!billing || billing.state === "none") return "none";
+  return billing.state === "partial" ? "partial" : "full";
+}
+
+// ── Line type (12 Dec 2026) ─────────────────────────────────────────────────
+// Every PO line is Goods (billed — and later received — by qty) or a Service
+// (billed by amount; later accepted, not received). A catalogue item takes
+// its type from the item (item_type "service" → Service); an account line
+// says which it is. Lines saved before this default to the old rule:
+// catalogue item → Goods, account → Service.
+export const LINE_TYPE_LABEL = { goods: "Goods", service: "Service" };
+export const lineTypeOf = (l) => l?.lineType || (l?.itemId ? "goods" : "service");
+
+// ── Close per line (12 Dec 2026) ────────────────────────────────────────────
+// Purchasing closes what won't come on a line, with a reason. What was closed
+// is saved on the line — { qty, amount, reason, by, at } — so it doesn't
+// shift if a bill is rejected later, and so a goods receipt (GRN) can later
+// close what wasn't received rather than what wasn't billed. Ordered qty is
+// never changed. A PO whose every line is billed or closed reads Closed.
+export function closedByLine(lineBilling) {
+  return (lineBilling?.rows || []).filter((r) => r.line?.closed);
+}
+
+// The PO's closed total, from what was saved on its lines.
+export const poClosedTotal = (po) => (po.lines || []).reduce((s, l) => s + (Number(l.closed?.amount) || 0), 0);
 
 // ── Line tax ────────────────────────────────────────────────────────────────
 // The PO keeps tax simple: PPN on the line or none. PPh 23 is withheld at the
@@ -77,21 +125,25 @@ export function poBilling(po, bills) {
   const { dpp } = poTotals(po);
   const billed = linked.filter((b) => b.approval === "approved").reduce((s, b) => s + (b.dpp || 0), 0);
   const awaiting = linked.filter((b) => b.approval === "review").reduce((s, b) => s + (b.dpp || 0), 0);
-  const remaining = Math.max(0, dpp - billed);
+  // Closed lines (12 Dec 2026) leave nothing to bill on what was closed.
+  const closed = poClosedTotal(po);
+  const remaining = Math.max(0, dpp - billed - closed);
   const state = billed <= 0 ? "none" : billed > dpp ? "over" : billed >= dpp ? "full" : "partial";
-  return { linked, billed, awaiting, remaining, ordered: dpp, state, pct: dpp ? Math.min(100, Math.round((billed / dpp) * 100)) : 0 };
+  const settled = dpp > 0 && billed + closed >= dpp - 1;
+  return { linked, billed, awaiting, closed, remaining, settled, ordered: dpp, state, pct: dpp ? Math.min(100, Math.round((billed / dpp) * 100)) : 0 };
 }
 
-// The status a PO shows. An open PO whose lines are fully billed closes
-// itself (Brex / QBO / SAP B1 do the same) — there is nothing left to bill.
+// The status a PO shows. An open PO whose lines are all billed — or billed
+// up to what was closed on them — closes itself (Brex / QBO / SAP B1 do the
+// same for fully billed): there is nothing left to bill.
 export function effectiveStatus(po, billing) {
-  if (po.status === "open" && billing && (billing.state === "full" || billing.state === "over")) return "closed";
+  if (po.status === "open" && billing && (billing.state === "full" || billing.state === "over" || billing.settled)) return "closed";
   return po.status;
 }
 export function closedReason(po, billing) {
   if (po.status === "closed") return po.closeReason || "Closed";
-  if (effectiveStatus(po, billing) === "closed") return "Fully billed";
-  return null;
+  if (effectiveStatus(po, billing) !== "closed") return null;
+  return billing?.closed > 0 && billing.state !== "full" && billing.state !== "over" ? "Closed short" : "Fully billed";
 }
 
 // ── Approval (POs) ──────────────────────────────────────────────────────────

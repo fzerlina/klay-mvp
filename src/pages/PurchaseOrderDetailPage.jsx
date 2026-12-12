@@ -13,8 +13,8 @@ import { billMatchState, poLineBilling } from "../lib/poMatching";
 import { formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import {
-  BILLING_LABEL, PO_STATUS_LABEL, PO_TAX_BY_KEY, approvalContext, canSignPo, closedReason, poApproversLeft,
-  effectiveStatus, isoLocal, lineNet, poBilling, poTotals,
+  PO_PROGRESS_LABEL, PO_TAX_BY_KEY, approvalContext, LINE_TYPE_LABEL, canSignPo, closedByLine, closedReason, lineTypeOf, poApproversLeft,
+  effectiveStatus, isoLocal, lineNet, poBilling, poProgress, poTotals,
 } from "../lib/purchaseOrders";
 import "./modules.css";
 import "./bill-detail.css";
@@ -28,13 +28,32 @@ import "./purchase-orders.css";
 // Actions depend on the record status and who is looking:
 //   draft    → Edit · Submit · Cancel           (purchasing.transact)
 //   pending  → Approve · Reject                 (purchasing.approve, not the person who raised it)
-//   open     → Edit · Record a bill · Close · Cancel (cancel only if nothing is billed)
-//   closed   → Reopen (a manual close only — a fully billed PO has nothing to reopen for)
+//   open     → Edit · Record a bill · Close short · Cancel (cancel only if nothing is billed)
+//   closed   → Reopen (a short close only — a fully billed PO has nothing to reopen for)
+// 12 Dec 2026 (SME): one progress status — Not billed → Partially billed →
+// Fully billed, or Closed short — and what a short close took off each line.
 
 const fmt2 = (n) => Number(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDate = (d) => (d ? formatDateEn(d) : "-");
-const PILL = { draft: "draft", pending: "review", open: "approved", closed: "posted", cancelled: "hold" };
-const BILL_PILL = { none: "draft", partial: "review", full: "posted", over: "hold" };
+const PROGRESS_PILL = { draft: "draft", pending: "review", none: "approved", partial: "approved", full: "posted", short: "draft", cancelled: "hold" };
+const fmtQty = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+// A Billing-table cell (12 Dec 2026, DualEntry benchmark): lines counted in qty
+// read qty first ("150 pcs") with the IDR amount under it; others read IDR.
+const withMinus = (n, f) => (n < 0 ? `−${f(-n)}` : f(n));
+// Goods read in qty; services in IDR.
+const unitOf = (r) => (r.line.unit ? ` ${r.line.unit}` : "");
+function QtyAmt({ r, qty, amt }) {
+  if (r.mode !== "item") return withMinus(amt, fmt2);
+  return <>{withMinus(qty, fmtQty)}{unitOf(r)}<div className="sub">IDR {withMinus(amt, fmt2)}</div></>;
+}
+// "Kursi kantor: 8 of 10 pcs billed, 2 closed" — a line closed short.
+const closedLineText = (r) => (r.mode === "item"
+  ? `${r.line.desc}: ${fmtQty(r.billedQty + r.awaitingQty)} of ${fmtQty(r.orderedQty)}${unitOf(r)} billed, ${fmtQty(r.closedQty)} closed`
+  : `${r.line.desc}: IDR ${fmt2(r.billed + r.awaiting)} of ${fmt2(r.ordered)} billed, IDR ${fmt2(r.closed)} closed`);
+// What closing a still-open line would take off: "close 50 pcs (IDR 4.250.000,00)".
+const closeChoiceText = (r) => (r.mode === "item"
+  ? `${fmtQty(r.billedQty + r.awaitingQty)} of ${fmtQty(r.orderedQty)}${unitOf(r)} billed · close ${fmtQty(r.leftQty)}${unitOf(r)} (IDR ${fmt2(r.left)})`
+  : `IDR ${fmt2(r.billed + r.awaiting)} of ${fmt2(r.ordered)} billed · close IDR ${fmt2(r.left)}`);
 
 const Ico = {
   back: <svg viewBox="0 0 16 16" aria-hidden><path d="M13 8H3M7 4L3 8l4 4"/></svg>,
@@ -50,19 +69,35 @@ const Ico = {
 };
 const ACTION_ICON = { cancel: Ico.x, reject: Ico.x, edit: Ico.edit, submit: Ico.send, approve: Ico.check, close: Ico.lock, bill: Ico.bill, reopen: Ico.reopen };
 
+// A reason is always required. With `choices`, it's also a pick list — Close
+// short ticks the lines to close (12 Dec 2026: per line, not the whole PO).
 function ReasonDialog({ dlg, onClose }) {
   const [text, setText] = useState("");
+  const [picked, setPicked] = useState(() => new Set(dlg?.initial || []));
   if (!dlg) return null;
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const needsPick = !!dlg.choices;
   return (
     <div className="pod-dialog-back" onClick={onClose}>
       <div className="pod-dialog" role="dialog" aria-modal="true" aria-labelledby="pod-dlg-title" onClick={(e) => e.stopPropagation()}>
         <h3 id="pod-dlg-title">{dlg.title}</h3>
         <p>{dlg.body}</p>
+        {dlg.list?.length > 0 && <ul className="pod-dialog-list">{dlg.list.map((t) => <li key={t}>{t}</li>)}</ul>}
+        {needsPick && (
+          <div className="pod-dialog-picks" role="group" aria-label="Lines to close">
+            {dlg.choices.map((c) => (
+              <label key={c.id} className={`pod-pick${picked.has(c.id) ? " on" : ""}`}>
+                <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} />
+                <span><span className="pod-pick-t">{c.label}</span><span className="pod-pick-s">{c.sub}</span></span>
+              </label>
+            ))}
+          </div>
+        )}
         <textarea rows={3} autoFocus placeholder={dlg.placeholder} value={text} onChange={(e) => setText(e.target.value)} />
         <div className="pod-dialog-actions">
           <button type="button" className="bdx-btn outline sm" onClick={onClose}>Back</button>
-          <button type="button" className={`bdx-btn sm ${dlg.danger ? "outline danger" : "primary"}`} disabled={!text.trim()} onClick={() => { dlg.onConfirm(text.trim()); onClose(); }}>
-            {dlg.confirm}
+          <button type="button" className={`bdx-btn sm ${dlg.danger ? "outline danger" : "primary"}`} disabled={!text.trim() || (needsPick && picked.size === 0)} onClick={() => { dlg.onConfirm(text.trim(), [...picked]); onClose(); }}>
+            {needsPick && picked.size > 1 ? `${dlg.confirm} (${picked.size} lines)` : dlg.confirm}
           </button>
         </div>
       </div>
@@ -108,7 +143,7 @@ export default function PurchaseOrderDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { state: navState } = useLocation();
-  const { pos, poById, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, matchTolerance } = usePurchaseOrders();
+  const { pos, poById, submitPo, approvePo, rejectPo, closeLines, reopenLines, cancelPo, matchTolerance } = usePurchaseOrders();
   const { bills } = useBills();
   const { vendorById } = useVendors();
   const { itemById } = useItems();
@@ -146,6 +181,9 @@ export default function PurchaseOrderDetailPage() {
 
   const vendor = vendorById(po.vendor);
   const status = effectiveStatus(po, billing);
+  const progress = poProgress(po, billing);
+  // Open: what a short close would take off each line. Closed short: what it did.
+  const closedRows = closedByLine(lineBilling);
   const totals = poTotals(po);
   const signed = (po.approvals || []).filter((a) => a.round === po.round);
   const canTransact = hasCapability("purchasing.transact");
@@ -157,8 +195,23 @@ export default function PurchaseOrderDetailPage() {
   const committed = ["open", "closed"].includes(status);
   // Same rule as the PO list: past delivery and approved + awaiting bills
   // don't cover the PO yet.
-  const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < isoLocal(TODAY) && billing.billed + billing.awaiting < billing.ordered
+  const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < isoLocal(TODAY) && billing.billed + billing.awaiting + billing.closed < billing.ordered
     ? Math.round((TODAY - new Date(`${po.deliveryDate}T00:00:00`)) / 86400000) : 0;
+  // Lines with something left to bill — what Close short can close.
+  const openRows = (lineBilling?.rows || []).filter((r) => r.left > 0 && !r.line.closed);
+  const openCloseDialog = (onlyLineId) => setDlg({
+    title: onlyLineId ? "Close this line short?" : `Close ${po.poNo} short?`,
+    body: "Tick the lines that won't come. What's billed stays; the rest of a ticked line is closed and no more bills can be linked to it. The ordered qty stays on the PO, and you can reopen a line.",
+    choices: openRows.map((r) => ({ id: r.line.id, label: r.line.desc, sub: closeChoiceText(r) })),
+    initial: onlyLineId ? [onlyLineId] : openRows.map((r) => r.line.id),
+    placeholder: "e.g. 2 arrived damaged, vendor won't replace them",
+    confirm: "Close short",
+    onConfirm: (reason, ids) => {
+      const closes = openRows.filter((r) => ids.includes(r.line.id)).map((r) => ({ lineId: r.line.id, qty: Math.max(0, r.mode === "item" ? r.leftQty : 0), amount: Math.max(0, r.left) }));
+      closeLines(po.id, closes, by, reason);
+      say(closes.length === 1 ? "Line closed short" : `${closes.length} lines closed short`);
+    },
+  });
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const actions = [];
@@ -175,14 +228,19 @@ export default function PurchaseOrderDetailPage() {
     if (canTransact && billing.billed === 0 && billing.awaiting === 0) {
       actions.push({ k: "cancel", label: "Cancel PO", kind: "danger", run: () => setDlg({ title: `Cancel ${po.poNo}?`, body: "Nothing has been billed against it, so it can be cancelled. Tell the vendor the order is off.", placeholder: "Why it's cancelled", confirm: "Cancel PO", danger: true, onConfirm: (r) => { cancelPo(po.id, by, r); say("Cancelled"); } }) });
     }
-    if (canTransact && billing.billed > 0) {
-      actions.push({ k: "close", label: "Close PO", kind: "ghost", run: () => setDlg({ title: `Close ${po.poNo}?`, body: `IDR ${fmt2(billing.remaining)} is still unbilled. Closing says the rest won't be ordered — no more bills can be linked. You can reopen it.`, placeholder: "e.g. Vendor can only supply 9 of the 12 lots", confirm: "Close PO", onConfirm: (r) => { closePo(po.id, by, r); say("Closed"); } }) });
+    // Short delivery (SME, 11–12 Dec 2026): purchasing closes what won't come,
+    // per line, with a reason. The ordered qty stays on the PO; what was closed
+    // is saved on the line. Bills waiting for approval keep their share.
+    if (canTransact && openRows.length && (billing.billed + billing.awaiting > 0 || openRows.length > 1)) {
+      actions.push({ k: "close", label: "Close short", kind: "ghost", run: () => openCloseDialog() });
     }
     if (canTransact) actions.push({ k: "edit", label: "Edit", kind: "ghost", run: () => navigate(`/purchase-orders/${po.id}/edit`) });
     if (hasCapability("ap.transact")) actions.push({ k: "bill", label: "Record a Bill", kind: "primary", run: () => navigate(`/bills/new?po=${encodeURIComponent(po.poNo)}`) });
   }
-  if (status === "closed" && po.status === "closed" && canTransact) {
-    actions.push({ k: "reopen", label: "Reopen", kind: "ghost", run: () => { reopenPo(po.id, by); say("Reopened"); } });
+  // A PO closed short reopens all its closed lines at once; one line reopens
+  // from its row in the Billing table.
+  if (status === "closed" && (po.status === "closed" || closedRows.length) && canTransact) {
+    actions.push({ k: "reopen", label: "Reopen", kind: "ghost", run: () => { reopenLines(po.id, by); say("Reopened"); } });
   }
   const ordered = [...actions.filter((a) => a.kind === "danger"), ...actions.filter((a) => a.kind === "ghost"), ...actions.filter((a) => a.kind === "primary")];
   const download = () => say(`Downloaded ${po.poNo.replace(/\//g, "-")}.pdf`);
@@ -217,10 +275,10 @@ export default function PurchaseOrderDetailPage() {
   // approval is closing the PO short — by purchasing, with a reason.
   const closeAct = actions.find((a) => a.k === "close");
   if (lateDays > 0 && billing.billed > 0) {
-    const left = billing.ordered - billing.billed - billing.awaiting;
+    const left = billing.ordered - billing.billed - billing.awaiting - billing.closed;
     attn.push({
       k: "late", sev: "review", label: "Delivery overdue — close short?",
-      msg: `Due ${fmtDate(po.deliveryDate)}, ${lateDays} day${lateDays === 1 ? "" : "s"} ago. ${billing.pct}% billed, IDR ${fmt2(left)} not billed yet. If the vendor won't send the rest, close the PO short with a reason; if it's still coming, check with the vendor.`,
+      msg: `Due ${fmtDate(po.deliveryDate)}, ${lateDays} day${lateDays === 1 ? "" : "s"} ago. ${billing.pct}% billed, IDR ${fmt2(left)} not billed yet. If the rest or replacements are still coming, leave it open. If they won't come, close it short with a reason.`,
       target: "billing",
       act: closeAct ? { label: "Close short", run: closeAct.run } : null,
     });
@@ -232,9 +290,16 @@ export default function PurchaseOrderDetailPage() {
   }
   const attnTitle = attn.some((a) => a.sev !== "advisory") ? "Needs Your Attention" : "Status";
 
+  // Lines closed short, each with its own reason (12 Dec 2026). A PO closed
+  // before per-line close keeps its one PO-level reason.
+  const closedText = closedRows.map((r) => `${closedLineText(r)} — “${r.line.closed.reason}”`).join("; ");
   const statusNote = status === "closed"
-    ? (closedReason(po, billing) === "Fully billed" ? "Closed — fully billed. Every line has been billed, so the PO closed itself." : `Closed short — IDR ${fmt2(billing.remaining)} was never billed and won't be. “${po.closeReason}”`)
-    : status === "cancelled" ? `Cancelled — “${po.cancelReason}”` : null;
+    ? (closedReason(po, billing) === "Fully billed"
+      ? "Fully billed. Every line has been billed, so the PO closed itself."
+      : closedRows.length ? `Closed short — ${closedText}` : `Closed short — IDR ${fmt2(billing.remaining)} not billed. “${po.closeReason}”`)
+    : status === "cancelled" ? `Cancelled — “${po.cancelReason}”`
+    : closedRows.length ? `${closedRows.length} line${closedRows.length === 1 ? "" : "s"} closed short — ${closedText}. The rest of the PO is still open.`
+    : null;
 
   const locate = (target) => {
     const el = document.querySelector(`.bdx-form [data-fx="${target}"]`);
@@ -261,7 +326,7 @@ export default function PurchaseOrderDetailPage() {
           <h1 className="bdx-vendor">{vendor?.name || po.vendor}</h1>
           <span className="bdx-sep" aria-hidden />
           <span className="bdx-amt">IDR {fmt2(totals.total)}</span>
-          {status === "open" && billing.billed > 0 && <span className="bdx-remaining">IDR {fmt2(billing.remaining)} left to bill</span>}
+          {status === "open" && billing.billed > 0 && <span className="bdx-remaining">IDR {fmt2(billing.remaining)} remaining to bill</span>}
         </div>
         <div className="bdx-nav">
           <div className="bdx-tabs" role="tablist">
@@ -322,8 +387,8 @@ export default function PurchaseOrderDetailPage() {
                     <Kv label="Currency" value="IDR" />
                   </div>
                   <div>
-                    <Kv label="Status" value={<span className={`bdx-pill ${PILL[status]}`}>{PO_STATUS_LABEL[status]}</span>} />
-                    <Kv label="Billing" value={committed ? <span className={`bdx-pill ${BILL_PILL[billing.state]}`}>{BILLING_LABEL[billing.state]}</span> : "-"} />
+                    <Kv label="Status" value={<span className={`bdx-pill ${PROGRESS_PILL[progress]}`}>{PO_PROGRESS_LABEL[progress]}</span>} />
+                    <Kv label="Billed" value={committed ? `${billing.pct}% · IDR ${fmt2(billing.billed)} of ${fmt2(billing.ordered)}` : "-"} />
                     <Kv label="Deliver To" value={shipTo} />
                     <Kv label="Source" value={isUploaded ? "Uploaded PDF" : "Klay PO template"} />
                     {isUploaded && <Kv label="Number on the PDF" value={po.uploadedNo || "-"} mono />}
@@ -353,7 +418,7 @@ export default function PurchaseOrderDetailPage() {
                           <tr key={l.id || i}>
                             <td className="pod-item-desc">
                               <div className="bdx-item-name" title={l.desc}>{l.desc}</div>
-                              <div className="bdx-item-sub">{accountLabel(l)}</div>
+                              <div className="bdx-item-sub"><span className={`pod-type-tag ${lineTypeOf(l)}`}>{LINE_TYPE_LABEL[lineTypeOf(l)]}</span>{accountLabel(l)}</div>
                             </td>
                             <td className="r mono">{Number(l.qty).toLocaleString("id-ID")}{l.unit ? ` ${l.unit}` : ""}</td>
                             <td className="r mono">{fmt2(l.price)}</td>
@@ -382,33 +447,47 @@ export default function PurchaseOrderDetailPage() {
                       <h2 className="bdx-card-title">Billing</h2>
                       <div className="bdx-card-sub">On DPP. Approved bills are billed; bills waiting for approval hold their share; a draft counts for nothing yet.</div>
                     </div>
-                    <span className={`bdx-pill ${BILL_PILL[billing.state]}`}>{BILLING_LABEL[billing.state]}</span>
+                    <span className={`bdx-pill ${PROGRESS_PILL[progress]}`}>{PO_PROGRESS_LABEL[progress]}</span>
                   </div>
                   <div className="pod-billing-top">
-                    <span>IDR <strong>{fmt2(billing.billed)}</strong> of {fmt2(billing.ordered)} billed{status === "open" ? ` · IDR ${fmt2(billing.remaining)} left` : ""}</span>
+                    <span>IDR <strong>{fmt2(billing.billed)}</strong> of {fmt2(billing.ordered)} billed{status === "open" ? ` · IDR ${fmt2(billing.remaining)} remaining` : ""}</span>
                     <span>{billing.pct}%</span>
                   </div>
                   <div className="po-bar"><span className={`po-bar-fill ${billing.state}`} style={{ width: `${billing.pct}%` }} /></div>
                   {lineBilling && (
                     <div className="bdx-table-box" style={{ marginTop: 16 }}>
                       <table className="pob-table">
-                        <thead><tr><th>PO line</th><th className="r">Ordered</th><th className="r">Billed</th><th className="r">Awaiting approval</th><th className="r">Left</th></tr></thead>
+                        <thead><tr><th>PO line</th><th className="r">Ordered</th><th className="r">Billed</th><th className="r">Awaiting approval</th>{closedRows.length > 0 && <th className="r">Closed</th>}<th className="r">Remaining</th></tr></thead>
                         <tbody>
                           {lineBilling.rows.map((r) => (
                             <tr key={r.line.id}>
                               <td>
                                 <div>{r.line.desc}</div>
-                                <div className="sub">{r.mode === "item" ? "Item · matched on qty and unit price" : "Service · matched on amount"}</div>
+                                <div className="sub">{r.mode === "item" ? "Goods · matched on qty and unit price" : "Service · matched on amount"}</div>
+                                {/* Close or reopen one line (12 Dec 2026) */}
+                                {canTransact && r.line.closed && (
+                                  <div className="pob-line-act">
+                                    <span className="pob-closed-tag" title={`“${r.line.closed.reason}” — ${r.line.closed.by}, ${fmtDate(r.line.closed.at)}`}>Closed short</span>
+                                    <button type="button" className="pob-link" onClick={() => { reopenLines(po.id, by, r.line.id); say("Line reopened"); }}>Reopen</button>
+                                  </div>
+                                )}
+                                {canTransact && status === "open" && !r.line.closed && r.left > 0 && (r.billed + r.awaiting > 0 || openRows.length > 1) && (
+                                  <div className="pob-line-act"><button type="button" className="pob-link" onClick={() => openCloseDialog(r.line.id)}>Close short</button></div>
+                                )}
                               </td>
-                              <td className="r mono">{fmt2(r.ordered)}{r.mode === "item" && <div className="sub">{r.orderedQty} {r.line.unit}</div>}</td>
-                              <td className="r mono">{r.billed ? fmt2(r.billed) : "-"}{r.mode === "item" && r.billedQty > 0 && <div className="sub">{r.billedQty} {r.line.unit}</div>}</td>
-                              <td className="r mono">{r.awaiting ? fmt2(r.awaiting) : "-"}{r.mode === "item" && r.awaitingQty > 0 && <div className="sub">{r.awaitingQty} {r.line.unit}</div>}</td>
-                              <td className={`r mono${r.left < 0 ? " pob-neg" : r.left === 0 ? " pob-left0" : ""}`}>{r.left < 0 ? `−${fmt2(-r.left)}` : fmt2(r.left)}{r.mode === "item" && <div className="sub">{r.leftQty} {r.line.unit}</div>}</td>
+                              <td className="r mono"><QtyAmt r={r} qty={r.orderedQty} amt={r.ordered} /></td>
+                              <td className="r mono">{r.billed ? <QtyAmt r={r} qty={r.billedQty} amt={r.billed} /> : "-"}</td>
+                              <td className="r mono">{r.awaiting ? <QtyAmt r={r} qty={r.awaitingQty} amt={r.awaiting} /> : "-"}</td>
+                              {closedRows.length > 0 && (
+                                // What was closed short on the line. Ordered qty is unchanged.
+                                <td className={`r mono${r.closed > 0 ? " pob-closed" : " pob-left0"}`}>{r.closed > 0 ? <QtyAmt r={r} qty={r.closedQty} amt={r.closed} /> : "-"}</td>
+                              )}
+                              <td className={`r mono${r.left < 0 ? " pob-neg" : r.left === 0 ? " pob-left0" : ""}`}>{r.left === 0 ? "-" : <QtyAmt r={r} qty={r.leftQty} amt={r.left} />}</td>
                             </tr>
                           ))}
                         </tbody>
                         {lineBilling.unassigned > 0 && (
-                          <tfoot><tr><td colSpan={5} className="sub">IDR {fmt2(lineBilling.unassigned)} billed as "Balance of {po.poNo}" — counted on the PO total, not a line.</td></tr></tfoot>
+                          <tfoot><tr><td colSpan={closedRows.length > 0 ? 6 : 5} className="sub">IDR {fmt2(lineBilling.unassigned)} billed as "Balance of {po.poNo}" — counted on the PO total, not a line.</td></tr></tfoot>
                         )}
                       </table>
                     </div>

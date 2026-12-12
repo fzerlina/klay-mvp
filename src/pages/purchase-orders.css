@@ -36,6 +36,7 @@
 .pod-dialog{width:460px;max-width:calc(100vw - 32px);background:var(--color-surface-raised);border-radius:var(--radius-lg);box-shadow:0 20px 48px rgba(8,7,6,.22);padding:20px 22px}
 .pod-dialog h3{margin:0 0 6px;font-family:var(--font-heading);font-weight:400;font-size:20px;line-height:28px;color:var(--color-text-primary)}
 .pod-dialog p{margin:0 0 12px;font-size:12px;line-height:20px;color:var(--color-text-secondary)}
+.pod-dialog-list{margin:-4px 0 12px;padding:8px 12px 8px 28px;background:var(--color-surface-sunken);border-radius:var(--radius-sm);font-size:12px;line-height:20px;color:var(--color-text-primary)}
 .pod-dialog textarea{width:100%;box-sizing:border-box;font-family:var(--font-sans);font-size:14px;line-height:22px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:8px 10px;resize:vertical}
 .pod-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
@@ -52,19 +53,15 @@
 .po-doc{position:relative;overflow:hidden}
 
 /* ── List on the Bills pattern (bills-list.css bl-*, 9 Dec 2026) ────────── */
-.bl-page.pol-page{--bl-cols:32px minmax(130px,1fr) minmax(150px,1.6fr) 104px 112px 140px minmax(120px,1fr) minmax(116px,1fr) 56px}
-.pol-page .bl-grid{min-width:1064px}
+.bl-page.pol-page{--bl-cols:32px minmax(130px,1fr) minmax(170px,1.8fr) 104px 112px minmax(170px,1.2fr) minmax(116px,1fr) 56px}
+.pol-page .bl-grid{min-width:960px}
 .pol-mine{padding:0 7px;border-radius:999px;background:var(--color-action-wash);color:var(--color-action);font-size:10px;line-height:16px;font-weight:600}
 .pol-memo{display:block;margin-top:2px;font-size:12px;line-height:18px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pol-sub{font-size:11px;line-height:14px;color:var(--color-text-tertiary);padding-left:6px}
 .pol-sub.mine{color:var(--color-action);font-weight:600}
 .pol-sub.warn{color:var(--color-danger-text)}
+.pol-sub.await{color:var(--color-warning-text)}
 .pol-dash{line-height:20px;color:var(--color-text-tertiary)}
-.pol-billed{display:flex;flex-direction:column;gap:4px;min-width:0;padding-top:7px}
-.pol-billed-meta{font-size:11px;line-height:14px;color:var(--color-text-secondary)}
-.pol-billed-await{font-size:11px;line-height:14px;color:var(--color-warning-text)}
-.pol-billed-match{font-size:11px;line-height:14px;color:var(--color-text-tertiary)}
-.pol-billed-match.warn{color:var(--color-danger-text);font-weight:600}
 .bl-pill.closed{background:var(--color-surface-sunken-dark);color:var(--color-text-primary)}
 .bl-pill.cancelled{background:var(--color-danger-surface);color:var(--color-danger-text)}
 
@@ -147,6 +144,7 @@
 .pob-table tfoot td{font-weight:700;border-bottom:none}
 .pob-left0{color:var(--color-text-tertiary)}
 .pob-neg{color:var(--color-danger-text)}
+.pob-closed{color:var(--color-text-secondary)}
 
 /* ── Uploaded PO (Create PO › Upload existing PDF, 12 Dec 2026) ──────────── */
 .ufv{display:flex;flex-direction:column;gap:8px;height:100%;min-height:520px}
@@ -157,3 +155,18 @@
 .ufv-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:320px;padding:24px;text-align:center;color:var(--color-text-tertiary);font-size:13px}
 .ufv-empty svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.5}
 .ufv-empty-name{font-weight:500;color:var(--color-text-primary)}
+
+/* 12 Dec 2026 — close per line, Goods / Service line type */
+.pod-dialog-picks{display:flex;flex-direction:column;gap:6px;margin:-4px 0 12px}
+.pod-pick{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--color-border-default);border-radius:var(--radius-sm);cursor:pointer;font-size:12px;line-height:18px}
+.pod-pick.on{border-color:var(--color-action);background:var(--color-action-wash)}
+.pod-pick input{margin-top:2px}
+.pod-pick-t{display:block;color:var(--color-text-primary);font-weight:600}
+.pod-pick-s{display:block;color:var(--color-text-secondary)}
+.pob-line-act{display:flex;align-items:center;gap:8px;margin-top:4px}
+.pob-link{border:0;background:none;padding:0;font:inherit;font-size:12px;line-height:16px;color:var(--color-action);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.pob-closed-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:999px;background:var(--color-surface-sunken-dark);color:var(--color-text-secondary)}
+.pod-type-tag{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;font-size:10px;line-height:16px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
+.pod-type-tag.goods{background:var(--color-action-wash);color:var(--color-action)}
+.pod-type-tag.service{background:var(--color-surface-sunken-dark);color:var(--color-text-secondary)}
+.pof-kind-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

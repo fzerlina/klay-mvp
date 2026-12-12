@@ -121,15 +121,30 @@ export function PurchaseOrdersProvider({ children }) {
     audit: [...(po.audit || []), ev("rejected", "Rejected — back to draft", by, note)],
   })), [patch]);
 
-  const closePo = useCallback((id, by, reason) => patch(id, (po) => ({
-    ...po, status: "closed", closeReason: reason,
-    audit: [...(po.audit || []), ev("closed", "Closed — the unbilled rest won't be ordered", by, reason)],
-  })), [patch]);
+  // Close short per line (12 Dec 2026): `closes` is [{ lineId, qty, amount }]
+  // — what's left on each line, worked out by the page from its bills. It's
+  // saved on the line with the reason; the ordered qty stays as it is.
+  const closeLines = useCallback((id, closes, by, reason) => patch(id, (po) => {
+    const byLine = Object.fromEntries(closes.map((c) => [c.lineId, c]));
+    const names = po.lines.filter((l) => byLine[l.id]).map((l) => l.desc);
+    return {
+      ...po,
+      lines: po.lines.map((l) => (byLine[l.id] ? { ...l, closed: { qty: byLine[l.id].qty, amount: byLine[l.id].amount, reason, by, at: today() } } : l)),
+      audit: [...(po.audit || []), ev("closed", `Closed short — ${names.join(", ")}`, by, reason)],
+    };
+  }), [patch]);
 
-  const reopenPo = useCallback((id, by) => patch(id, (po) => ({
-    ...po, status: "open", closeReason: null,
-    audit: [...(po.audit || []), ev("reopened", "Reopened", by)],
-  })), [patch]);
+  // Reopen one line, or every closed line when no lineId is given.
+  const reopenLines = useCallback((id, by, lineId) => patch(id, (po) => {
+    const hit = (l) => l.closed && (!lineId || l.id === lineId);
+    const names = po.lines.filter(hit).map((l) => l.desc);
+    return {
+      ...po,
+      status: po.status === "closed" ? "open" : po.status, closeReason: null,
+      lines: po.lines.map((l) => (hit(l) ? { ...l, closed: undefined } : l)),
+      audit: [...(po.audit || []), ev("reopened", `Reopened — ${names.join(", ") || "PO"}`, by)],
+    };
+  }), [patch]);
 
   const cancelPo = useCallback((id, by, reason) => patch(id, (po) => ({
     ...po, status: "cancelled", cancelReason: reason,
@@ -140,9 +155,9 @@ export function PurchaseOrdersProvider({ children }) {
   const poByNo = useCallback((no) => pos.find((p) => p.poNo === no) || null, [pos]);
 
   const value = useMemo(() => ({
-    pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo,
+    pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closeLines, reopenLines, cancelPo,
     policy, requirement, setRequirement, matchTolerance, setMatchTolerance,
-  }), [pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closePo, reopenPo, cancelPo, policy, requirement, matchTolerance]);
+  }), [pos, poById, poByNo, createPo, savePo, submitPo, approvePo, rejectPo, closeLines, reopenLines, cancelPo, policy, requirement, matchTolerance]);
 
   return <PurchaseOrdersContext.Provider value={value}>{children}</PurchaseOrdersContext.Provider>;
 }

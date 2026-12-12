@@ -12,8 +12,9 @@ import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import UploadedFileView from "../components/UploadedFileView";
 import { TODAY } from "../lib/clock";
 import {
-  PO_TAX_CHOICES, approvalContext, isoLocal, lineNet, linkedBills, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
+  LINE_TYPE_LABEL, PO_TAX_CHOICES, approvalContext, isoLocal, lineNet, lineTypeOf, linkedBills, nextPoNumber, poTotals, reapprovalReasons, requiredPoApprovals,
 } from "../lib/purchaseOrders";
+import { isServiceItem } from "../data/seed/items";
 import "./modules.css";
 import "./bill-detail.css";
 import "./bill-create.css";
@@ -52,7 +53,10 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const PDF_LANGS = [{ key: "id", label: "Bahasa" }, { key: "en", label: "English" }];
 
 let lineSeq = 100;
-const blankLine = () => ({ id: `n${++lineSeq}`, kind: "account", account: "", itemId: "", desc: "", qty: 1, unit: "", price: 0, discount: 0, taxKey: "ppn12dnl" });
+// lineType (12 Dec 2026): Goods are billed — and later received — by qty;
+// a Service is billed by amount. An item line takes it from the item.
+const blankLine = () => ({ id: `n${++lineSeq}`, kind: "account", lineType: "service", account: "", itemId: "", desc: "", qty: 1, unit: "", price: 0, discount: 0, taxKey: "ppn12dnl" });
+const itemLineType = (it) => (isServiceItem(it) ? "service" : "goods");
 
 const Ico = {
   back: <svg viewBox="0 0 24 24" aria-hidden><path d="M19 12H5M11 6l-6 6 6 6"/></svg>,
@@ -93,7 +97,7 @@ export default function PurchaseOrderFormPage() {
   const [memo, setMemo] = useState(editing?.memo || "");
   const [noteToVendor, setNoteToVendor] = useState(editing?.noteToVendor || "");
   const [lines, setLines] = useState(() => (editing?.lines?.length
-    ? editing.lines.map((l) => ({ kind: l.itemId ? "item" : "account", itemId: "", ...l }))
+    ? editing.lines.map((l) => ({ kind: l.itemId ? "item" : "account", itemId: "", ...l, lineType: lineTypeOf(l) }))
     : [blankLine()]));
   const [attachments, setAttachments] = useState(editing?.attachments || []);
   const [showErrors, setShowErrors] = useState(false);
@@ -131,7 +135,7 @@ export default function PurchaseOrderFormPage() {
   const patchLine = (lid, p) => setLines((ls) => ls.map((l) => (l.id === lid ? { ...l, ...p } : l)));
   const pickItem = (lid, itemId) => {
     const it = activeItems.find((i) => i.id === itemId);
-    patchLine(lid, { itemId, desc: it?.name || "", unit: it?.primary_unit || "", price: it?.purchase_price || 0, account: "" });
+    patchLine(lid, { itemId, desc: it?.name || "", unit: it?.primary_unit || "", price: it?.purchase_price || 0, account: "", ...(it ? { lineType: itemLineType(it) } : {}) });
   };
   const pickVendor = (vid) => {
     setVendor(vid);
@@ -173,7 +177,7 @@ export default function PurchaseOrderFormPage() {
     setDeliveryDate(iso(addDays(TODAY, 13)));
     setUploadedNo(`PO/${(nv?.code || "EXT").replace(/[^A-Z0-9]/gi, "")}/${pdfDate.slice(0, 4)}/${pdfDate.slice(5, 7)}/0117`);
     setLines([
-      ...(it ? [{ ...blankLine(), kind: "item", itemId: it.id, desc: it.name, unit: it.primary_unit || "", qty: 40, price: it.purchase_price }] : []),
+      ...(it ? [{ ...blankLine(), kind: "item", lineType: itemLineType(it), itemId: it.id, desc: it.name, unit: it.primary_unit || "", qty: 40, price: it.purchase_price }] : []),
       { ...blankLine(), kind: "account", account: "6-4000", desc: "Delivery and unloading", qty: 1, unit: "trip", price: 750000 },
     ]);
     setNoteToVendor("Kirim ke gudang. Mohon sertakan surat jalan.");
@@ -452,9 +456,21 @@ export default function PurchaseOrderFormPage() {
                           </td>
                           <td className="r"><span className="bc-cell-amt">{fmt2(lineNet(l))}</span></td>
                           <td className={bad(l.kind === "account" ? !l.account : !l.itemId).trim()}>
-                            <div className="pof-kind" role="group" aria-label="Line type">
-                              <button type="button" className={l.kind === "account" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "account", itemId: "" })}>Service</button>
-                              <button type="button" className={l.kind === "item" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "item", account: "" })}>Item</button>
+                            <div className="pof-kind-row">
+                              {/* What it books to: an account, or a catalogue item */}
+                              <div className="pof-kind" role="group" aria-label={`Line ${i + 1} books to`}>
+                                <button type="button" className={l.kind === "account" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "account", itemId: "" })}>Account</button>
+                                <button type="button" className={l.kind === "item" ? "on" : ""} onClick={() => patchLine(l.id, { kind: "item", account: "" })}>Item</button>
+                              </div>
+                              {/* Goods or Service (12 Dec 2026). An item line takes it from the item. */}
+                              {l.kind === "account" ? (
+                                <div className="pof-kind" role="group" aria-label={`Line ${i + 1} type`}>
+                                  <button type="button" className={l.lineType === "goods" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "goods" })}>Goods</button>
+                                  <button type="button" className={l.lineType !== "goods" ? "on" : ""} onClick={() => patchLine(l.id, { lineType: "service" })}>Service</button>
+                                </div>
+                              ) : l.itemId ? (
+                                <span className={`pod-type-tag ${l.lineType}`} title="From the item's type">{LINE_TYPE_LABEL[l.lineType]}</span>
+                              ) : null}
                             </div>
                             {l.kind === "account" ? (
                               <div className="pof-book">
@@ -486,7 +502,7 @@ export default function PurchaseOrderFormPage() {
                 </div>
                 <div className="bc-net"><span>TOTAL (IDR)</span><span className="bc-amt">{fmt2(totals.total)}</span></div>
               </div>
-              <div className="bc-help">A service books to an account; an item takes its price and unit from the catalogue. PPh 23 is withheld on the bill, not here.</div>
+              <div className="bc-help">A line books to an account, or takes its price, unit and type from a catalogue item. Goods are billed by qty and unit price; a service is billed by amount. PPh 23 is withheld on the bill, not here.</div>
             </section>
 
             {/* Approval preview */}

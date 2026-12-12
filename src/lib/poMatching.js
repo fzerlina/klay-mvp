@@ -21,7 +21,7 @@
 //     the PO first, or the line is approved like a bill without a PO.
 //   • PPN is compared as an amount (12% × 11/12 and 11% give the same PPN).
 
-import { lineNet as poLineNet, linkedBills, poTotals } from "./purchaseOrders";
+import { lineNet as poLineNet, lineTypeOf, linkedBills, poTotals } from "./purchaseOrders";
 
 export const DEFAULT_MATCH_TOLERANCE = { pct: 0, amount: 0 };
 export const ROUNDING = 100;
@@ -49,7 +49,9 @@ function similarity(a, b) {
   return n / Math.min(A.size, B.size);
 }
 
-export const poLineMode = (pl) => (pl?.itemId ? "item" : "service");
+// Goods match on qty and unit price; services on amount (12 Dec 2026: from
+// the line's type, not from whether it's a catalogue item).
+export const poLineMode = (pl) => (lineTypeOf(pl) === "goods" ? "item" : "service");
 const poLineUnit = (pl) => {
   const q = Number(pl.qty) || 0;
   return q ? poLineNet(pl) / q : poLineNet(pl);
@@ -140,6 +142,15 @@ function usageByLine(po, bills, excludeId) {
         (drafts[p.poLineId] || (drafts[p.poLineId] = [])).push(b.id);
       }
     });
+  }
+  // A line closed short (12 Dec 2026) has its closed part taken too: a bill
+  // can't bill what purchasing said won't come.
+  for (const pl of po.lines || []) {
+    if (!pl.closed) continue;
+    const u = used[pl.id] || (used[pl.id] = { net: 0, qty: 0 });
+    u.net += Number(pl.closed.amount) || 0;
+    u.qty += Number(pl.closed.qty) || 0;
+    total += Number(pl.closed.amount) || 0;
   }
   return { used, total, drafts };
 }
@@ -296,6 +307,14 @@ export function matchBill({ billId, billLines, po, bills, tolerance = DEFAULT_MA
     });
   }
 
+  // Billing a line that was closed short: say so plainly, whatever the check.
+  for (const x of issues) {
+    const pl = x.lineIndex != null ? lines[x.lineIndex]?.poLine : null;
+    if (!pl?.closed || (x.kind !== "qty" && x.kind !== "price")) continue;
+    x.label = "Line closed on the PO";
+    x.message = `“${pl.desc}” was closed short on ${po.poNo} — “${pl.closed.reason}”. Reopen the line on the PO, or take it off this bill. ${x.message}`;
+  }
+
   return {
     po, lines, issues, within,
     totals: { poDpp, prevTotal, counted, left: Math.max(0, poDpp - prevTotal) },
@@ -321,8 +340,13 @@ export function poLineBilling(po, bills) {
       if (!r.bills.includes(b.id)) r.bills.push(b.id);
     });
   }
+  // What was closed short on a line (12 Dec 2026) is saved on the line.
   return {
-    rows: Object.values(rows).map((r) => ({ ...r, left: r.ordered - r.billed - r.awaiting, leftQty: r.orderedQty - r.billedQty - r.awaitingQty })),
+    rows: Object.values(rows).map((r) => {
+      const closed = Number(r.line.closed?.amount) || 0;
+      const closedQty = Number(r.line.closed?.qty) || 0;
+      return { ...r, closed, closedQty, left: r.ordered - r.billed - r.awaiting - closed, leftQty: r.orderedQty - r.billedQty - r.awaitingQty - closedQty };
+    }),
     unassigned,
   };
 }

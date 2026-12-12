@@ -7,7 +7,7 @@ import { useCurrentUser } from "../state/CurrentUserContext";
 import { formatDateEn } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import {
-  BILLING_LABEL, PO_STATUS_LABEL, canSignPo, effectiveStatus, poBilling, poTotals,
+  BILLING_LABEL, PO_PROGRESS_LABEL, canSignPo, effectiveStatus, poBilling, poProgress, poTotals,
 } from "../lib/purchaseOrders";
 import { billMatchState } from "../lib/poMatching";
 import "./modules.css";
@@ -21,10 +21,11 @@ import "./purchase-orders.css";
 // header + subtitle, tabs, search / Filter drawer / Sort, grid table with
 // selection, pagination and the dark footer.
 //
-// Two status dimensions, side by side and never merged: the record's status
-// (Draft → Waiting approval → Open → Closed / Cancelled) and how much of it is
-// billed. Billed counts approved bills only; a bill still waiting approval
-// shows as "awaiting" under the bar.
+// 12 Dec 2026 (SME): one status, like paid / partially paid on bills — Draft,
+// Waiting approval, then Not billed → Partially billed → Fully billed, or
+// Closed when purchasing closes it short. Tabs still group by stage (Open =
+// approved and still billing). Billed counts approved bills only; a bill
+// still waiting approval shows as "awaiting" under the bar.
 
 const fmtIdr = (n) => Number(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatDate = (input) => { const s = formatDateEn(input); return /^\d\s/.test(s) ? "0" + s : s; };
@@ -41,7 +42,7 @@ const TABS = [
 // The approver's own view: what's waiting on them first.
 const REVIEWER_TABS = ["pending", "open", "closed"];
 
-const PILL = { draft: "draft", pending: "review", open: "approved", closed: "closed", cancelled: "cancelled" };
+const PROGRESS_PILL = { draft: "draft", pending: "review", none: "approved", partial: "approved", full: "posted", short: "closed", cancelled: "cancelled" };
 
 const SORT_LABELS = {
   "date-desc": "Newest first",
@@ -256,18 +257,22 @@ function FilterDrawer({ values, onChange, vendors: vendorList, onClose }) {
   );
 }
 
-// PO–Invoice Matching (10 Dec 2026): bills awaiting approval with a
-// difference against this PO — still to accept, or already accepted.
-function BilledCell({ b, status, match }) {
-  if (status === "draft" || status === "pending" || status === "cancelled") return <span className="pol-dash">-</span>;
+// 12 Dec 2026: no Billed column — the status says how far billing is. What
+// the column used to add sits under the pill: % billed, bills awaiting
+// approval, and PO–Invoice Matching differences (10 Dec) still to accept.
+function BillingNotes({ r }) {
+  if (r.status !== "open" && r.status !== "closed") return null;
+  const b = r.billing;
   return (
-    <div className="pol-billed" title={`IDR ${fmtIdr(b.billed)} of IDR ${fmtIdr(b.ordered)} billed (DPP)`}>
-      <div className="po-bar"><span className={`po-bar-fill ${b.state}`} style={{ width: `${b.pct}%` }} /></div>
-      <div className="pol-billed-meta">{BILLING_LABEL[b.state]}{b.state === "partial" ? ` · ${b.pct}%` : ""}</div>
-      {b.awaiting > 0 && <div className="pol-billed-await">+ IDR {fmtIdr(b.awaiting)} awaiting</div>}
-      {match.open > 0 && <div className="pol-billed-match warn">{match.open} difference{match.open === 1 ? "" : "s"} to accept</div>}
-      {match.open === 0 && match.accepted > 0 && <div className="pol-billed-match">Differences accepted</div>}
-    </div>
+    <>
+      {r.progress === "partial" && <span className="pol-sub">• {b.pct}% billed</span>}
+      {r.progress === "short" && <span className="pol-sub">• {b.pct}% billed, rest closed</span>}
+      {r.status === "open" && r.closedLines > 0 && <span className="pol-sub">• {r.closedLines} line{r.closedLines === 1 ? "" : "s"} closed short</span>}
+      {b.state === "over" && <span className="pol-sub warn">• {BILLING_LABEL.over}</span>}
+      {b.awaiting > 0 && <span className="pol-sub await">• IDR {fmtIdr(b.awaiting)} awaiting approval</span>}
+      {r.match.open > 0 && <span className="pol-sub warn">• {r.match.open} difference{r.match.open === 1 ? "" : "s"} to accept</span>}
+      {r.match.open === 0 && r.match.accepted > 0 && <span className="pol-sub">• Differences accepted</span>}
+    </>
   );
 }
 
@@ -311,7 +316,7 @@ export default function PurchaseOrdersPage() {
     const signed = (po.approvals || []).filter((a) => a.round === po.round).length;
     // Late = past delivery and not all billed yet. Bills awaiting approval
     // count here: the vendor has delivered and invoiced, it's on us now.
-    const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < TODAY_ISO && billing.billed + billing.awaiting < billing.ordered
+    const lateDays = status === "open" && po.deliveryDate && po.deliveryDate < TODAY_ISO && billing.billed + billing.awaiting + billing.closed < billing.ordered
       ? Math.round((TODAY - new Date(`${po.deliveryDate}T00:00:00`)) / 86400000) : 0;
     const match = { open: 0, accepted: 0 };
     for (const b of billing.linked) {
@@ -323,7 +328,8 @@ export default function PurchaseOrdersPage() {
       match.accepted += ms.m.issues.filter((x) => acc.has(x.key)).length;
     }
     return {
-      id: po.id, po, billing, status, total: poTotals(po).total, match,
+      id: po.id, po, billing, status, progress: poProgress(po, billing), total: poTotals(po).total, match,
+      closedLines: (po.lines || []).filter((l) => l.closed).length,
       vendorName: vendorById(po.vendor)?.name || po.vendor,
       signed, myTurn: canSignPo(po, user, hasCapability), lateDays,
     };
@@ -426,7 +432,7 @@ export default function PurchaseOrdersPage() {
   const exportCsv = () => {
     const list = selectedRows.length ? selectedRows : pageRows;
     const head = ["PO No.", "Vendor", "PO Date", "Delivery Date", "Status", "Billed", "Total (IDR)"];
-    const lines = list.map((r) => [r.po.poNo, r.vendorName, r.po.date, r.po.deliveryDate || "", PO_STATUS_LABEL[r.status], ["open", "closed"].includes(r.status) ? BILLING_LABEL[r.billing.state] : "", r.total]);
+    const lines = list.map((r) => [r.po.poNo, r.vendorName, r.po.date, r.po.deliveryDate || "", PO_PROGRESS_LABEL[r.progress], ["open", "closed"].includes(r.status) ? `${r.billing.pct}%` : "", r.total]);
     const csv = [head, ...lines].map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a"); a.href = url; a.download = "purchase-orders.csv"; a.click();
@@ -505,7 +511,6 @@ export default function PurchaseOrdersPage() {
                 <div>PO Date</div>
                 <div title="When the vendor is to deliver">Delivery Date</div>
                 <div>Status</div>
-                <div title="Approved bills against this PO, on DPP">Billed</div>
                 <div className="bl-c-total">Total (IDR)</div>
                 <div className="bl-c-action">Action</div>
               </div>
@@ -552,14 +557,13 @@ export default function PurchaseOrdersPage() {
                       {r.lateDays > 0 && <div className="bl-late">{r.lateDays} day{r.lateDays === 1 ? "" : "s"} late</div>}
                     </div>
                     <div className="bl-c-status">
-                      <span className={`bl-pill ${PILL[r.status]}`}>{PO_STATUS_LABEL[r.status]}</span>
+                      <span className={`bl-pill ${PROGRESS_PILL[r.progress]}`}>{PO_PROGRESS_LABEL[r.progress]}</span>
                       {r.status === "pending" && (
                         <span className={`pol-sub${r.myTurn ? " mine" : ""}`}>{r.myTurn ? "• Your approval" : `• ${r.signed} of ${r.po.required} approved`}</span>
                       )}
                       {r.status === "draft" && r.po.rejection && <span className="pol-sub warn">• Rejected, see note</span>}
-                      {r.status === "closed" && r.po.status === "closed" && r.billing.state !== "full" && <span className="pol-sub">• Closed short</span>}
+                      <BillingNotes r={r} />
                     </div>
-                    <BilledCell b={r.billing} status={r.status} match={r.match} />
                     <div className="bl-c-total">{fmtIdr(r.total)}</div>
                     <div className="bl-c-action">
                       <button type="button" className="bl-more" aria-label={`Actions for ${r.po.poNo}`} aria-haspopup="menu" aria-expanded={menuFor === r.id}

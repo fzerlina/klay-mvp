@@ -3,7 +3,7 @@
 // One of each state the PO page has to show, dated around TODAY (23 Apr
 // 2025). Four are tied to seed bills through the PO number on the bill
 // (bills.js poNo), so billing progress is real, not typed in:
-//   PO/2025/02/0001 ← BILL022  closed short (vendor couldn't deliver the rest)
+//   PO/2025/02/0001 ← BILL022  closed short on its line (vendor couldn't deliver the rest)
 //   PO/2025/03/0002 ← BILL004  fully billed → closes itself
 //   PO/2025/03/0003 ← BILL016  partly billed
 //   PO/2025/04/0004 ← BILL021  open; its bill is still waiting approval
@@ -25,6 +25,8 @@
 //                     (approval is on the bill)
 //
 // Lines: `account` for a service or expense, `itemId` for a catalogue item.
+// `lineType` is "goods" or "service" (12 Dec 2026; see lineTypeOf). A line
+// closed short carries `closed: { qty, amount, reason, by, at }`.
 // `taxKey` is one of PO_TAX_CHOICES (lib/purchaseOrders.js).
 
 const L = (id, desc, qty, unit, price, account, extra = {}) => ({ id, desc, qty, unit, price, discount: 0, account, taxKey: "ppn12dnl", ...extra });
@@ -32,18 +34,23 @@ const ev = (type, action, by, at, note) => ({ type, action, by, at, ...(note ? {
 
 export const PURCHASE_ORDERS = [
   {
-    id: "po-0001", poNo: "PO/2025/02/0001", status: "closed", closeReason: "Vendor can only supply 9 of the 12 lots this season — the rest is cancelled.",
+    // Closed short per line (12 Dec 2026): 9 of 12 lots billed, 3 closed —
+    // saved on the line, so the PO reads Closed by itself.
+    id: "po-0001", poNo: "PO/2025/02/0001", status: "open",
     vendor: "V066", date: "2025-02-24", deliveryDate: "2025-03-05", terms: "NET 30", shipTo: "company",
     noteToVendor: "Kirim ke gudang Cikarang. Mohon sertakan surat jalan.", memo: "Packaging for Q1 production run.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-02-25",
-    lines: [L("l1", "Material kemasan — lot 25 kg", 12, "lot", 4425000, "1-1300")],
+    lines: [L("l1", "Material kemasan — lot 25 kg", 12, "lot", 4425000, "1-1300", {
+      lineType: "goods",
+      closed: { qty: 3, amount: 13275000, reason: "Vendor can only supply 9 of the 12 lots this season — the rest is cancelled.", by: "Sari Dewanti", at: "2025-03-12" },
+    })],
     attachments: [{ name: "Penawaran-KencanaEnergi-0224.pdf", size: 182000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-02-25", round: 1 }], required: 1, round: 1,
     audit: [
       ev("created", "PO created", "Dimas Prasetyo", "2025-02-24"),
       ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-02-24"),
       ev("approved", "Approved", "Sari Dewanti", "2025-02-25"),
-      ev("closed", "Closed — the unbilled rest won't be ordered", "Sari Dewanti", "2025-03-12", "Vendor can only supply 9 of the 12 lots this season — the rest is cancelled."),
+      ev("closed", "Closed short — Material kemasan — lot 25 kg", "Sari Dewanti", "2025-03-12", "Vendor can only supply 9 of the 12 lots this season — the rest is cancelled."),
     ],
   },
   {
@@ -84,8 +91,8 @@ export const PURCHASE_ORDERS = [
     noteToVendor: "", memo: "Printers & scanners for the new Bandung branch.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-02",
     lines: [
-      L("l1", "AC & pendingin ruangan — filter", 27, "pcs", 6000, "1-6300"),
-      L("l2", "Printer & scanner multifungsi", 38, "unit", 3025000, "1-6300"),
+      L("l1", "AC & pendingin ruangan — filter", 27, "pcs", 6000, "1-6300", { lineType: "goods" }),
+      L("l2", "Printer & scanner multifungsi", 38, "unit", 3025000, "1-6300", { lineType: "goods" }),
     ],
     attachments: [{ name: "Penawaran-SuryaTekstil.pdf", size: 98000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-02", round: 1 }], required: 1, round: 1,
@@ -116,8 +123,8 @@ export const PURCHASE_ORDERS = [
     noteToVendor: "Barang diantar ke lantai 3.", memo: "Paint & filler — meeting room refresh.",
     createdBy: "Budi Santoso", approvedAt: "2025-04-10",
     lines: [
-      L("l1", "Cat tembok interior 20 L", 5, "pail", 1250000, "6-3200"),
-      L("l2", "Plamir & dempul", 10, "kg", 250000, "6-3200"),
+      L("l1", "Cat tembok interior 20 L", 5, "pail", 1250000, "6-3200", { lineType: "goods" }),
+      L("l2", "Plamir & dempul", 10, "kg", 250000, "6-3200", { lineType: "goods" }),
     ],
     attachments: [],
     approvals: [], required: 0, round: 1,
@@ -133,8 +140,8 @@ export const PURCHASE_ORDERS = [
     createdBy: "Dimas Prasetyo",
     rejection: { by: "Sari Dewanti", at: "2025-04-16", note: "Get a second quote — the last run cost Rp 9 jt for the same quantity." },
     lines: [
-      L("l1", "Brosur A5 2 sisi, art paper 150 gsm", 5000, "lembar", 1800, "6-1200"),
-      L("l2", "Banner flexi 3×1 m", 12, "pcs", 285000, "6-1200"),
+      L("l1", "Brosur A5 2 sisi, art paper 150 gsm", 5000, "lembar", 1800, "6-1200", { lineType: "goods" }),
+      L("l2", "Banner flexi 3×1 m", 12, "pcs", 285000, "6-1200", { lineType: "goods" }),
     ],
     attachments: [],
     approvals: [], required: 1, round: 1,
@@ -170,8 +177,8 @@ export const PURCHASE_ORDERS = [
     noteToVendor: "Garansi resmi 3 tahun. Instalasi termasuk.", memo: "Laptops for the new sales team (40 seats).",
     createdBy: "Budi Santoso",
     lines: [
-      L("l1", "Laptop 14\" i7 / 16 GB / 512 GB SSD", 40, "unit", 14500000, "1-6300"),
-      L("l2", "Docking station USB-C", 40, "unit", 1000000, "1-6300", { discount: 5 }),
+      L("l1", "Laptop 14\" i7 / 16 GB / 512 GB SSD", 40, "unit", 14500000, "1-6300", { lineType: "goods" }),
+      L("l2", "Docking station USB-C", 40, "unit", 1000000, "1-6300", { discount: 5, lineType: "goods" }),
     ],
     attachments: [{ name: "Penawaran-AgungElektronik.pdf", size: 205000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-22", round: 1 }], required: 2, round: 1,
@@ -190,8 +197,8 @@ export const PURCHASE_ORDERS = [
     noteToVendor: "", memo: "Corrugated boxes for May orders.",
     createdBy: "Dimas Prasetyo",
     lines: [
-      L("l1", "Kardus double wall 40×30×30", 5000, "pcs", 6200, "1-1300"),
-      L("l2", "Lakban coklat 48 mm", 200, "roll", 9500, "1-1300"),
+      L("l1", "Kardus double wall 40×30×30", 5000, "pcs", 6200, "1-1300", { lineType: "goods" }),
+      L("l2", "Lakban coklat 48 mm", 200, "roll", 9500, "1-1300", { lineType: "goods" }),
     ],
     attachments: [],
     approvals: [], required: 0, round: 0,
@@ -203,7 +210,7 @@ export const PURCHASE_ORDERS = [
     noteToVendor: "Instalasi di kantor Jakarta, lantai 5.", memo: "Laptops for the new finance hires, with network setup.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-15",
     lines: [
-      L("l1", "Laptop Dell Latitude 5450", 5, "unit", 14500000, "1-6300"),
+      L("l1", "Laptop Dell Latitude 5450", 5, "unit", 14500000, "1-6300", { lineType: "goods" }),
       L("l2", "Jasa instalasi & setup jaringan", 1, "paket", 7500000, "6-2700"),
     ],
     attachments: [{ name: "Quote-TSD-Laptops-0414.pdf", size: 188000 }],
@@ -237,7 +244,7 @@ export const PURCHASE_ORDERS = [
     vendor: "V007", date: "2025-04-09", deliveryDate: "2025-04-18", terms: "NET 30", shipTo: "company",
     noteToVendor: "Desain final terlampir. Kirim ke kantor Jakarta.", memo: "2026 desk calendars for customers.",
     createdBy: "Budi Santoso", approvedAt: "2025-04-10",
-    lines: [L("l1", "Kalender meja 2026, 13 lembar", 500, "pcs", 35000, "6-1200")],
+    lines: [L("l1", "Kalender meja 2026, 13 lembar", 500, "pcs", 35000, "6-1200", { lineType: "goods" })],
     attachments: [{ name: "Desain-Kalender-2026.pdf", size: 2400000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-10", round: 1 }], required: 1, round: 1,
     audit: [
@@ -251,7 +258,7 @@ export const PURCHASE_ORDERS = [
     vendor: "V020", date: "2025-04-11", deliveryDate: "2025-04-18", terms: "NET 30", shipTo: "company",
     noteToVendor: "", memo: "Second monitors for the finance team.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-11",
-    lines: [L("l1", "Monitor 24\" IPS Full HD", 10, "unit", 2400000, "1-6300")],
+    lines: [L("l1", "Monitor 24\" IPS Full HD", 10, "unit", 2400000, "1-6300", { lineType: "goods" })],
     attachments: [{ name: "Penawaran-AgungElektronik-Monitor.pdf", size: 96000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-11", round: 1 }], required: 1, round: 1,
     audit: [
@@ -283,7 +290,7 @@ export const PURCHASE_ORDERS = [
     vendor: "V007", date: "2025-04-02", deliveryDate: "2025-04-11", terms: "NET 30", shipTo: "company",
     noteToVendor: "Bordir logo di dada kiri. Ukuran sesuai lampiran.", memo: "Polo shirts for the sales event team.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-03",
-    lines: [L("l1", "Kaos polo seragam, bordir logo", 200, "pcs", 85000, "6-1200")],
+    lines: [L("l1", "Kaos polo seragam, bordir logo", 200, "pcs", 85000, "6-1200", { lineType: "goods" })],
     attachments: [{ name: "Ukuran-Kaos-Event.xlsx", size: 24000 }],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-03", round: 1 }], required: 1, round: 1,
     audit: [
@@ -299,7 +306,7 @@ export const PURCHASE_ORDERS = [
     vendor: "V020", date: "2025-04-07", deliveryDate: "2025-04-15", terms: "NET 30", shipTo: "company",
     noteToVendor: "", memo: "Wireless keyboard & mouse sets for the call centre.",
     createdBy: "Budi Santoso", approvedAt: "2025-04-07",
-    lines: [L("l1", "Keyboard & mouse wireless set", 30, "set", 350000, "1-6300")],
+    lines: [L("l1", "Keyboard & mouse wireless set", 30, "set", 350000, "1-6300", { lineType: "goods" })],
     attachments: [],
     approvals: [{ by: "Sari Dewanti", at: "2025-04-07", round: 1 }], required: 1, round: 1,
     audit: [
