@@ -86,6 +86,18 @@ function RowMenu({ row, onClose, onAction }) {
   );
 }
 
+// Status tabs over the request's progress (lib/requests PROGRESS_LABEL).
+// Approved = approved, PO or journal still to come; Completed = ordered,
+// closed, posted or paid.
+const STATUS_TABS = [
+  { k: "all", lbl: "All", of: [] },
+  { k: "draft", lbl: "Draft", of: ["draft", "sentBack"] },
+  { k: "pending", lbl: "Waiting Approval", of: ["pending"] },
+  { k: "approved", lbl: "Approved", of: ["toOrder", "partial", "toPost"] },
+  { k: "completed", lbl: "Completed", of: ["ordered", "closed", "posted", "paid"] },
+  { k: "rejected", lbl: "Rejected", of: ["rejected", "cancelled"] },
+];
+
 export default function RequestsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -125,30 +137,29 @@ export default function RequestsPage() {
     };
   }), [requests, pos, payments, jeFor, user, canOrder, canPost]);
 
-  // Tabs: what's waiting on this person first, then their own, then all.
-  const tabs = useMemo(() => {
-    const t = [];
-    const approve = rows.filter((r) => r.myTurn).length;
-    const order = rows.filter((r) => r.canOrder).length;
-    const post = rows.filter((r) => r.toPost).length;
-    if (approve || isFinance) t.push({ k: "approve", lbl: "To Approve", n: approve });
-    if (canOrder) t.push({ k: "order", lbl: "To Order", n: order });
-    if (canPost) t.push({ k: "post", lbl: "To Post", n: post });
-    t.push({ k: "mine", lbl: "My Requests", n: rows.filter((r) => r.mine).length });
-    if (isFinance) t.push({ k: "all", lbl: "All", n: rows.length });
-    return t;
-  }, [rows, isFinance, canOrder, canPost]);
-  const defaultTab = tabs.find((t) => t.n > 0 && t.k !== "all" && t.k !== "mine")?.k || "mine";
+  // Who sees what: Finance sees every request; anyone else sees their own and
+  // the ones waiting on them (to approve, order or post).
+  const visible = useMemo(
+    () => (isFinance ? rows : rows.filter((r) => r.mine || r.myTurn || r.canOrder || r.toPost)),
+    [rows, isFinance],
+  );
+  // Tabs name the request's status, All first (as on the PO list). What waits
+  // on this person is the "Mine / My approval" filter, not a tab (13 Dec 2026).
+  const tabs = useMemo(() => STATUS_TABS.map((t) => ({ ...t, n: t.k === "all" ? visible.length : visible.filter((r) => t.of.includes(r.progress)).length })), [visible]);
+  const defaultTab = "all";
   const tab = params.get("tab") && tabs.some((t) => t.k === params.get("tab")) ? params.get("tab") : defaultTab;
+  const tabDef = tabs.find((t) => t.k === tab);
+  const [who, setWho] = useState("anyone");
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return rows
-      .filter((r) => (tab === "approve" ? r.myTurn : tab === "order" ? r.canOrder : tab === "post" ? r.toPost : tab === "mine" ? r.mine : true))
+    return visible
+      .filter((r) => tab === "all" || tabDef?.of.includes(r.progress))
+      .filter((r) => (who === "mine" ? r.mine : who === "me" ? r.myTurn || r.canOrder || r.toPost : true))
       .filter((r) => type === "all" || r.req.type === type)
       .filter((r) => !needle || [r.req.no, r.req.purpose, r.req.requester?.name, ...(r.req.lines || []).map((l) => l.desc || l.merchant)].some((s) => String(s || "").toLowerCase().includes(needle)))
       .sort((a, b) => (b.req.date || "").localeCompare(a.req.date || "") || b.req.no.localeCompare(a.req.no));
-  }, [rows, tab, type, q]);
+  }, [visible, tab, tabDef, who, type, q]);
 
   const selectedRows = rows.filter((r) => checked.has(r.id));
   const approvable = selectedRows.filter((r) => r.myTurn);
@@ -215,6 +226,11 @@ export default function RequestsPage() {
               {q && <button type="button" className="bl-search-x" onClick={() => setQ("")} aria-label="Clear search">×</button>}
             </div>
             <div className="bl-toolbar-right">
+              <div className="bl-chips rq-filters" role="group" aria-label="Whose requests">
+                {[["anyone", "Everyone"], ["mine", "Mine"], ["me", "Waiting on me"]].map(([k, lbl]) => (
+                  <button type="button" key={k} aria-pressed={who === k} className={`bl-chip${who === k ? " on" : ""}`} onClick={() => { setChecked(new Set()); setWho(k); }}>{lbl}</button>
+                ))}
+              </div>
               <div className="bl-chips rq-filters" role="group" aria-label="Request type">
                 {[["all", "All types"], ["purchase", "Purchase"], ["expense", "Expense"]].map(([k, lbl]) => (
                   <button type="button" key={k} aria-pressed={type === k} className={`bl-chip${type === k ? " on" : ""}`} onClick={() => setType(k)}>{lbl}</button>
@@ -239,8 +255,8 @@ export default function RequestsPage() {
               </div>
               {shown.length === 0 ? (
                 <div className="bl-empty">
-                  <div className="bl-empty-t">{q.trim() ? `No results for "${q.trim()}"` : tab === "approve" ? "Nothing waiting on your approval" : tab === "order" ? "Nothing to order" : tab === "post" ? "Nothing to post" : "No requests yet"}</div>
-                  <div className="bl-empty-s">{tab === "mine" ? "Raise a request to buy something or to claim back what you paid." : "Requests show here when they need you."}</div>
+                  <div className="bl-empty-t">{q.trim() ? `No results for "${q.trim()}"` : who === "me" ? "Nothing waiting on you" : tab === "all" ? "No requests yet" : `No ${tabDef?.lbl.toLowerCase()} requests`}</div>
+                  <div className="bl-empty-s">{tab === "all" && who !== "me" ? "Raise a request to buy something or to claim back what you paid." : "Requests show here when they reach this status."}</div>
                 </div>
               ) : shown.map((r) => (
                 <div key={r.id} className="bl-row-wrap">
