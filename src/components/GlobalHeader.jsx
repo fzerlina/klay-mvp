@@ -2,13 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { NavLink } from "react-router-dom";
 import { useCurrentUser, PERSONAS } from "../state/CurrentUserContext";
 import { ROLES } from "../data/seed/roles";
-import { computeApCloseSummary, computeBillPostingProgress } from "../data/seed/apClose";
 import { TODAY } from "../lib/clock";
 
 // Global header — matches Storybook "Shell / Global Header": brand-gradient bar,
 // KLAY logo + "Today" pill on the left. Prototype-only controls live here too:
-// the period-close pill (Storybook's "period pill" variant), Ask Klay, the
-// notifications bell and the demo persona switcher (in the user-menu slot).
+// Ask Klay, the notifications bell and the demo persona switcher (in the user-menu slot).
 
 function initials(name) {
   if (!name) return "?";
@@ -59,35 +57,6 @@ function TodayPill() {
       <svg viewBox="0 0 24 24" aria-hidden><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
       Today: {label}
     </span>
-  );
-}
-
-// Period-close pill. Close owners (who can approve+post AP) see readiness;
-// everyone else sees their open close tasks. Ring = period bills posted to GL.
-function ClosePill() {
-  const { hasLevel } = useCurrentUser();
-  const isCloseOwner = hasLevel("ap", "approve+post");
-  const s = computeApCloseSummary();
-  const posting = computeBillPostingProgress();
-  const R = 7;
-  const C = 2 * Math.PI * R;
-  const frac = posting.total ? posting.posted / posting.total : 0;
-  const pct = Math.round(frac * 100);
-  const sub = isCloseOwner
-    ? (s.ready ? "Ready to close" : `${s.blockerCount} blocker${s.blockerCount === 1 ? "" : "s"}`)
-    : (s.open === 0 ? "All caught up" : `${s.open} open task${s.open === 1 ? "" : "s"}`);
-  return (
-    <NavLink to="/close" className={({ isActive }) => `gh-pill gh-close${isActive ? " active" : ""}`} title={`April Close — ${sub} (${pct}% of bills posted)`}>
-      <svg className="gh-close-ring" viewBox="0 0 18 18" aria-hidden>
-        <circle cx="9" cy="9" r={R} fill="none" stroke="rgba(255,255,255,.28)" strokeWidth="2.2" />
-        {frac > 0 && (
-          <circle cx="9" cy="9" r={R} fill="none" stroke="#6FD39B" strokeWidth="2.2" strokeLinecap="round"
-            strokeDasharray={`${frac * C} ${C}`} transform="rotate(-90 9 9)" />
-        )}
-      </svg>
-      <span>April Close</span>
-      <span className="gh-close-sub">· {sub}</span>
-    </NavLink>
   );
 }
 
@@ -158,7 +127,6 @@ export default function GlobalHeader() {
       <div className="gh-left">
         <Logo />
         <TodayPill />
-        <ClosePill />
       </div>
       <div className="gh-right">
         <AskKlay />

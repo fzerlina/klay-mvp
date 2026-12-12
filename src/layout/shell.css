@@ -18,9 +18,6 @@
 .gh-pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:var(--radius-md);background:rgba(248,243,232,.12);border:1px solid transparent;color:var(--color-kaolin);font-family:var(--font-sans);font-size:12px;line-height:20px;font-weight:500;white-space:nowrap;text-decoration:none;flex-shrink:0}
 .gh-pill svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 a.gh-pill:hover,button.gh-pill:hover{background:rgba(255,255,255,.2)}
-.gh-close.active{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.3)}
-.gh-close .gh-close-ring{width:18px;height:18px;stroke:none}
-.gh-close-sub{color:rgba(248,243,232,.75);font-weight:400}
 .gh-ai-icon{color:var(--klay-ai);fill:var(--klay-ai)!important;stroke:var(--klay-ai)!important}
 .gh-btn{cursor:pointer}
 .gh-kbd{font-family:var(--font-mono);font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.2);color:rgba(255,255,255,.8)}
