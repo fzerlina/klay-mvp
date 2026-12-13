@@ -6,7 +6,7 @@ import { usePayments } from "../state/PaymentsContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { formatDateEn } from "../lib/format";
 import {
-  PROGRESS_LABEL, PROGRESS_PILL, REQUEST_TYPE_LABEL, canSignRequest, requestProgress, requestTotal, orderingState,
+  REQUEST_STATUS, STATUS_LABEL, STATUS_PILL, REQUEST_TYPE_LABEL, canSignRequest, requestProgress, requestTotal, orderingState,
 } from "../lib/requests";
 import "./modules.css";
 import "./invoices-ledger.css";
@@ -80,28 +80,29 @@ function RowMenu({ row, onClose, onAction }) {
     <div className="bl-menu bl-row-menu" ref={ref} onClick={(e) => e.stopPropagation()}>
       <button type="button" className="bl-menu-item" onClick={() => onAction("view", row)}>View request</button>
       {row.mine && row.req.status === "draft" && <button type="button" className="bl-menu-item" onClick={() => onAction("edit", row)}>Edit</button>}
-      {row.myTurn && <button type="button" className="bl-menu-item" onClick={() => onAction("approve", row)}>Approve</button>}
+      {(row.myTurn || row.toPost) && <button type="button" className="bl-menu-item" onClick={() => onAction("approve", row)}>{row.toPost ? "Approve & Post" : "Approve"}</button>}
       {row.canOrder && <button type="button" className="bl-menu-item" onClick={() => onAction("po", row)}>Create PO</button>}
     </div>
   );
 }
 
-// Status tabs over the request's progress (lib/requests PROGRESS_LABEL).
-// Approved = approved, PO or journal still to come; Completed = ordered,
-// closed, posted or paid.
+// Status tabs = the request status (lib/requests REQUEST_STATUS); the Status
+// column shows the same name, and the line under it the detail (13 Dec 2026).
+// An expense waiting on Finance is still Waiting Approval; once posted it's
+// Approved (to pay) until it's paid.
 const STATUS_TABS = [
   { k: "all", lbl: "All", of: [] },
-  { k: "draft", lbl: "Draft", of: ["draft", "sentBack"] },
+  { k: "draft", lbl: "Draft", of: ["draft"] },
   { k: "pending", lbl: "Waiting Approval", of: ["pending"] },
-  { k: "approved", lbl: "Approved", of: ["toOrder", "partial", "toPost"] },
-  { k: "completed", lbl: "Completed", of: ["ordered", "closed", "posted", "paid"] },
+  { k: "approved", lbl: "Approved", of: ["approved"] },
+  { k: "completed", lbl: "Completed", of: ["completed"] },
   { k: "rejected", lbl: "Rejected", of: ["rejected", "cancelled"] },
 ];
 
 export default function RequestsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { requests, approveRequest, jeFor } = useRequests();
+  const { requests, approveRequest, postExpenseJournal, jeFor } = useRequests();
   const { pos } = usePurchaseOrders();
   const { payments } = usePayments();
   const { user, hasCapability } = useCurrentUser();
@@ -125,15 +126,15 @@ export default function RequestsPage() {
     const je = jeFor(req);
     const progress = requestProgress(req, { pos, je, paidSoFar: je ? payments[je.je_number]?.paidSoFar || 0 : 0 });
     const signed = (req.approvals || []).filter((a) => a.round === req.round).length;
-    const ordering = req.type === "purchase" && req.status === "approved" ? orderingState(req, pos) : null;
+    const ordering = req.type === "purchase" && (req.status === "approved" || req.status === "closed") ? orderingState(req, pos) : null;
     return {
-      id: req.id, req, progress, total: requestTotal(req), je,
+      id: req.id, req, progress, status: REQUEST_STATUS[progress], total: requestTotal(req), je,
       mine: req.requester?.id === user.id,
       myTurn: canSignRequest(req, user),
       signed,
       ordering,
       canOrder: canOrder && req.type === "purchase" && req.status === "approved" && progress !== "ordered",
-      toPost: canPost && req.type === "expense" && progress === "toPost",
+      toPost: canPost && req.type === "expense" && progress === "toPost" && req.requester?.id !== user.id,
     };
   }), [requests, pos, payments, jeFor, user, canOrder, canPost]);
 
@@ -145,7 +146,7 @@ export default function RequestsPage() {
   );
   // Tabs name the request's status, All first (as on the PO list). What waits
   // on this person is the "Mine / My approval" filter, not a tab (13 Dec 2026).
-  const tabs = useMemo(() => STATUS_TABS.map((t) => ({ ...t, n: t.k === "all" ? visible.length : visible.filter((r) => t.of.includes(r.progress)).length })), [visible]);
+  const tabs = useMemo(() => STATUS_TABS.map((t) => ({ ...t, n: t.k === "all" ? visible.length : visible.filter((r) => t.of.includes(r.status)).length })), [visible]);
   const defaultTab = "all";
   const tab = params.get("tab") && tabs.some((t) => t.k === params.get("tab")) ? params.get("tab") : defaultTab;
   const tabDef = tabs.find((t) => t.k === tab);
@@ -154,7 +155,7 @@ export default function RequestsPage() {
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return visible
-      .filter((r) => tab === "all" || tabDef?.of.includes(r.progress))
+      .filter((r) => tab === "all" || tabDef?.of.includes(r.status))
       .filter((r) => (who === "mine" ? r.mine : who === "me" ? r.myTurn || r.canOrder || r.toPost : true))
       .filter((r) => type === "all" || r.req.type === type)
       .filter((r) => !needle || [r.req.no, r.req.purpose, r.req.requester?.name, ...(r.req.lines || []).map((l) => l.desc || l.merchant)].some((s) => String(s || "").toLowerCase().includes(needle)))
@@ -162,7 +163,9 @@ export default function RequestsPage() {
   }, [visible, tab, tabDef, who, type, q]);
 
   const selectedRows = rows.filter((r) => checked.has(r.id));
-  const approvable = selectedRows.filter((r) => r.myTurn);
+  // Finance's stage counts too: approving an expense waiting on Finance posts its journal.
+  const approvable = selectedRows.filter((r) => r.myTurn || r.toPost);
+  const approveOne = (r) => (r.toPost ? postExpenseJournal(r.id, user.name) : approveRequest(r.id, user.name));
   const selectedTotal = selectedRows.reduce((s, r) => s + r.total, 0);
   const shownTotal = shown.reduce((s, r) => s + r.total, 0);
   const allOn = shown.length > 0 && shown.every((r) => checked.has(r.id));
@@ -175,22 +178,30 @@ export default function RequestsPage() {
     if (kind === "view") navigate(`/requests/${r.id}`);
     if (kind === "edit") navigate(`/requests/${r.id}/edit`);
     if (kind === "po") navigate(`/purchase-orders/new?request=${r.id}`);
-    if (kind === "approve") { approveRequest(r.id, user.name); setToast(`Approved ${r.req.no}`); }
+    if (kind === "approve") { approveOne(r); setToast(r.toPost ? `Approved and posted ${r.req.no}` : `Approved ${r.req.no}`); }
   };
   const approveSelected = () => {
-    approvable.forEach((r) => approveRequest(r.id, user.name));
+    approvable.forEach(approveOne);
     setToast(`Approved ${approvable.length} request${approvable.length === 1 ? "" : "s"}${approvable.length < selectedRows.length ? ` · ${selectedRows.length - approvable.length} skipped (not yours to approve)` : ""}`);
     setChecked(new Set());
   };
 
+  // The detail under the status: whose turn, or how far it got.
   const sub = (r) => {
     const p = r.progress;
+    const nPo = r.ordering?.pos.length || 0;
+    const pos = nPo ? ` · ${nPo} PO${nPo === 1 ? "" : "s"}` : "";
+    if (p === "sentBack") return <span className="pol-sub warn">• {r.mine ? "Sent back — change it and submit again" : `Sent back by ${r.req.sentBack?.by}`}</span>;
     if (p === "pending") return <span className={`pol-sub${r.myTurn ? " mine" : ""}`}>{r.myTurn ? "• Your approval" : `• ${r.signed} of ${r.req.required} approved`}</span>;
-    if (p === "sentBack") return <span className="pol-sub warn">• {r.mine ? "Change it and submit again" : `Sent back by ${r.req.sentBack?.by}`}</span>;
+    if (p === "toPost") return <span className={`pol-sub${r.toPost ? " mine" : ""}`}>• {r.toPost ? "Your approval · Finance" : "Waiting on Finance"}</span>;
+    if (p === "toOrder") return <span className={`pol-sub${r.canOrder ? " mine" : ""}`}>• To order</span>;
+    if (p === "partial") return <span className={`pol-sub${r.canOrder ? " mine" : ""}`}>• Partially ordered{pos}</span>;
+    if (p === "ordered") return <span className="pol-sub">• Ordered{pos}</span>;
+    if (p === "closed") return <span className="pol-sub">• Closed{pos}</span>;
+    if (p === "posted") return <span className="pol-sub await">• To pay · on the Payment list</span>;
+    if (p === "paid") return <span className="pol-sub">• Paid{r.req.paidBy === "petty" ? " from petty cash" : ""}</span>;
     if (p === "rejected") return <span className="pol-sub warn">• by {r.req.rejection?.by}</span>;
-    if (r.ordering && r.ordering.pos.length) return <span className="pol-sub">• {r.ordering.pos.length} PO{r.ordering.pos.length === 1 ? "" : "s"}</span>;
-    if (p === "toPost") return <span className={`pol-sub${r.toPost ? " mine" : ""}`}>• {r.toPost ? "Check and post" : r.je?.je_number}</span>;
-    if (p === "posted") return <span className="pol-sub await">• on the Payment list</span>;
+    if (p === "cancelled") return <span className="pol-sub">• Withdrawn by {r.req.requester?.name}</span>;
     return null;
   };
 
@@ -274,7 +285,7 @@ export default function RequestsPage() {
                     </div>
                     <div className="bl-c-date">{fmtDate(r.req.date)}</div>
                     <div className="bl-c-status">
-                      <span className={`bl-pill ${PROGRESS_PILL[r.progress]}`}>{PROGRESS_LABEL[r.progress]}</span>
+                      <span className={`bl-pill ${STATUS_PILL[r.status]}`}>{STATUS_LABEL[r.status]}</span>
                       {sub(r)}
                     </div>
                     <div className="bl-c-total">{fmtIdr(r.total)}</div>

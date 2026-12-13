@@ -12,10 +12,10 @@ import {
 // Purchase & Expense Requests (12 Dec 2026 draft — lib/requests.js has the
 // rules). Prototype: in memory. Every transition writes its own audit event.
 //
-// An approved EXPENSE request writes its journal here, waiting for Finance
-// (status "pending"). Posting it from the request (or from the journal entry)
-// is Finance's step; sending it back voids the journal and returns the
-// request to the requester.
+// An EXPENSE request that clears its approval bands writes its journal here
+// (status "pending"). Finance is the last approval stage: Finance's approval
+// posts the journal (from the request, or from the journal entry); sending it
+// back voids the journal and returns the request to the requester.
 
 const RequestsContext = createContext(null);
 const today = () => isoLocal(TODAY);
@@ -47,7 +47,7 @@ export function RequestsProvider({ children }) {
     addJournalEntry(expenseJournal(req, { jeNumber, date: today(), categories, payee: employeePayeeOf(req.requester.id) }));
     return {
       ...req, status: "approved", approvedAt: today(), jeNumber,
-      audit: [...(req.audit || []), ev("approved", `${note || "Approved"} — journal ${jeNumber} waits for Finance`, by)],
+      audit: [...(req.audit || []), ev("approved", `${note || "Approved"} — journal ${jeNumber} waits for Finance's approval`, by)],
     };
   }, [addJournalEntry, peekNextJeNumber, categories]);
 
@@ -140,14 +140,14 @@ export function RequestsProvider({ children }) {
     ...r, audit: [...(r.audit || []), ev("po", `PO ${poNo} raised from this request`, by, note)],
   })), [patch]);
 
-  // Expense: Finance posts the journal the approval wrote.
+  // Expense: Finance's approval — the last stage — posts the journal.
   const postExpenseJournal = useCallback((id, by) => {
     const req = requests.find((r) => r.id === id);
     if (!req?.jeNumber) return;
     updateJournalEntry(req.jeNumber, (je) => approvedEntry(je, { by, today: today(), self: false }));
     patch(id, (r) => ({
       ...r,
-      audit: [...(r.audit || []), ev("posted", `Journal ${r.jeNumber} posted — ${r.paidBy === "petty" ? "paid from petty cash" : "on the Payment list"}`, by)],
+      audit: [...(r.audit || []), ev("posted", `Approved by Finance — journal ${r.jeNumber} posted, ${r.paidBy === "petty" ? "paid from petty cash" : "on the Payment list"}`, by)],
     }));
   }, [requests, updateJournalEntry, patch]);
 

@@ -68,12 +68,18 @@ function useClickOutside(ref, onClose) {
   }, [ref, onClose]);
 }
 
-// Create PO: the same one-step start as Create Invoice (12 Dec 2026) — upload
-// a PO already raised elsewhere (Klay reads it and records it), or fill in
-// Klay's PO template. 12 Dec 2026 draft: a third way, from an approved
-// purchase request — pick the request, the form comes filled in.
+// Create PO (13 Dec 2026): first say whether the PO is for a purchase
+// request — Yes (pick one of the approved requests still to order) or No
+// (raise it directly). Picking a request opens Klay's PO template filled in
+// from it — within the request it's approved on submit. No request → the same
+// two ways as Create Invoice: upload a PO raised elsewhere, or the template.
+const ICO_REQ = <svg viewBox="0 0 24 24"><path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg>;
+const ICO_DIRECT = <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>;
+
 function CreatePoChoice({ onPick, onClose, toOrder = [] }) {
-  const [step, setStep] = useState("choose");
+  // "pr" → has a request? · "pick" → which request (opens the template)
+  // · "how" → no request: upload or template
+  const [step, setStep] = useState("pr");
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
@@ -81,54 +87,75 @@ function CreatePoChoice({ onPick, onClose, toOrder = [] }) {
   }, [onClose]);
   return (
     <div className="modal-overlay open" onClick={onClose}>
-      <div className="choice-box ic-choice" role="dialog" aria-modal="true" aria-labelledby="pol-choice-title" onClick={(e) => e.stopPropagation()}>
+      <div className="choice-box ic-choice pol-choice" role="dialog" aria-modal="true" aria-labelledby="pol-choice-title" onClick={(e) => e.stopPropagation()}>
         <div className="choice-head">
-          <div className="choice-title" id="pol-choice-title">Create Purchase Order</div>
+          <div>
+            <div className="choice-title" id="pol-choice-title">Create Purchase Order</div>
+            <div className="pol-choice-step">
+              {step === "pr" ? "Is this PO for a purchase request?" : step === "pick" ? "Which purchase request? The PO template opens filled in from it." : "No purchase request"}
+            </div>
+          </div>
           <button type="button" className="choice-close" onClick={onClose} aria-label="Close">
             <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <div className="method-cards">
-          <button type="button" className="method-card" onClick={() => onPick("upload")}>
-            <div className="method-icon upload">
-              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            </div>
-            <div className="method-title">Upload existing PDF</div>
-            <div className="method-sub">Already raised the PO elsewhere? Upload the PDF. Klay reads it and records it with the next PO number.</div>
-            <span className="method-tag ai">
-              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
-              Read by Klay AI
-            </span>
-          </button>
-          <button type="button" className="method-card" onClick={() => onPick("template")}>
-            <div className="method-icon manual">
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-            </div>
-            <div className="method-title">Create PDF from the template</div>
-            <div className="method-sub">Fill in the details and Klay makes the PO PDF, in Bahasa or English. The vendor gets it once it's approved.</div>
-            <span className="method-tag man">Klay PO template</span>
-          </button>
-        </div>
-        {step === "choose" ? (
-          <button type="button" className="pol-from-req" onClick={() => setStep("request")} disabled={toOrder.length === 0}>
-            <span>
-              <strong>From an approved request</strong>
-              <small>{toOrder.length ? `${toOrder.length} approved purchase request${toOrder.length === 1 ? "" : "s"} to order. The PO comes filled in, and within the request it's approved on submit.` : "No approved purchase requests waiting to be ordered."}</small>
-            </span>
-            {toOrder.length > 0 && <svg viewBox="0 0 16 16" aria-hidden><path d="M6 3l5 5-5 5"/></svg>}
-          </button>
-        ) : (
+
+        {step === "pr" && (
+          <div className="method-cards">
+            <button type="button" className="method-card" disabled={toOrder.length === 0} onClick={() => setStep("pick")}>
+              <div className="method-icon upload">{ICO_REQ}</div>
+              <div className="method-title">Yes, from a request</div>
+              <div className="method-sub">{toOrder.length
+                ? "Pick the approved request. The PO comes filled in, and within the request it's approved on submit."
+                : "No approved purchase requests are waiting to be ordered."}</div>
+              <span className="method-tag ai">{toOrder.length} to order</span>
+            </button>
+            <button type="button" className="method-card" onClick={() => setStep("how")}>
+              <div className="method-icon manual">{ICO_DIRECT}</div>
+              <div className="method-title">No purchase request</div>
+              <div className="method-sub">Raise the PO directly. It goes through PO approval.</div>
+              <span className="method-tag man">Direct PO</span>
+            </button>
+          </div>
+        )}
+
+        {step === "pick" && (
           <div className="pol-req-pick" role="list" aria-label="Approved purchase requests">
             {toOrder.map((r) => (
-              <button type="button" role="listitem" key={r.id} className="pol-req-row" onClick={() => onPick("request", r.id)}>
+              <button type="button" role="listitem" key={r.id} className="pol-req-row" onClick={() => onPick("template", r.id)}>
                 <span className="pol-req-no">{r.no}</span>
                 <span className="pol-req-what"><strong>{r.purpose}</strong><small>{r.requester.name} · {r.dept}{r.state === "partial" ? " · part ordered" : ""}</small></span>
                 <span className="pol-req-amt">IDR {r.left.toLocaleString("id-ID")}<small>left to order</small></span>
               </button>
             ))}
-            <button type="button" className="pod-link" onClick={() => setStep("choose")}>Back</button>
           </div>
         )}
+
+        {step === "how" && (
+          <div className="method-cards">
+            <button type="button" className="method-card" onClick={() => onPick("upload")}>
+              <div className="method-icon upload">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <div className="method-title">Upload existing PDF</div>
+              <div className="method-sub">Already raised the PO elsewhere? Upload the PDF. Klay reads it and records it with the next PO number.</div>
+              <span className="method-tag ai">
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
+                Read by Klay AI
+              </span>
+            </button>
+            <button type="button" className="method-card" onClick={() => onPick("template")}>
+              <div className="method-icon manual">
+                <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              </div>
+              <div className="method-title">Create PDF from the template</div>
+              <div className="method-sub">Fill in the details and Klay makes the PO PDF, in Bahasa or English. The vendor gets it once it's approved.</div>
+              <span className="method-tag man">Klay PO template</span>
+            </button>
+          </div>
+        )}
+
+        {step !== "pr" && <button type="button" className="pod-link pol-choice-back" onClick={() => setStep("pr")}>Back</button>}
       </div>
     </div>
   );
@@ -677,7 +704,13 @@ export default function PurchaseOrdersPage() {
         <CreatePoChoice
           onClose={() => setChoiceOpen(false)}
           toOrder={requestsToOrder}
-          onPick={(how, reqId) => { setChoiceOpen(false); navigate(how === "request" ? `/purchase-orders/new?request=${reqId}` : how === "upload" ? "/purchase-orders/new?mode=upload" : "/purchase-orders/new"); }}
+          onPick={(how, reqId) => {
+            setChoiceOpen(false);
+            const q = new URLSearchParams();
+            if (reqId) q.set("request", reqId);
+            if (how === "upload") q.set("mode", "upload");
+            navigate(`/purchase-orders/new${q.toString() ? `?${q}` : ""}`);
+          }}
         />
       )}
       {toast && <div className="toast show">{toast}</div>}

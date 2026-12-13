@@ -76,7 +76,7 @@ export const WORKFLOW_MODULES = [
   {
     key: "expense_request", group: "transactions", title: "Expense Requests", page: "Expense Request Approval",
     noun: "expense request", plural: "expense requests", article: "an", icon: "expense",
-    desc: "Set who approves expense claims before Finance books and pays them.",
+    desc: "Set who approves expense claims. Finance always approves last, which books the claim.",
     trigger: "When an expense request is submitted", outcome: "Approved — journal to post",
     caps: ["ap.approve", "gl.approve"],
   },

@@ -24,6 +24,10 @@
 //   PO/2025/04/0017 ← BILL215  bill says 30 sets, GRN says 28 → bill on hold
 //                     (approval is on the bill)
 //
+// Raised from purchase requests (13 Dec 2026), approved on submit within the
+// request: PO/2025/04/0014 ← PR/2025/04/0004, PO/2025/04/0016 ← PR/2025/04/0005,
+// PO/2025/04/0017 ← PR/2025/04/0006 (seed/requests.js).
+//
 // Lines: `account` for a service or expense, `itemId` for a catalogue item.
 // `lineType` is "goods" or "service" (12 Dec 2026; see lineTypeOf). A line
 // closed short carries `closed: { qty, amount, reason, by, at }`.
@@ -254,17 +258,16 @@ export const PURCHASE_ORDERS = [
     ],
   },
   {
-    id: "po-0014", poNo: "PO/2025/04/0014", status: "open",
+    id: "po-0014", poNo: "PO/2025/04/0014", status: "open", requestId: "req-0010", requestNo: "PR/2025/04/0004",
     vendor: "V020", date: "2025-04-11", deliveryDate: "2025-04-18", terms: "NET 30", shipTo: "company",
     noteToVendor: "", memo: "Second monitors for the finance team.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-11",
-    lines: [L("l1", "Monitor 24\" IPS Full HD", 10, "unit", 2400000, "1-6300", { lineType: "goods" })],
+    lines: [L("l1", "Monitor 24\" IPS Full HD", 10, "unit", 2400000, "1-6300", { lineType: "goods", requestLineId: "l1" })],
     attachments: [{ name: "Penawaran-AgungElektronik-Monitor.pdf", size: 96000 }],
-    approvals: [{ by: "Sari Dewanti", at: "2025-04-11", round: 1 }], required: 1, round: 1,
+    approvals: [], required: 0, round: 1,
     audit: [
-      ev("created", "PO created", "Dimas Prasetyo", "2025-04-11"),
-      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-11"),
-      ev("approved", "Approved", "Sari Dewanti", "2025-04-11"),
+      ev("created", "PO created from PR/2025/04/0004", "Dimas Prasetyo", "2025-04-11"),
+      ev("approved", "Approved on submit — within the approved request PR/2025/04/0004", "Dimas Prasetyo", "2025-04-11"),
     ],
   },
   {
@@ -286,33 +289,31 @@ export const PURCHASE_ORDERS = [
   // Short delivery (SME, 11 Dec 2026): 150 of 200 shirts arrived and were
   // billed; the rest is overdue → the PO suggests closing short.
   {
-    id: "po-0016", poNo: "PO/2025/04/0016", status: "open",
+    id: "po-0016", poNo: "PO/2025/04/0016", status: "open", requestId: "req-0011", requestNo: "PR/2025/04/0005",
     vendor: "V007", date: "2025-04-02", deliveryDate: "2025-04-11", terms: "NET 30", shipTo: "company",
     noteToVendor: "Bordir logo di dada kiri. Ukuran sesuai lampiran.", memo: "Polo shirts for the sales event team.",
     createdBy: "Dimas Prasetyo", approvedAt: "2025-04-03",
-    lines: [L("l1", "Kaos polo seragam, bordir logo", 200, "pcs", 85000, "6-1200", { lineType: "goods" })],
+    lines: [L("l1", "Kaos polo seragam, bordir logo", 200, "pcs", 85000, "6-1200", { lineType: "goods", requestLineId: "l1" })],
     attachments: [{ name: "Ukuran-Kaos-Event.xlsx", size: 24000 }],
-    approvals: [{ by: "Sari Dewanti", at: "2025-04-03", round: 1 }], required: 1, round: 1,
+    approvals: [], required: 0, round: 1,
     audit: [
-      ev("created", "PO created", "Dimas Prasetyo", "2025-04-02"),
-      ev("submitted", "Submitted for approval — needs 1", "Dimas Prasetyo", "2025-04-02"),
-      ev("approved", "Approved", "Sari Dewanti", "2025-04-03"),
+      ev("created", "PO created from PR/2025/04/0005", "Dimas Prasetyo", "2025-04-02"),
+      ev("approved", "Approved on submit — within the approved request PR/2025/04/0005", "Dimas Prasetyo", "2025-04-02"),
     ],
   },
   // Bill ≠ goods received (SME, 11 Dec 2026): 28 of 30 sets received, the
   // bill says 30 → the bill is on hold until checked against the GRN.
   {
-    id: "po-0017", poNo: "PO/2025/04/0017", status: "open",
+    id: "po-0017", poNo: "PO/2025/04/0017", status: "open", requestId: "req-0012", requestNo: "PR/2025/04/0006",
     vendor: "V020", date: "2025-04-07", deliveryDate: "2025-04-15", terms: "NET 30", shipTo: "company",
     noteToVendor: "", memo: "Wireless keyboard & mouse sets for the call centre.",
     createdBy: "Budi Santoso", approvedAt: "2025-04-07",
-    lines: [L("l1", "Keyboard & mouse wireless set", 30, "set", 350000, "1-6300", { lineType: "goods" })],
+    lines: [L("l1", "Keyboard & mouse wireless set", 30, "set", 350000, "1-6300", { lineType: "goods", requestLineId: "l1" })],
     attachments: [],
-    approvals: [{ by: "Sari Dewanti", at: "2025-04-07", round: 1 }], required: 1, round: 1,
+    approvals: [], required: 0, round: 1,
     audit: [
-      ev("created", "PO created", "Budi Santoso", "2025-04-07"),
-      ev("submitted", "Submitted for approval — needs 1", "Budi Santoso", "2025-04-07"),
-      ev("approved", "Approved", "Sari Dewanti", "2025-04-07"),
+      ev("created", "PO created from PR/2025/04/0006", "Budi Santoso", "2025-04-07"),
+      ev("approved", "Approved on submit — within the approved request PR/2025/04/0006", "Budi Santoso", "2025-04-07"),
     ],
   },
 ];

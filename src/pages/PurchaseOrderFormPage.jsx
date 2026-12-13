@@ -34,8 +34,8 @@ import "./purchase-orders.css";
 // form as cards on the left, the live printable PO as the Document Preview on
 // the right, Cancel / Save as a Draft / Submit in the footer.
 //
-// A PO is raised directly — the "From an approved request" route arrives with
-// Purchase Requests. Lines are a SERVICE (an account) or a catalogue ITEM.
+// A PO is raised directly or for a purchase request (?request=, picked first
+// in the Create PO popup). Lines are a SERVICE (an account) or a catalogue ITEM.
 // The approval card shows, before submitting, how many approvals the PO will
 // need and why — the same derivation the approver will read.
 //

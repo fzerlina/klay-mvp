@@ -18,8 +18,10 @@
 //     request (same vendor as suggested, total ≤ what's left of the request).
 //   • Expense: approved → Klay writes the journal (Dr category account, Cr
 //     2-4600 Employee Reimbursements Payable with the employee as payee, or Cr
-//     Petty Cash when paid from petty cash). It waits for Finance to post it.
-//     Once posted, it shows on Payment (lib/journalPayables.js).
+//     Petty Cash when paid from petty cash). Finance is the last approval
+//     stage (13 Dec 2026): the request stays "Waiting approval" until someone
+//     in Finance (gl.post, never the requester) approves it, which posts the
+//     journal. Once posted, it shows on Payment (lib/journalPayables.js).
 
 import { evaluate, isSetUp } from "./approvalWorkflow";
 import { COA_BY_CODE } from "../data/seed/coa";
@@ -43,8 +45,9 @@ export const REQUEST_STATUS_LABEL = {
 // ── Progress — the one status a request shows ───────────────────────────────
 // Purchase: Draft · Sent back · Waiting approval · To order · Partially
 // ordered · Ordered · Closed · Rejected · Cancelled.
-// Expense:  Draft · Sent back · Waiting approval · Waiting for Finance ·
-// Posted · Paid · Rejected · Cancelled.
+// Expense:  Draft · Sent back · Waiting approval · Posted · Paid · Rejected ·
+// Cancelled. "toPost" is still Waiting approval — Finance's stage, after the
+// approval bands; its journal is written but not posted.
 export const PROGRESS_LABEL = {
   draft: "Draft",
   sentBack: "Sent back",
@@ -53,7 +56,7 @@ export const PROGRESS_LABEL = {
   partial: "Partially ordered",
   ordered: "Ordered",
   closed: "Closed",
-  toPost: "Waiting for Finance",
+  toPost: "Waiting approval",
   posted: "Posted, to pay",
   paid: "Paid",
   rejected: "Rejected",
@@ -62,6 +65,27 @@ export const PROGRESS_LABEL = {
 export const PROGRESS_PILL = {
   draft: "draft", sentBack: "hold", pending: "review", toOrder: "approved", partial: "approved", ordered: "posted",
   closed: "draft", toPost: "review", posted: "approved", paid: "posted", rejected: "hold", cancelled: "draft",
+};
+
+// ── Request status — what the list's Status column and tabs show (13 Dec
+// 2026). Each progress above falls in one; the progress itself is the detail
+// under the status (Ordered, Closed, Posted…). Cancelled sits in the Rejected
+// tab but reads Cancelled — nobody rejected it, the requester withdrew it.
+// Approved = every approval is in and something is still to happen: a
+// purchase still to order, an expense posted but not paid yet. Completed = a
+// purchase ordered or closed, an expense paid.
+export const REQUEST_STATUS = {
+  draft: "draft", sentBack: "draft",
+  pending: "pending", toPost: "pending",
+  toOrder: "approved", partial: "approved", posted: "approved",
+  ordered: "completed", closed: "completed", paid: "completed",
+  rejected: "rejected", cancelled: "cancelled",
+};
+export const STATUS_LABEL = {
+  draft: "Draft", pending: "Waiting Approval", approved: "Approved", completed: "Completed", rejected: "Rejected", cancelled: "Cancelled",
+};
+export const STATUS_PILL = {
+  draft: "draft", pending: "review", approved: "approved", completed: "posted", rejected: "hold", cancelled: "draft",
 };
 
 // ── Expense categories (Settings → Expense Categories) ──────────────────────

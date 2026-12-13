@@ -56,3 +56,4 @@
 .rq-cat-card{border:1px solid var(--color-border-default);border-radius:10px;background:var(--color-surface-base);overflow:visible}
 .rq-cat-foot{display:flex;justify-content:space-between;align-items:center;padding:12px 10px}
 .rq-cat-note{margin:0 0 16px;font-size:13px;line-height:20px;color:var(--color-text-secondary)}
+.rq-status-detail{margin-left:8px;font-size:13px;color:var(--color-text-secondary)}

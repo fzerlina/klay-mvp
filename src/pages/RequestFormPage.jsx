@@ -435,7 +435,7 @@ export default function RequestFormPage() {
                   ? <><strong>No approval needed</strong> — it's approved when you submit.</>
                   : <><strong>Needs {approval.count} approval{approval.count === 1 ? "" : "s"}</strong>{approval.count > 1 ? (approval.order === "in" ? ", one after another" : ", in any order") : ""} — set in <Link to={`/approval/${WORKFLOW_KEY[type]}`}>Approval Workflow</Link>. You never approve your own request.</>}
                 <ul>{approval.reasons.map((r) => <li key={r.key}>{r.text}</li>)}</ul>
-                <div className="rq-muted">{isExpense ? "After approval, Finance checks and books it, then pays it." : "After approval, purchasing raises the PO."}</div>
+                <div className="rq-muted">{isExpense ? "Then Finance approves last — checks the category, receipts and tax — which books it, and pays you." : "After approval, purchasing raises the PO."}</div>
               </div>
             </section>
 

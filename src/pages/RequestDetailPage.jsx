@@ -3,6 +3,8 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useRequests } from "../state/RequestsContext";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { usePayments } from "../state/PaymentsContext";
+import { bankAccountById } from "../data/seed/bankAccounts";
+import { PAYMENT_METHOD_BY_KEY } from "../lib/paymentBreakdown";
 import { useVendors } from "../state/VendorsContext";
 import LineLinkTag from "../components/LineLinkTag";
 import { useCurrentUser } from "../state/CurrentUserContext";
@@ -10,7 +12,7 @@ import { employeePayeeOf } from "../data/seed/requests";
 import { formatDateEn } from "../lib/format";
 import { poTotals } from "../lib/purchaseOrders";
 import {
-  PAID_BY_LABEL, PROGRESS_LABEL, PROGRESS_PILL, REQUEST_TYPE_LABEL, approversLeft, canSignRequest, duplicateLines,
+  PAID_BY_LABEL, PROGRESS_LABEL, PROGRESS_PILL, REQUEST_STATUS, STATUS_LABEL, STATUS_PILL, REQUEST_TYPE_LABEL, approversLeft, canSignRequest, duplicateLines,
   orderingState, purchaseLineTotal, requestHeadroom, requestProgress, requestTotal,
 } from "../lib/requests";
 import "./modules.css";
@@ -27,7 +29,9 @@ import "./requests.css";
 //   requester   draft → Edit · Submit · Cancel;  pending → Withdraw
 //   approver    pending (their turn) → Approve · Send back · Reject
 //   purchasing  approved purchase → Create PO · Close
-//   Finance     approved expense, journal waiting → Post journal · Send back
+//   Finance     expense past the approval bands → Approve & Post · Send back
+//               (Finance is the expense's last approval stage, 13 Dec 2026:
+//               it stays Waiting approval until Finance's approval posts it)
 // An approver never approves their own request; Finance never posts their own.
 
 const fmt2 = (n) => Number(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -74,7 +78,7 @@ function Stepper({ req, progress }) {
   const ended = progress === "rejected" ? "Rejected" : progress === "cancelled" ? "Cancelled" : null;
   const steps = ended ? ["Draft", "Waiting Approval", ended] : ["Draft", "Waiting Approval", third, last];
   const idx = ended ? 3
-    : { draft: 0, sentBack: 0, pending: 1, toOrder: 2, partial: 2, toPost: 2, posted: 3, ordered: 4, closed: 4, paid: 4 }[progress] ?? 0;
+    : { draft: 0, sentBack: 0, pending: 1, toOrder: 2, partial: 2, toPost: 1, posted: 3, ordered: 4, closed: 4, paid: 4 }[progress] ?? 0;
   return (
     <div className="bd-stepper-wrap">
       <ol className="bd-stepper">
@@ -143,6 +147,9 @@ export default function RequestDetailPage() {
   const by = user.name;
   const je = jeFor(req);
   const paidSoFar = je ? payments[je.je_number]?.paidSoFar || 0 : 0;
+  // Payments recorded against the booking journal (one payable line, so it's
+  // keyed by the JE number — lib/journalPayables).
+  const payHistory = je ? payments[je.je_number]?.history || [] : [];
   const progress = requestProgress(req, { pos, je, paidSoFar });
   const total = requestTotal(req);
   const mine = req.requester?.id === user.id;
@@ -164,7 +171,7 @@ export default function RequestDetailPage() {
   if (myTurn) attn.push({ k: "approve", sev: "review", label: "Your approval", msg: `${req.requester.name} asks for IDR ${fmt2(total)}. ${signed.length ? `${signed.map((s) => s.by).join(", ")} approved already.` : ""}`, act: { label: "Approve", run: () => { approveRequest(req.id, by); say("Approved"); } } });
   if (req.sentBack && req.status === "draft") attn.push({ k: "sentBack", sev: "blocking", label: `Sent back by ${req.sentBack.by}`, msg: `“${req.sentBack.note}”${mine ? " Change it and submit again." : ""}`, act: mine ? { label: "Edit", run: () => navigate(`/requests/${req.id}/edit`) } : null });
   if (canOrder) attn.push({ k: "order", sev: "review", label: ordering.state === "partial" ? "Part ordered" : "Ready to order", msg: `IDR ${fmt2(headroom)} of the approved total is left. A PO within it — same vendor${req.vendor ? "" : " (any, none suggested)"} — is approved on submit.`, act: { label: "Create PO", run: () => navigate(`/purchase-orders/new?request=${req.id}`) } });
-  if (canPostHere) attn.push({ k: "post", sev: "review", label: "Check and post the journal", msg: `${je.je_number} was written when it was approved. Check the categories, receipts and tax, then post.`, act: { label: "Post journal", run: () => { postExpenseJournal(req.id, by); say(`Posted ${je.je_number}`); } } });
+  if (canPostHere) attn.push({ k: "post", sev: "review", label: "Your approval · Finance", msg: `${signed.map((s) => s.by).join(", ") || "The approvers"} approved it. Check the categories, receipts and tax — approving posts journal ${je.je_number}.`, act: { label: "Approve & Post", run: () => { postExpenseJournal(req.id, by); say(`Approved — ${je.je_number} posted`); } } });
   if (isExpense && req.status !== "rejected" && req.status !== "cancelled") {
     const noReceipt = (req.lines || []).filter((l) => !l.receipt);
     if (noReceipt.length) attn.push({ k: "receipt", sev: "advisory", label: "No receipt", msg: `${noReceipt.length} line${noReceipt.length === 1 ? " has" : "s have"} no receipt attached.` });
@@ -200,13 +207,13 @@ export default function RequestDetailPage() {
   }
   if (canPostHere) {
     actions.push({ k: "sendBack", label: "Send Back", kind: "outline", run: () => setDlg({ title: `Send ${req.no} back?`, body: `The journal ${je.je_number} is voided and ${req.requester.name} gets the request back as a draft. It goes through approval again.`, placeholder: "What to fix — e.g. the receipt is unreadable", confirm: "Send back", onConfirm: (t) => { returnExpense(req.id, by, t); say("Sent back — journal voided"); } }) });
-    actions.push({ k: "post", label: "Post Journal", kind: "primary", run: () => { postExpenseJournal(req.id, by); say(`Posted ${je.je_number}`); } });
+    actions.push({ k: "post", label: "Approve & Post", kind: "primary", run: () => { postExpenseJournal(req.id, by); say(`Approved — ${je.je_number} posted`); } });
   }
   const ICON = { cancel: Ico.x, reject: Ico.x, edit: Ico.edit, submit: Ico.send, approve: Ico.check, sendBack: Ico.back2, po: Ico.po, close: Ico.lock, reopen: Ico.reopen, post: Ico.post };
 
   const barNote = req.status === "pending" && !myTurn
     ? `${signed.length} of ${req.required} approved${left[0] ? ` · waiting on ${req.approvalOrder === "in" ? left[0] : left.join(", ")}` : ""}`
-    : isExpense && progress === "toPost" && !canPostHere ? (mine && hasCapability("gl.post") ? "You raised it — another person in Finance posts it" : "Waiting for Finance to post") : "";
+    : isExpense && progress === "toPost" && !canPostHere ? (mine && hasCapability("gl.post") ? "You raised it — another person in Finance approves it" : `${signed.length} of ${req.required} approved · waiting on Finance`) : "";
 
   const receipts = isExpense ? (req.lines || []).filter((l) => l.receipt).map((l) => l.receipt) : [];
   const docs = isExpense ? receipts : req.attachments || [];
@@ -280,7 +287,10 @@ export default function RequestDetailPage() {
                     <Kv label="Date" value={fmtDate(req.date)} />
                   </div>
                   <div>
-                    <Kv label="Status" value={<span className={`bdx-pill ${PROGRESS_PILL[progress]}`}>{PROGRESS_LABEL[progress]}</span>} />
+                    <Kv label="Status" value={<>
+                      <span className={`bdx-pill ${STATUS_PILL[REQUEST_STATUS[progress]]}`}>{STATUS_LABEL[REQUEST_STATUS[progress]]}</span>
+                      {PROGRESS_LABEL[progress] !== STATUS_LABEL[REQUEST_STATUS[progress]] && !["pending", "toPost", "rejected", "cancelled"].includes(progress) && <span className="rq-status-detail">{PROGRESS_LABEL[progress]}</span>}
+                    </>} />
                     {isExpense ? (
                       <>
                         <Kv label="Paid by" value={PAID_BY_LABEL[req.paidBy] || "-"} />
@@ -380,7 +390,7 @@ export default function RequestDetailPage() {
                   <div className="bdx-card-head">
                     <div>
                       <h2 className="bdx-card-title">Journal</h2>
-                      <div className="bdx-card-sub">Written when it was approved. {je.status === "posted" ? `Posted by ${je.posted_by} on ${fmtDate(je.posted_date)}.` : "Finance checks and posts it; a change goes back to the request."}</div>
+                      <div className="bdx-card-sub">Written when it was approved. {je.status === "posted" ? `Posted by ${je.posted_by} on ${fmtDate(je.posted_date)}.` : "Finance's approval posts it; a change goes back to the request."}</div>
                     </div>
                     <button type="button" className="pod-link mono" onClick={() => navigate(`/journal-entry/${je.je_number}`)}>{je.je_number}</button>
                   </div>
@@ -400,13 +410,83 @@ export default function RequestDetailPage() {
                       </tbody>
                     </table>
                   </div>
-                  {je.status === "posted" && req.paidBy !== "petty" && (
-                    <div className="rq-muted" style={{ marginTop: 8 }}>
-                      {progress === "paid" ? "Paid." : <>On the <button type="button" className="pod-link" onClick={() => navigate("/payments")}>Payment</button> list — IDR {fmt2(Math.max(0, total - paidSoFar))} to pay to {payee?.name || req.requester.name}.</>}
-                    </div>
-                  )}
                 </section>
               )}
+
+              {/* Expense: payment (13 Dec 2026). One table, like the Journal
+                  card: a row per payment recorded on the Payment list (each
+                  wrote its own journal, Dr 2-4600 / Cr bank), and while some is
+                  left, a row for it with its payment-request status. Petty cash
+                  is one row — the booking journal already credits petty cash. */}
+              {isExpense && je?.status === "posted" && (() => {
+                const left = Math.max(0, total - paidSoFar);
+                const payee_ = payee?.name || req.requester.name;
+                const reqState = payments[je.je_number] || {};
+                const REQ = {
+                  notyet: { label: "Not requested", pill: "draft", by: "AP requests it on the Payment list" },
+                  requested: { label: "Requested", pill: "review", by: reqState.requestedBy ? `by ${reqState.requestedBy}` : "" },
+                  approved: { label: "Approved to pay", pill: "approved", by: reqState.approvedBy ? `by ${reqState.approvedBy}` : "" },
+                }[reqState.request || "notyet"] || { label: "Not requested", pill: "draft", by: "" };
+                const jeLink = (n) => <button type="button" className="pod-link mono" onClick={() => navigate(`/journal-entry/${n}`)}>{n}</button>;
+                return (
+                  <section className="bdx-card">
+                    <div className="bdx-card-head">
+                      <div>
+                        <h2 className="bdx-card-title">Payment</h2>
+                        <div className="bdx-card-sub">
+                          {req.paidBy === "petty" ? "Paid from petty cash — nothing to pay back."
+                            : progress === "paid" ? `Paid to ${payee_}.`
+                            : <>To {payee_}, through the <button type="button" className="pod-link" onClick={() => navigate("/payments")}>Payment</button> list. Each payment writes its own journal.</>}
+                        </div>
+                      </div>
+                      {req.paidBy !== "petty" && <span className={`bdx-pill ${progress === "paid" ? "posted" : paidSoFar > 0 ? "review" : "draft"}`}>{progress === "paid" ? "Paid" : paidSoFar > 0 ? "Part paid" : "Unpaid"}</span>}
+                    </div>
+                    <div className="bdx-table-box" style={{ marginTop: 12 }}>
+                      <table className="bdx-table rq-pay-table">
+                        <thead><tr><th>Journal</th><th>Date</th><th>Paid from</th><th>Status</th><th className="r">Amount (IDR)</th></tr></thead>
+                        <tbody>
+                          {req.paidBy === "petty" ? (
+                            <tr>
+                              <td>{jeLink(je.je_number)}</td>
+                              <td className="mono">{fmtDate(je.posted_date)}</td>
+                              <td>Petty cash</td>
+                              <td><span className="bdx-pill posted">Paid</span></td>
+                              <td className="r mono">{fmt2(total)}</td>
+                            </tr>
+                          ) : (
+                            <>
+                              {payHistory.map((h, i) => (
+                                <tr key={`${h.je_number || "p"}-${i}`}>
+                                  <td>{h.je_number ? jeLink(h.je_number) : "-"}</td>
+                                  <td className="mono">{fmtDate(h.at)}</td>
+                                  <td>{bankAccountById(h.breakdown?.sourceAccountId)?.name || PAYMENT_METHOD_BY_KEY[h.breakdown?.method]?.label || "-"}</td>
+                                  <td><span className="bdx-pill posted">Paid</span>{h.by && <div className="bdx-item-sub">by {h.by}</div>}</td>
+                                  <td className="r mono">{fmt2(h.cleared)}</td>
+                                </tr>
+                              ))}
+                              {left > 0.5 && (
+                                <tr className="rq-pay-left">
+                                  <td className="rq-muted">Written when paid</td>
+                                  <td>-</td>
+                                  <td>-</td>
+                                  <td><span className={`bdx-pill ${REQ.pill}`}>{REQ.label}</span>{REQ.by && <div className="bdx-item-sub">{REQ.by}</div>}</td>
+                                  <td className="r mono">{fmt2(left)}</td>
+                                </tr>
+                              )}
+                            </>
+                          )}
+                        </tbody>
+                      </table>
+                      {req.paidBy !== "petty" && (
+                        <div className="bdx-totals">
+                          <div className="bdx-tot"><span className="bdx-tot-lbl">Paid (IDR)</span><span className="bdx-tot-val">{fmt2(paidSoFar)}</span></div>
+                          <div className="bdx-tot strong net bdx-tot-group"><span className="bdx-tot-lbl">Left to pay (IDR)</span><span className="bdx-tot-val">{fmt2(left)}</span></div>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Approval */}
               <section className="bdx-card">
@@ -427,6 +507,18 @@ export default function RequestDetailPage() {
                           </div>
                         );
                       })}
+                      {isExpense && req.status !== "rejected" && req.status !== "cancelled" && (() => {
+                        const posted = je?.status === "posted";
+                        const reached = posted || progress === "toPost";
+                        return (
+                          <div className={`pod-signer${posted ? " done" : ""}`}>
+                            <span className="pod-signer-dot">{posted ? "✓" : (req.approverNames || []).length + 1}</span>
+                            {posted
+                              ? <span><strong>{je.posted_by}</strong> · Finance, posted <span className="pod-signer-when">• {fmtDate(je.posted_date)}</span></span>
+                              : <span className="pod-signer-when">{reached ? <>Waiting on <strong>Finance</strong> — approving posts the journal</> : <>Then <strong>Finance</strong> — approving posts the journal</>}</span>}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </>
                 )}
