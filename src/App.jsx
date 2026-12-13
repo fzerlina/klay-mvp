@@ -4,6 +4,7 @@ import { CurrentUserProvider, useCurrentUser } from "./state/CurrentUserContext"
 import { RolesProvider } from "./state/RolesContext";
 import CommandCenterPage from "./pages/CommandCenterPage";
 import PaymentsPage from "./pages/PaymentsPage";
+import RecordPaymentPage from "./pages/RecordPaymentPage";
 import ReportsPage from "./pages/ReportsPage";
 import JournalEntryPage from "./pages/JournalEntryPage";
 import JournalEntryFormPage from "./pages/JournalEntryFormPage";
@@ -217,6 +218,7 @@ export default function App() {
                 <Route path="/bills/new" element={<RequireLevel module="ap" level="transact" action="create bills"><BillCreatePage /></RequireLevel>} />
                 <Route path="/bills/:id" element={<BillDetailPage />} />
                 <Route path="/payments" element={<PaymentsPage />} />
+                <Route path="/payments/record" element={<RecordPaymentPage />} />
                 {/* AP Aging table folded into the Cashflow Report (Reports hub). */}
                 <Route path="/ap-aging" element={<Navigate to="/reports/cashflow?tab=ap" replace />} />
                 <Route path="/ap/close" element={<Navigate to="/close" replace />} />

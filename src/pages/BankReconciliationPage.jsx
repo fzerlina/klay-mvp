@@ -1,39 +1,44 @@
 // Bank Reconciliation — every statement line, reconciled by a person.
 //
-// Nothing is reconciled automatically. For each line the engine
-// (lib/bankMatching.js) either suggests what it is — a cash journal of the
-// same amount on this account, or a bank fee or interest with its journal
-// already drafted — or says it found nothing. A person confirms the
-// suggestion, matches the line by hand, or marks it for later.
+// Production match of the Figma "Payment - Bank Recon" (Bank Reconciliation
+// section, 13 Dec 2026). The engine is unchanged: lib/bankMatching.js suggests
+// what each line is, lib/bankRecon.js derives each account's state, and
+// BankReconContext holds what people decided. This file is the screen:
+//
+//   Header        title, subtitle, Upload Statement (opens the file picker;
+//                 progress shows inline above the cards, then a result modal
+//                 — Verified / Needs attention / Blocked — and nothing is
+//                 imported until Confirm & Import)
+//   Account cards selected first, then In progress → Reconciled → Not started
+//                 (grooming 17 Nov); Ending Bank / Ending Klay / Difference
+//   Tabs          To Reconcile · To Match · To Submit · Marked for Later |
+//                 Reconciled · Submitted Journal
 //
 // Rules kept deliberately:
-//
-//   No confidence scores. Every suggestion carries a sentence built from the
-//   record's own numbers. "Exact amount · the only record with it" is
-//   checkable; "93%" is an invitation to accept something you have not read.
-//
-//   Reconciliation ends. There is a finish line, it is disabled until every
-//   line is decided, and crossing it is what closes Gate 4 on the close board.
+//   No confidence scores; nothing reconciles automatically.
+//   Create Journal and a booked difference write the journal as Pending
+//   review (grooming 17 Nov). A pending cash journal is listed in To Match but
+//   can't be ticked until it is approved on Journal Entry.
+//   To Submit is only for bank charges and interest.
+//   Remove Line is on every To Match line, asks why, and never deletes: the
+//   line is kept (and shown) with who removed it and why, and while it is out
+//   the account cannot be reconciled.
 
-import { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from "react";
-import "./modules.css";
-import "./invoices-ledger.css";
-import "./close.css";
-import "./bank-reconciliation.css";
-import { COMPANY_BANK_ACCOUNTS, bankAccountById, maskOf } from "../data/seed/bankAccounts";
-import { periodLabel, statementLabel, statementFor, nextStatementThrough, coverageOf, CURRENT_PERIOD } from "../data/seed/bankStatement";
-import { PERIODS } from "../lib/bankReconHistory";
-import { EXCEPTION_TYPES, isOpen, countOf } from "../lib/bankMatching";
+import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from "react";
+import "../components/master-data.css";
+import "./bank-recon-prod.css";
+import { COMPANY_BANK_ACCOUNTS, bankAccountById } from "../data/seed/bankAccounts";
+import { periodLabel, statementFor, nextStatementThrough, coverageOf, CURRENT_PERIOD } from "../data/seed/bankStatement";
+import { isOpen, countOf, reconcile } from "../lib/bankMatching";
 import { runReconciliation, stateOf, reconcilable } from "../lib/bankRecon";
-import { draftEntry, draftProblem, postedEntry, postedNote, differenceEntry } from "../lib/reconJournal";
+import { draftEntry, draftProblem, postedEntry, differenceEntry } from "../lib/reconJournal";
 import { useJournalEntries } from "../state/JournalEntriesContext";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { usePayments } from "../state/PaymentsContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useClosePeriod } from "../state/ClosePeriodContext";
 import { useAccountingSettings } from "../state/AccountingSettingsContext";
-import { MatchPanels, MatchBar, LaterButton, Segmented } from "../components/ReconMatchView";
-import { matchBalance, allocate, DIRECTIONS, inDirection } from "../lib/manualMatch";
+import { matchBalance, allocate, inDirection } from "../lib/manualMatch";
 import ReconJournalModal from "../components/ReconJournalModal";
 import QuickDraftModal from "../components/QuickDraftModal";
 import { balancesOf } from "../lib/bankBalance";
@@ -43,670 +48,347 @@ import { useVendors } from "../state/VendorsContext";
 import { useCustomers } from "../state/CustomersContext";
 import { useInvoices } from "../state/InvoicesContext";
 import { auditTextFor, breakdownTotal } from "../lib/paymentBreakdown";
-import { TODAY } from "../lib/clock";
+import { TODAY, addDays } from "../lib/clock";
+import { COA } from "../data/seed/coa";
+import { DEFAULT_ACCOUNTS } from "../data/seed/defaultAccounts";
+import { ROLES } from "../data/seed/roles";
 
 const TODAY_ISO = TODAY.toISOString().slice(0, 10);
-
-function SparkleIcon() {
-  return (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M7 1.5l1.3 3.2L11.5 6l-3.2 1L7 10l-1.3-3L2.5 6l3.2-1.3L7 1.5z" />
-      <path d="M11.5 9.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z" />
-    </svg>
-  );
-}
-
-const fmtRp = (n) => (n == null ? "—" : n.toLocaleString("id-ID", { maximumFractionDigits: 0 }));
-
-function fmtAmt(n) {
-  if (n == null) return "—";
-  return `${n < 0 ? "−" : ""}Rp ${fmtRp(Math.abs(n))}`;
-}
-
-// Short money, the same convention as the payment module: "Rp 312,4 jt".
-function fmtShort(n) {
-  const a = Math.abs(n || 0);
-  if (a >= 1e9) return `Rp ${(a / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 })} M`;
-  if (a >= 1e6) return `Rp ${(a / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`;
-  return `Rp ${a.toLocaleString("id-ID")}`;
-}
-
-// What is still open on a run, in rupiah. Money in and money out are kept
-// apart and summed as absolute amounts: netting them would let a Rp 50M receipt
-// and a Rp 50M payment, neither reconciled, read as nothing left to do.
-function openMoney(exceptions = []) {
-  let moneyIn = 0, moneyOut = 0;
-  for (const e of exceptions) {
-    if (!isOpen(e)) continue;
-    if (e.amount > 0) moneyIn += e.amount; else moneyOut -= e.amount;
-  }
-  return { moneyIn, moneyOut, total: moneyIn + moneyOut };
-}
-
-const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const monthName = (period) => `${MONTH_NAMES[parseInt(period.slice(5, 7), 10) - 1]} ${period.slice(0, 4)}`;
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function fmtDateShort(iso) {
-  if (!iso) return "—";
-  const [, m, d] = iso.split("-");
-  return `${parseInt(d, 10)} ${MONTHS[parseInt(m, 10) - 1]}`;
+
+// ── Formatting ───────────────────────────────────────────────────────────────
+
+const fmtRp = (n) => Math.abs(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 0 });
+const fmt2 = (n) => Math.abs(n || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed2 = (n) => (n < 0 ? `− (${fmt2(n)})` : fmt2(n));
+const fmtDay = (iso) => (iso ? `${iso.slice(8, 10)} ${MONTHS[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : "—");
+const plural = (n, w, ws) => `${n} ${n === 1 ? w : ws || `${w}s`}`;
+const sizeOf = (b) => (b >= 1024 * 1024 ? `${Math.max(1, Math.round(b / (1024 * 1024)))}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
+const LEAVES = COA.filter((a) => a.type !== "group");
+const acctName = (code) => LEAVES.find((a) => a.code === code)?.name || code;
+const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+
+function Amt({ n, className = "" }) {
+  if (n == null) return <span className={`br-amt ${className}`}>—</span>;
+  return <span className={`br-amt${n < 0 ? " neg" : ""} ${className}`}>{signed2(n)}</span>;
 }
-const fmtIsoLong = (iso) => {
-  const [y, m, d] = iso.split("-");
-  return `${parseInt(d, 10)} ${MONTHS[parseInt(m, 10) - 1]} ${y}`;
+
+// ── Icons ────────────────────────────────────────────────────────────────────
+
+const ICONS = {
+  upload: <><path d="M12 15V4" /><path d="M7 9l5-5 5 5" /><path d="M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  x: <><path d="M6 6l12 12" /><path d="M18 6L6 18" /></>,
+  plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
+  arrow: <><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></>,
+  chevron: <path d="M6 9l6 6 6-6" />,
+  dot: <circle cx="12" cy="12" r="3" />,
+  sparkle: <><path d="M12 3l1.8 4.6 4.7 1.9-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.9L12 3z" /><path d="M18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z" /></>,
+  alert: <><path d="M12 3.5l9 16H3l9-16z" /><path d="M12 10v4" /><path d="M12 17v.01" /></>,
+  shield: <><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>,
+  ban: <><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></>,
+  file: <><path d="M14 3H7a1 1 0 00-1 1v16a1 1 0 001 1h10a1 1 0 001-1V7l-4-4z" /><path d="M14 3v4h4" /></>,
+  journal: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M9 8h6M9 12h6M9 16h4" /></>,
+  inbox: <><path d="M3 13l3-8h12l3 8" /><path d="M3 13v6h18v-6h-5l-1.5 2h-5L8 13H3z" /></>,
+  trash: <><path d="M4 7h16" /><path d="M9 7V4h6v3" /><path d="M6 7l1 13h10l1-13" /></>,
 };
+function Ic({ n, className = "md-ic" }) {
+  return <svg viewBox="0 0 24 24" className={className} aria-hidden>{ICONS[n]}</svg>;
+}
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 //
-// Each tab is a stage, and every bank line is in exactly one of them. The work
-// sits on the left, in the order it is done; the two "done" tabs sit apart on
-// the right, one for each way a line gets finished:
-//
-//   To reconcile      Klay suggests which cash journal on this account the
-//                     line is, shown bank side | Klay side
-//   To match          Klay has no suggestion; a person pairs the line with
-//                     cash journals in a side-by-side view. A line with no
-//                     cash journal in Klay has nothing to pair with yet
-//   To post           bank charges and interest, each with the journal Klay
-//                     drafted. Posting it is what finishes the line
-//   Marked for later  parked, not decided — it still holds the account open
-//   ── done ──
-//   Reconciled        matched to a cash journal
-//   Posted            a bank charge or interest whose journal is posted
-//
-// A posted journal is never undone here; it is reversed in the GL, and the
-// line comes back to where it started. An account is reconciled once every
-// line is Reconciled or Posted.
-
-const NO_FILTER = { dir: "all", search: "" };
-// No Money in/out chips: Reconciled is a record read top to bottom, and To
-// reconcile is worked strongest-first with its search box.
-const UNFILTERED_TABS = new Set(["reconciled", "confirm"]);
+// Every bank line is in exactly one tab. A removed line sits in none: it is
+// listed under To Match's bank lines with who removed it and why.
 
 const JOURNAL_DETECTORS = new Set(["FEE_PATTERN", "INTEREST_CREDIT", "INTEREST_TAX"]);
-// A bill paid from the bank but never recorded (PPH_WITHHOLDING) has nothing
-// in Klay to match yet, so it waits in To match until its payment is recorded.
-const CONFIRM_DETECTORS = new Set(["EXACT_AMOUNT"]);
 
 function tabOf(ex) {
-  if (ex.resolution?.action === "later") return "later";
-  if (ex.resolution?.action === "post-journal") return "posted";
-  if (ex.resolution) return "reconciled";
-  // Its suggestion was set aside to match it by hand.
+  const r = ex.resolution;
+  if (r?.removed) return "removed";
+  if (r?.action === "later") return "later";
+  if (r?.action === "post-journal") return "posted";
+  if (r) return "reconciled";
   if (ex.manual) return "tomatch";
-  // A fee or interest line — its journal not posted yet, or posted and then
-  // reversed in the GL — waits in To post.
   if (JOURNAL_DETECTORS.has(ex.detector)) return "journals";
-  return CONFIRM_DETECTORS.has(ex.detector) ? "confirm" : "tomatch";
+  return ex.detector === "EXACT_AMOUNT" ? "confirm" : "tomatch";
 }
 
 const TABS = [
-  { k: "confirm",      lbl: "To reconcile" },
-  { k: "tomatch",      lbl: "To match" },
-  { k: "journals",     lbl: "To post" },
-  { k: "later",        lbl: "Marked for later" },
-  // Done — right-aligned.
-  { k: "reconciled",   lbl: "Reconciled", done: true },
-  { k: "posted",       lbl: "Posted",     done: true },
+  { k: "confirm", lbl: "To Reconcile" },
+  { k: "tomatch", lbl: "To Match" },
+  { k: "journals", lbl: "To Submit" },
+  { k: "later", lbl: "Marked for Later" },
+  { k: "reconciled", lbl: "Reconciled", done: true },
+  { k: "posted", lbl: "Submitted Journal", done: true },
 ];
-
-// To reconcile is ordered by how strong the match is (STRENGTHS in
-// lib/bankMatching.js), strongest first. The strength itself is never shown —
-// each row's basis line says in words why it sits where it does. Every line
-// still needs a yes; Reconcile all gives it to every row in view at once.
-const CONFIRM_SECTIONS = ["strong", "likely", "weak"].map((k) => ({ k, test: (e) => (e.strength || "weak") === k }));
-
-// To post: the bank's own charges and interest, drafted when the statement
-// loads. Posting one reconciles its line.
-const JOURNAL_SECTIONS = [
-  { k: "fees",     lbl: "Bank charges", test: (e) => e.detector === "FEE_PATTERN" },
-  { k: "interest", lbl: "Interest",     test: (e) => e.detector !== "FEE_PATTERN" },
+const TAB_LBL = Object.fromEntries(TABS.map((t) => [t.k, t.lbl]));
+const JOURNAL_GROUPS = [
+  { k: "fees", lbl: "Bank Charges", test: (e) => e.detector === "FEE_PATTERN" },
+  { k: "interest", lbl: "Interest", test: (e) => e.detector !== "FEE_PATTERN" },
 ];
+const NO_FILTER = { dir: "all", search: "" };
+const DIRS = [["all", "All"], ["in", "Money In"], ["out", "Money Out"]];
+const WHY_NOT = "Needs the Reconcile bank permission";
+const SEARCH_PH = "Search description, vendor, customer, amount, or reference";
 
-// ── Who may do what ──────────────────────────────────────────────────────────
-//
-// One capability, bank.reconcile, covers the whole page: matching and
-// reconciling lines, and posting the journals reconciliation writes (bank
-// charges and interest, booked differences, quick drafts). It does not need
-// gl.post — those journals exist only to explain a bank line. Quick draft
-// alone is also open to bank.quick_draft (Finance Manager): it posts the
-// journal, but matching and reconciling it still needs bank.reconcile.
-// `postBlock(row)` says why this person can't post this particular journal, or
-// null: only the capability — Enforced and Relaxed segregation of duties treat
-// the page alike.
-const Perm = createContext({ canMatch: true, canPost: true, postBlock: () => null });
-const NEEDS = { "post-journal": "post", reconcile: "match", "manual-match": "match", undo: "match", later: "match", "move-back": "match", restore: "match" };
-const WHY_NOT = {
-  post: "Needs the Reconcile bank permission",
-  match: "Needs the Reconcile bank permission",
-};
-const allowed = (perm, a) => {
-  const need = NEEDS[a];
-  return !need || (need === "post" ? perm.canPost : perm.canMatch);
-};
+// What a cash journal is, in the words the Figma uses.
+function txnType(r) {
+  if (!r) return "Journal";
+  if (r.kind === "ap_payment") return "Vendor Payment";
+  const c = r.contraCodes || [];
+  if (c.includes(DEFAULT_ACCOUNTS.ar)) return r.amount >= 0 ? "Customer Receipt" : "Customer Refund";
+  if (c.includes(DEFAULT_ACCOUNTS.ap)) return r.amount < 0 ? "Vendor Payment" : "Vendor Refund";
+  return "Journal";
+}
+const refLine = (ref, billId) => `${ref || "—"}${billId && billId !== ref ? ` · ${billId}` : ""}`;
+
+const haystack = (e) => [
+  e.description, e.counterparty, e.title, e.suggestion?.ref, e.suggestion?.billId, e.suggestion?.party,
+  e.resolution?.note, ...(e.resolution?.journals || []), String(Math.abs(e.amount)), fmt2(e.amount), fmtDay(e.date),
+].join(" ").toLowerCase();
+const recordHay = (r) => [r.ref, r.billId, r.counterparty, r.label, txnType(r), fmtDay(r.date), String(Math.abs(r.amount)), fmt2(r.amount)]
+  .join(" ").toLowerCase();
 
 // ── Account card ─────────────────────────────────────────────────────────────
 
-// The selected card is the page's header — there is no second strip
-// repeating it above the table.
-// Name, number, state, then the account's ending balance by the bank and by
-// Klay, and the difference (lib/bankBalance.js) — hover it for what explains
-// it. No progress figures — the state pill says whether there is work left.
-function BalanceRows({ bal }) {
-  const why = bal.diff == null ? undefined
-    : `${bal.notInKlay.n} bank line${bal.notInKlay.n === 1 ? "" : "s"} not in Klay yet: ${fmtAmt(bal.notInKlay.amount)}\n`
-      + `${bal.notOnBank.n} Klay entr${bal.notOnBank.n === 1 ? "y" : "ies"} not on the statement yet: ${fmtAmt(bal.notOnBank.amount)}`
-      + (bal.explained ? "\nThe difference is fully explained by these." : "");
-  return (
-    <div className="bank-card-bals">
-      <span className="bank-card-bal-lbl">Bank</span>
-      <span className="bank-card-bal">{bal.bank == null ? "No statement" : `Rp ${fmtRp(bal.bank)}`}</span>
-      <span className="bank-card-bal-lbl">Klay</span>
-      <span className="bank-card-bal">Rp {fmtRp(bal.klay)}</span>
-      {bal.diff != null && (
-        <>
-          <span className="bank-card-bal-lbl">Diff</span>
-          <span className={`bank-card-bal diff${bal.diff === 0 ? " zero" : ""}`} title={why}>{fmtAmt(bal.diff)}</span>
-        </>
-      )}
-    </div>
-  );
+const STATE_RANK = { IN_PROGRESS: 0, RECONCILED: 1, NO_STATEMENT: 2, OUT_OF_SCOPE: 3 };
+function pillOf(run) {
+  const k = run.state.key;
+  if (k === "RECONCILED") return { lbl: "Reconciled", tone: "success" };
+  if (k === "IN_PROGRESS") return { lbl: "In Progress", tone: "warning" };
+  if (k === "OUT_OF_SCOPE") return { lbl: "Not Reconciled Here", tone: "neutral" };
+  return { lbl: "Not Started", tone: "neutral" };
+}
+function spanOf(st) {
+  if (!st?.from || !st?.through) return "";
+  return `${parseInt(st.from.slice(8, 10), 10)}-${parseInt(st.through.slice(8, 10), 10)} ${MONTHS[parseInt(st.through.slice(5, 7), 10) - 1]} ${st.through.slice(0, 4)}`;
 }
 
 function AccountCard({ run, bal, selected, onSelect }) {
   const { account, statement } = run;
-  const scoped = statement.loaded && reconcilable(account);
-  // "Apr 1–20" — the month menu above already says the year.
-  const span = (run.statementLabel || "").replace(/, \d{4}$/, "");
-
+  const pill = pillOf(run);
+  const loaded = statement.loaded && reconcilable(account);
+  const open = run.exceptions.filter(isOpen).length;
+  const total = statement.lines?.length || 0;
+  const diffWarn = bal?.diff != null && bal.diff !== 0;
+  const why = bal?.diff == null ? undefined
+    : `${plural(bal.notInKlay.n, "bank line")} not in Klay yet: Rp ${fmtRp(bal.notInKlay.amount)}\n`
+      + `${plural(bal.notOnBank.n, "Klay entry", "Klay entries")} not on the statement yet: Rp ${fmtRp(bal.notOnBank.amount)}`;
   return (
-    <button
-      type="button"
-      className={`bank-card${selected ? " selected" : ""}${!scoped && !statement.awaitingUpload ? " empty" : ""}${statement.awaitingUpload ? " awaiting" : ""}`}
-      onClick={() => onSelect(account.id)}
-      aria-pressed={selected}
-    >
-      <div className="bank-card-head">
-        <div className="bank-card-logo" style={{ background: account.bankColor }}>{account.bank.slice(0, 1)}</div>
-        <div className="bank-card-id">
-          <div className="bank-card-title">{account.name}</div>
-          <div className="bank-card-no">{maskOf(account)}</div>
-        </div>
-        {(scoped || statement.awaitingUpload) && <span className={`recon-state-pill ${run.state.tone}`}>{run.state.label}</span>}
+    <button type="button" className={`br-card${selected ? " on" : ""}`} onClick={() => onSelect(account.id)} aria-pressed={selected}>
+      <div className="br-card-head">
+        <span className="br-card-name">{account.name}</span>
+        <span className="br-card-no">{account.number}</span>
+        <span className={`md-pill sm ${pill.tone}`}>{pill.lbl}</span>
       </div>
-      {bal ? <BalanceRows bal={bal} /> : <div className="bank-card-amt">Rp {fmtRp(statement.closingBalance)}</div>}
-      {scoped ? (
-        <div className="bank-card-stmt">{span} · {statement.lines.length} lines</div>
-      ) : statement.awaitingUpload ? (
-        <div className="bank-card-stmt">Nothing uploaded for {monthName(statement.period).split(" ")[0]}</div>
-      ) : (
-        <div className="bank-card-meta">{reconcilable(account) ? "No statement loaded" : "No GL account mapped"}</div>
-      )}
+      <div className="br-card-rows">
+        <span>Ending Bank:</span>
+        <b>{bal?.bank != null ? `IDR ${fmtRp(bal.bank)}` : "-"}</b>
+        <span>Ending Klay:</span>
+        <b>IDR {fmtRp(bal ? bal.klay : statement.closingBalance)}</b>
+        <span>Difference:</span>
+        <b className={diffWarn ? "warn" : ""} title={why}>{bal?.diff != null ? `IDR ${bal.diff < 0 ? "−" : ""}${fmtRp(bal.diff)}` : "-"}</b>
+      </div>
+      <div className="br-card-foot">
+        {loaded
+          ? `Period: ${spanOf(statement)} • ${plural(total, "line")} (${open ? `${open} to be resolved` : "all resolved"})`
+          : !reconcilable(account) ? "No GL account mapped" : "No statement yet"}
+      </div>
     </button>
   );
 }
 
-const pillLabel = ({ counts, state }) =>
-  counts.blocking > 0 ? `${counts.blocking} to resolve` : counts.open > 0 ? `${counts.open} to confirm` : state.label;
+// ── Small pieces ─────────────────────────────────────────────────────────────
 
-// ── The table ────────────────────────────────────────────────────────────────
-//
-// One row per bank statement line, in six columns:
-//
-//   Date · Bank statement line · Journal no. · Matching result · Amount · Actions
-//
-// Click the bank line for Klay's full reasoning.
-
-function TableHead() {
+function Search({ value, onChange, placeholder, className = "" }) {
   return (
-    <div className="recon-trow recon-thead" role="row">
-      <div role="columnheader">Date</div>
-      <div role="columnheader">Bank statement line</div>
-      <div role="columnheader">Journal no.</div>
-      <div role="columnheader">Matching result</div>
-      <div role="columnheader" className="num">Amount</div>
-      <div role="columnheader" className="acts" />
+    <label className={`md-search ${className}`}>
+      <Ic n="search" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      {value && <button type="button" className="md-search-x" onClick={() => onChange("")} aria-label="Clear search">×</button>}
+    </label>
+  );
+}
+
+function Empty({ title, body, children }) {
+  return (
+    <div className="md-empty">
+      <span className="md-empty-ic"><Ic n="inbox" /></span>
+      <div className="md-empty-title">{title}</div>
+      <div className="md-empty-body">{body}</div>
+      {children}
     </div>
   );
 }
 
-// A row's buttons, then — on an undecided line — Mark for later. A button the
-// person lacks the capability for stays visible, disabled, and says which
-// permission it needs.
-function RowActions({ ex, actions, onAction, later = false }) {
-  const perm = useContext(Perm);
+function AcctCell({ lines }) {
+  const l = lines[0];
   return (
-    <div className="recon-td-acts">
-      {actions.map(({ a, label, kind }) => {
-        const why = a === "post-journal" ? perm.postBlock(ex) : allowed(perm, a) ? null : WHY_NOT[NEEDS[a]];
-        const ok = !why;
-        return (
-          <button key={a} type="button" disabled={!ok} title={why || undefined}
-            className={kind === "link" ? "recon-crow-later" : `recon-ex-btn${kind === "primary" ? " primary" : ""}`}
-            onClick={() => onAction(a, ex)}>
-            {label}
-          </button>
-        );
-      })}
-      {later && perm.canMatch && <LaterButton onClick={() => onAction("later", ex)} />}
-    </div>
-  );
-}
-
-function TableRow({ ex, onAction, actions, journal, result }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="recon-trow" role="row">
-      <div className="recon-td-date">{fmtDateShort(ex.date)}</div>
-      <button type="button" className="recon-td-line" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Show Klay's reasoning">
-        <span className="recon-td-desc">{ex.description}</span>
-        {open && <span className="recon-td-more">{ex.explanation}</span>}
-      </button>
-      <div className="recon-td-je">{journal}</div>
-      <div className="recon-td-result">{result}</div>
-      <div className="recon-td-amt">{fmtAmt(ex.amount)}</div>
-      <RowActions ex={ex} actions={actions} onAction={onAction} />
-    </div>
-  );
-}
-
-const Result = ({ tone = "info", head, sub, children }) => (
-  <>
-    <span className={`recon-res-head ${tone}`}>{head}</span>
-    {sub && <span className="recon-res-sub">{sub}</span>}
-    {children}
-  </>
-);
-
-const PRIMARY = {
-  EXACT_AMOUNT: { a: "reconcile", label: "Reconcile" },
-  FEE_PATTERN: { a: "post-journal", label: "Post" },
-  INTEREST_CREDIT: { a: "post-journal", label: "Post" },
-  INTEREST_TAX: { a: "post-journal", label: "Post" },
-};
-
-// ── The journal table ────────────────────────────────────────────────────────
-//
-// Date · Bank statement line · Debit · Credit · Amount · Actions. A journal is
-// checked account by account, so the accounts get columns of their own rather
-// than being squeezed into a matching-result cell.
-
-// A tick box that can also show "some ticked".
-function TriCheck({ on, some = false, onChange, label, disabled = false }) {
-  const ref = useRef(null);
-  useEffect(() => { if (ref.current) ref.current.indeterminate = !on && some; }, [on, some]);
-  return <input ref={ref} type="checkbox" className="rm-check" checked={on} disabled={disabled} onChange={onChange} aria-label={label} />;
-}
-
-function JournalHead({ sel }) {
-  return (
-    <div className="recon-trow recon-jrow recon-thead" role="row">
-      <div role="columnheader" className="recon-jsel">
-        {sel && <TriCheck on={sel.all} some={sel.some} onChange={sel.toggleAll} label="Select every journal" />}
-        Date
-      </div>
-      <div role="columnheader">Bank statement line</div>
-      <div role="columnheader">Debit</div>
-      <div role="columnheader">Credit</div>
-      <div role="columnheader" className="num">Amount</div>
-      <div role="columnheader" className="acts" />
-    </div>
-  );
-}
-
-// One side of the entry: every line on it, split journals included.
-function JournalSide({ lines }) {
-  return lines.map((l, i) => (
-    <span className="recon-jside" key={i}>
-      <span className="recon-jside-acct"><strong>{l.account_code}</strong> {l.account_name}</span>
-      {lines.length > 1 && <span className="recon-jside-amt">{fmtAmt(l.debit || l.credit)}</span>}
+    <span className="br-acct" title={lines.map((x) => `${x.account_code} • ${x.account_name || acctName(x.account_code)}`).join("\n")}>
+      {l ? <><span className="mono">{l.account_code}</span><span className="dot">•</span>{l.account_name || acctName(l.account_code)}</> : "—"}
+      {lines.length > 1 && <span className="br-sub sans">+{lines.length - 1} more</span>}
     </span>
-  ));
-}
-
-function JournalRow({ ex, onAction, draftOf, selected = false, onToggle = null }) {
-  const [open, setOpen] = useState(false);
-  const { draft, edited } = draftOf(ex);
-  const actions = [
-    { a: "post-journal", label: "Post", kind: "primary" },
-    { a: "edit-journal", label: "Edit" },
-  ];
-  return (
-    <div className={`recon-trow recon-jrow${selected ? " on" : ""}`} role="row">
-      <label className="recon-td-date recon-jsel">
-        {onToggle && <input type="checkbox" className="rm-check" checked={selected} onChange={() => onToggle(ex.id)} aria-label={`Select ${ex.description}`} />}
-        {fmtDateShort(ex.date)}
-      </label>
-      <button type="button" className="recon-td-line" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Show Klay's reasoning">
-        <span className="recon-td-desc">{ex.description}</span>
-        {ex.reversed && <span className="recon-td-draft recon-reversed" title={`Reversed in the GL by ${ex.reversed.reversedBy}${ex.reversed.by ? ` (${ex.reversed.by})` : ""}`}>{ex.reversed.je} reversed</span>}
-        {edited && <span className="recon-td-draft">Edited</span>}
-        {open && <span className="recon-td-more">{ex.explanation}</span>}
-      </button>
-      <div className="recon-td-result"><JournalSide lines={draft.lines.filter((l) => l.debit)} /></div>
-      <div className="recon-td-result"><JournalSide lines={draft.lines.filter((l) => l.credit)} /></div>
-      <div className="recon-td-amt">{fmtAmt(ex.amount)}</div>
-      <RowActions ex={ex} actions={actions} onAction={onAction} later />
-    </div>
   );
 }
 
-// ── To reconcile: bank side | Klay side ──────────────────────────────────────
-//
-// A suggestion is a claim that two things are the same, so the row shows both
-// things — the statement line on the left, the Klay transaction on the right,
-// each with its own date and amount — split down the middle. What Klay read
-// into the pair (and why it ranks where it does) sits under the Klay side.
-
-function ConfirmHead() {
+function Toast({ t, onClose }) {
   return (
-    <div className="cf-row cf-thead" role="row">
-      <div className="cf-side bank">
-        <span className="cf-kicker">Bank statement</span>
-        <span role="columnheader">Date</span>
-        <span role="columnheader">Description</span>
-        <span role="columnheader" className="num">Amount</span>
+    <div className="br-toast" role="status">
+      <span className="br-toast-ico"><Ic n="check" /></span>
+      <div>
+        <div className="br-toast-title">{t.title}</div>
+        {t.body && <div className="br-toast-body">{t.body}</div>}
       </div>
-      <div className="cf-gutter" />
-      <div className="cf-side klay">
-        <span className="cf-kicker">Klay transaction</span>
-        <span role="columnheader">Date</span>
-        <span role="columnheader">Transaction</span>
-        <span role="columnheader" className="num">Amount</span>
-      </div>
-      <div role="columnheader" className="acts" />
-    </div>
-  );
-}
-
-function ConfirmRow({ ex, onAction, klay }) {
-  const [open, setOpen] = useState(false);
-  const primary = PRIMARY[ex.detector];
-  const actions = [
-    ...(primary ? [{ ...primary, kind: "primary" }] : []),
-    { a: "manual-match", label: "Match manually" },
-  ];
-  const same = klay.amount === ex.amount;
-  return (
-    <div className="cf-row" role="row">
-      <div className="cf-side bank">
-        <span className="recon-td-date">{fmtDateShort(ex.date)}</span>
-        <button type="button" className="recon-td-line" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Show Klay's reasoning">
-          <span className="recon-td-desc">{ex.description}</span>
-          {open && <span className="recon-td-more">{ex.explanation}</span>}
-        </button>
-        <span className="recon-td-amt">{fmtAmt(ex.amount)}</span>
-      </div>
-      <div className="cf-gutter" aria-hidden>
-        <span className={`cf-eq${same ? "" : " near"}`} title={same ? "Same amount" : "Amounts differ"}>{same ? "=" : "≈"}</span>
-      </div>
-      <div className="cf-side klay">
-        <span className="recon-td-date">{klay.date ? fmtDateShort(klay.date) : "—"}</span>
-        <div className="recon-td-result">
-          <span className="cf-ref">{klay.ref}{klay.refSub && <span className="cf-ref-sub"> · {klay.refSub}</span>}</span>
-          <span className="recon-res-sub" title={klay.sub}>{klay.sub}</span>
-          <span className="cf-why-line">
-            {klay.why && <span className={`cf-why ${klay.tone || ""}`}>{klay.why}</span>}
-            {klay.why && ex.basis && " · "}
-            {ex.basis && <span className="recon-res-basis">{ex.basis}</span>}
-          </span>
-        </div>
-        <span className="recon-td-amt">{klay.amount == null ? "—" : fmtAmt(klay.amount)}</span>
-      </div>
-      <RowActions ex={ex} actions={actions} onAction={onAction} later />
-    </div>
-  );
-}
-
-// A reconciled line and how: matched to what the books hold, or its journal
-// posted. A match with no journal only links records, so it can be undone; a
-// posted journal is reversed in the GL, never undone here.
-const UNDOABLE = new Set(["reconcile", "manual-match"]);
-const RESOLVED_HEAD = { "post-journal": "Journal posted", reconcile: "Matched", "manual-match": "Matched manually" };
-function ReconciledRow({ ex, onAction }) {
-  const r = ex.resolution;
-  const actions = UNDOABLE.has(r.action) && !r.jeNumber ? [{ a: "undo", label: "Undo", kind: "link" }] : [];
-  const journals = r.journals?.length ? r.journals : r.jeNumber ? [r.jeNumber] : [];
-  return (
-    <TableRow
-      ex={ex}
-      onAction={onAction}
-      actions={actions}
-      journal={journals.length ? journals.map((j) => <span key={j} className="recon-td-jeno">{j}</span>) : <span className="recon-td-none">—</span>}
-      result={<Result tone="ok" head={RESOLVED_HEAD[r.action] || "Matched"} sub={r.note} />}
-    />
-  );
-}
-
-// A bank charge or interest line whose journal is posted: the entry as it went
-// to the ledger, with its number. Reversed in the GL, never undone here.
-function PostedRow({ ex, posted }) {
-  const [open, setOpen] = useState(false);
-  const r = ex.resolution;
-  return (
-    <div className="recon-trow recon-jrow" role="row">
-      <div className="recon-td-date recon-jsel">{fmtDateShort(ex.date)}</div>
-      <button type="button" className="recon-td-line" onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Show how it was posted">
-        <span className="recon-td-desc">{ex.description}</span>
-        {r.jeNumber && <span className="recon-td-jeno">{r.jeNumber}</span>}
-        {open && <span className="recon-td-more">{r.note}</span>}
-      </button>
-      <div className="recon-td-result"><JournalSide lines={posted.lines.filter((l) => l.debit)} /></div>
-      <div className="recon-td-result"><JournalSide lines={posted.lines.filter((l) => l.credit)} /></div>
-      <div className="recon-td-amt">{fmtAmt(ex.amount)}</div>
-      <div className="recon-td-acts" />
-    </div>
-  );
-}
-
-// A line parked for later — still open. Move back returns it to where it was.
-function LaterRow({ ex, onAction }) {
-  return (
-    <TableRow
-      ex={ex}
-      onAction={onAction}
-      actions={[{ a: "move-back", label: "Move back", kind: "link" }]}
-      journal={<span className="recon-td-none">—</span>}
-      result={<Result tone="muted" head="Marked for later" sub={ex.resolution.note} />}
-    />
-  );
-}
-
-// A run of rows of one kind. Unnamed: the order says strongest first, and each
-// row says why it is where it is.
-function Section({ items, render, label = null, sel = null }) {
-  if (!items.length) return null;
-  return (
-    <div className="recon-section">
-      {label && (
-        <div className="recon-section-head">
-          {sel && <TriCheck on={sel.all} some={sel.some} onChange={sel.toggleAll} label={`Select every journal in ${label}`} />}
-          <span className="recon-section-title">{label}</span>
-          <span className="recon-section-blurb">{items.length}</span>
-        </div>
-      )}
-      {items.map(render)}
+      <button type="button" className="br-toast-x" onClick={onClose} aria-label="Dismiss">×</button>
+      <span className="br-toast-bar" />
     </div>
   );
 }
 
 // ── Upload ───────────────────────────────────────────────────────────────────
-//
-// Where a reconciliation begins. Statements are seeded rather than parsed, so
-// whatever file is chosen stands for the account's statement: the steps show
-// what a real upload does — recognise the bank, extract the lines, check the
-// opening balance against last month's closing, match against Klay — and the
-// lines appear when it finishes. The opening-balance check is the real one.
 
-const BANK_FULL = { MDR: "Mandiri", PERMATA: "Permata" };
+const STEPS = ["Read the file", "Recognize the bank", "Add only new lines", "Match the new lines", "Summary"];
 const STEP_MS = 650;
 
-function CheckMark() {
-  return <svg viewBox="0 0 10 10" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="2 5.2 4.2 7.2 8 3" /></svg>;
+function UploadProgress({ u }) {
+  const pct = Math.min(100, Math.round(((u.step + 0.5) / STEPS.length) * 100));
+  return (
+    <div className="br-progress" role="status" aria-live="polite">
+      <div className="br-progress-title"><span className="br-spin" />Uploading file…</div>
+      <div className="br-progress-bar"><span style={{ width: `${pct}%` }} /></div>
+      <div className="br-progress-file">{u.file.name} <span>• {sizeOf(u.file.size)}</span></div>
+      <div className="br-steps">
+        {STEPS.map((s, i) => (
+          <Fragment key={s}>
+            {i > 0 && <span className={`br-step-line${i <= u.step ? " done" : ""}`} />}
+            <span className={`br-step${i < u.step ? " done" : i === u.step ? " active" : ""}`}>
+              {i < u.step ? <Ic n="check" /> : i === u.step ? <span className="br-spin" /> : <Ic n="dot" />}
+              {s}
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-function UploadModal({ open, account, run, period, onUpload, onDone, onClose }) {
-  const [phase, setPhase] = useState("picker");
-  const [fileName, setFileName] = useState("");
-  const [step, setStep] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const inputRef = useRef(null);
-  // The lines on file before this upload, kept for the summary of what it added,
-  // and the upload itself as it was when it started — recording it changes
-  // what "the next statement" is, and the summary must not follow.
-  const before = useRef(new Set());
-  const snap = useRef(null);
-  useEffect(() => { if (!open) { setPhase("picker"); setFileName(""); setStep(0); } }, [open]);
+const RESULT_COPY = {
+  verified: { ico: ["ok", "shield"], title: "Statement uploaded", sub: "Please review this upload before importing." },
+  attention: { ico: ["warn", "alert"], title: "Statement uploaded", sub: "Some soft checks need a look before you rely on this. You can still import." },
+  block: { ico: ["bad", "ban"], title: "Statement can't be used", sub: "A hard check failed. This statement can't be used until it's fixed." },
+};
 
-  // The file stands for the latest statement the bank has — or, when nothing
-  // newer exists, the one already on file again.
-  const onFileThrough = account ? coverageOf(account.id, period) : null;
-  const target = account ? nextStatementThrough(account.id, period) || onFileThrough : null;
-  const issued = useMemo(() => (account && target ? statementFor(account.id, { period, through: target }) : null), [account, period, target]);
-  const onFileIds = useMemo(() => new Set((run?.statement?.loaded ? run.statement.lines : []).map((l) => l.id)), [run]);
-  const fresh = issued ? issued.lines.filter((l) => !onFileIds.has(l.id)).length : 0;
-  const overlap = issued ? issued.lines.length - fresh : 0;
-  const bank = account ? BANK_FULL[account.bank] || account.bank : "";
-  const live = { first: !onFileThrough, target, total: issued?.lines.length || 0, label: issued ? statementLabel(issued) : "", fresh, overlap, opening: issued?.openingBalance };
-  const u = phase === "picker" ? live : snap.current || live;
-  const first = u.first;
-  const steps = issued?.loaded ? [
-    `Reading ${fileName}`,
-    `${bank} statement recognised · ${account.name} ${maskOf(account)}`,
-    `${u.total} transactions in the file · ${u.label}`,
-    first
-      ? `Opening balance Rp ${fmtRp(u.opening)} agrees with last month's closing`
-      : `${u.overlap} already on file, kept as they are · ${u.fresh} new`,
-    u.fresh ? `Matching ${first ? "each line" : `the ${u.fresh} new line${u.fresh === 1 ? "" : "s"}`} against Klay` : "Nothing new to match",
-  ] : [];
-
-  // Walk the steps; the last one records the upload, so the lines are there
-  // when the summary shows.
-  useEffect(() => {
-    if (phase !== "processing") return undefined;
-    if (step >= steps.length) { onUpload({ through: u.target, file: fileName, added: u.fresh }); setPhase("done"); return undefined; }
-    const t = setTimeout(() => setStep((n) => n + 1), STEP_MS);
-    return () => clearTimeout(t);
-  }, [phase, step, steps.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!open || !account) return null;
-
-  const begin = (name) => { before.current = onFileIds; snap.current = live; setFileName(name); setStep(0); setPhase("processing"); };
-  const ymd = (iso) => iso.replace(/-/g, "");
-  const sample = `mutasi-${account.number}-${ymd(`${period}-01`)}-${ymd(target || `${period}-01`)}.pdf`;
-  const onFile = (f) => { if (f) begin(f.name); };
-  const reconciled = run?.state?.key === "RECONCILED";
-
-  // The result: where the lines THIS upload added went, from the fresh run.
-  const where = { confirm: 0, tomatch: 0, journals: 0 };
-  let added = 0;
-  for (const e of run?.exceptions || []) {
-    if (before.current.has(e.lineId)) continue;
-    added++;
-    const t = tabOf(e);
-    if (where[t] != null) where[t]++;
-  }
-
+function UploadResult({ u, onConfirm, onClose }) {
+  const [ok, setOk] = useState(false);
+  const acct = bankAccountById(u.accountId);
+  const st = u.issued;
+  const copy = RESULT_COPY[u.kind];
+  const blocked = u.kind === "block";
   return (
-    <div className="bank-upload-backdrop" onClick={phase === "processing" ? undefined : onClose}>
-      <div className="bank-upload-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Upload bank statement">
-        <div className="bank-upload-head">
-          <span className="bank-upload-icon" aria-hidden><SparkleIcon /></span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="bank-upload-title">
-              {phase === "picker" && `Upload ${account.name} statement`}
-              {phase === "processing" && "Reading the statement"}
-              {phase === "done" && `${account.name} · ${u.label}`}
+    <div className="br-modal-backdrop" onClick={onClose}>
+      <div className="br-modal" role="dialog" aria-label={copy.title} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="br-modal-x" onClick={onClose} aria-label="Close"><Ic n="x" /></button>
+        <div className="br-modal-body">
+          <span className={`br-modal-ico ${copy.ico[0]}`}><Ic n={copy.ico[1]} /></span>
+          <h2 className="br-modal-title">{copy.title}</h2>
+          <p className="br-modal-sub">{copy.sub}</p>
+          <div className="br-sum">
+            <div className="br-sum-head">
+              <b>Summary</b> • {periodLabel(CURRENT_PERIOD)} • {acct?.name} {acct?.number}
+              <span className="file" title={u.file.name}><Ic n="file" />{u.file.name}</span>
             </div>
-            <div className="bank-upload-sub">
-              {phase === "picker" && `${periodLabel(period)} · PDF, CSV, Excel or MT940 — the bank is recognised from the file.`}
-              {phase === "processing" && fileName}
-              {phase === "done" && (first ? `${u.total} transactions read from ${fileName}` : `${added} new line${added === 1 ? "" : "s"} from ${fileName} · on file through ${fmtDateShort(u.target)}`)}
+            <div className="br-checks">
+              {blocked
+                ? u.problems.map((p) => <div className="br-check bad" key={p}><Ic n="x" />{p}</div>)
+                : (
+                  <>
+                    {u.kind === "verified" && <div className="br-check ok"><Ic n="check" />All automated checks passed.</div>}
+                    {u.warnings.map((w) => <div className="br-check warn" key={w}><Ic n="alert" />{w}</div>)}
+                    {u.balanceOk && <div className="br-check ok"><Ic n="check" />Opening balance matches the previous closing balance.</div>}
+                  </>
+                )}
             </div>
+            {!blocked && st?.loaded && (
+              <div className="br-sum-meta">
+                Period <b>{fmtDay(st.from)} – {fmtDay(st.through)}</b> · Opening <b>IDR {fmt2(st.openingBalance)}</b> · Ending <b>IDR {fmt2(st.closingBalance)}</b>
+              </div>
+            )}
+            {!blocked && (
+              <div className="br-sum-foot">
+                <b>{plural(u.added, "line")} added</b>
+                {u.added
+                  ? <>: {u.where.confirm} to reconcile · {u.where.tomatch} to match{u.dups ? <span className="dup"> ({plural(u.dups, "possible duplicate")})</span> : null} · {u.where.journals} to submit</>
+                  : " — every line in this file is already on file."}
+              </div>
+            )}
           </div>
-          {phase !== "processing" && (
-            <button type="button" className="bank-upload-close" onClick={onClose} aria-label="Close">
-              <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" /><line x1="10" y1="2" x2="2" y2="10" /></svg>
-            </button>
+          {u.kind === "attention" && (
+            <p className="br-confirm-note">This statement needs attention. Importing will flag it and notify the Finance Manager to review.</p>
+          )}
+          {!blocked && (
+            <label className="br-confirm">
+              <input type="checkbox" className="md-check" checked={ok} onChange={(e) => setOk(e.target.checked)} />
+              I confirm this is a valid bank mutation
+            </label>
           )}
         </div>
-
-        <div className="bank-upload-body">
-          {phase === "picker" && (
+        <div className="br-modal-ft">
+          {blocked ? (
+            <button type="button" className="md-btn danger-solid" onClick={onClose}>Discard</button>
+          ) : (
             <>
-              {onFileThrough && (
-                <div className="bank-upload-hint">
-                  <SparkleIcon />
-                  <span>
-                    {reconciled
-                      ? <>{periodLabel(period)} is reconciled. New lines in this file will reopen it; lines already on file are kept with their decisions.</>
-                      : <>On file through {fmtDateShort(onFileThrough)}. This upload adds whatever is new{nextStatementThrough(account.id, period) ? ` — the bank has lines through ${fmtDateShort(target)}` : ""}; lines already on file are kept with their decisions.</>}
-                  </span>
-                </div>
-              )}
-              <div
-                className={`bank-upload-drop${dragging ? " over" : ""}`}
-                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(e) => { e.preventDefault(); setDragging(false); onFile(e.dataTransfer.files?.[0]); }}
-              >
-                <svg className="bank-upload-drop-icon" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M12 16V4" /><polyline points="7 9 12 4 17 9" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
-                </svg>
-                <div className="bank-upload-drop-title">Drop the statement here</div>
-                <div className="bank-upload-drop-sub">BCA, Mandiri, BNI, BRI, CIMB and Permata exports are read without column mapping.</div>
-                <button type="button" className="bank-upload-browse" onClick={() => inputRef.current?.click()}>Choose a file</button>
-                <input ref={inputRef} type="file" hidden accept=".pdf,.csv,.xls,.xlsx,.sta,.txt,.mt940" onChange={(e) => onFile(e.target.files?.[0])} />
-              </div>
-              <button type="button" className="bank-upload-sample" onClick={() => begin(sample)}>
-                No file to hand? Use the sample statement <span className="mono">{sample}</span>
-              </button>
-            </>
-          )}
-
-          {phase === "processing" && (
-            <div className="bank-upload-processing">
-              {steps.map((label, i) => (
-                <div key={i} className={`bank-upload-step${i < step ? " done" : i === step ? " active" : ""}`}>
-                  <span className="bank-upload-step-mark">{i < step ? <CheckMark /> : i === step ? <span className="bank-upload-spinner" /> : null}</span>
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {phase === "done" && added === 0 && (
-            <div className="bank-upload-balance ok">Nothing new — every line in this file is already on file. Nothing changes.</div>
-          )}
-          {phase === "done" && added > 0 && (
-            <>
-              <div className="bank-upload-result">
-                <div className="bank-upload-result-stat ok">
-                  <div className="bank-upload-result-val">{where.confirm}</div>
-                  <div className="bank-upload-result-lbl">Klay suggests a match</div>
-                </div>
-                <div className="bank-upload-result-stat">
-                  <div className="bank-upload-result-val">{where.journals}</div>
-                  <div className="bank-upload-result-lbl">Bank charges drafted</div>
-                </div>
-                <div className={`bank-upload-result-stat${where.tomatch ? " warn" : ""}`}>
-                  <div className="bank-upload-result-val">{where.tomatch}</div>
-                  <div className="bank-upload-result-lbl">Need matching by hand</div>
-                </div>
-              </div>
-              <div className={`bank-upload-balance ${run?.balanceCheck?.ok ? "ok" : "warn"}`}>
-                {first ? run?.balanceCheck?.message : "Running balance agrees with the lines already on file."}
-              </div>
+              <button type="button" className="md-btn outline neutral" onClick={onClose}>Cancel</button>
+              <button type="button" className="md-btn primary" disabled={!ok} onClick={onConfirm}>Confirm &amp; Import</button>
             </>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
 
-        {phase === "done" && (
-          <div className="bank-upload-foot">
-            <button type="button" className="bank-upload-btn primary" onClick={onDone}>Start reconciling</button>
+// ── Remove line ──────────────────────────────────────────────────────────────
+//
+// Agreed 17 Nov: Remove on every statement line, no approval, never deleted,
+// and the account can't be reconciled while the lines no longer add up. vina
+// asked for the reason, so the team learns the real cases.
+
+const REMOVE_REASONS = ["Duplicate", "Misread by system", "Wrong account or period", "Other"];
+
+function RemoveLineModal({ line, onRemove, onClose }) {
+  const [reason, setReason] = useState(line.detector === "DUPLICATE_PAYMENT" ? "Duplicate" : "");
+  const [note, setNote] = useState("");
+  const blocked = !reason || (reason === "Other" && !note.trim());
+  return (
+    <div className="br-modal-backdrop" onClick={onClose}>
+      <div className="br-modal" role="dialog" aria-label="Remove line" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="br-modal-x" onClick={onClose} aria-label="Close"><Ic n="x" /></button>
+        <div className="br-modal-body">
+          <span className="br-modal-ico bad"><Ic n="trash" /></span>
+          <h2 className="br-modal-title">Remove this line?</h2>
+          <p className="br-modal-sub">
+            {fmtDay(line.date)} · {line.description} · {signed2(line.amount)}. It stays in the audit trail and can be restored.
+            While it&rsquo;s out, the lines won&rsquo;t add up to the statement&rsquo;s ending balance, so the account can&rsquo;t be marked reconciled.
+          </p>
+          <div className="br-field" style={{ marginTop: 16 }}>
+            <span className="br-label">Reason</span>
+            <select className="md-select" value={reason} onChange={(e) => setReason(e.target.value)}>
+              <option value="">Choose a reason…</option>
+              {REMOVE_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
           </div>
-        )}
+          <div className="br-field">
+            <span className="br-label">Note {reason !== "Other" && <span className="opt">(optional)</span>}</span>
+            <textarea className="md-textarea" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What happened with this line?" />
+            <span className="md-counter">{note.length}/300</span>
+          </div>
+        </div>
+        <div className="br-modal-ft">
+          <button type="button" className="md-btn outline neutral" onClick={onClose}>Cancel</button>
+          <button type="button" className="md-btn danger-solid" disabled={blocked} onClick={() => onRemove(line, reason, note.trim())}>Remove Line</button>
+        </div>
       </div>
     </div>
   );
@@ -716,217 +398,160 @@ function UploadModal({ open, account, run, period, onUpload, onDone, onClose }) 
 
 export default function BankReconciliationPage() {
   const { user, hasCapability } = useCurrentUser();
-  // bank.reconcile covers matching and posting alike (see Perm above).
+  // bank.reconcile covers matching and submitting alike. Create Journal alone
+  // is also open to bank.quick_draft (Finance Manager).
   const canMatch = hasCapability("bank.reconcile");
   const canPost = canMatch;
   const canQuickDraft = canMatch || hasCapability("bank.quick_draft");
+  const roleName = ROLES.find((r) => r.key === user.roleKeys?.[0])?.name || "";
   const { entries: jeEntries, addJournalEntry, peekNextJeNumber } = useJournalEntries();
   const { payments: allPayments, recordPayment } = usePayments();
   const { bills, updateBill } = useBills();
   const { vendors } = useVendors();
   const { customers } = useCustomers();
   const { invoices, recordReceipt } = useInvoices();
-
-  const [selectedAccount, setSelectedAccount] = useState("bca-op");
-  const [accountListOpen, setAccountListOpen] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  // The fee or interest line whose journal is being edited, or null.
-  const [journalFor, setJournalFor] = useState(null);
-  // The To match line a cash journal is being quick-drafted for, or null.
-  const [quickFor, setQuickFor] = useState(null);
-  // null = let the page pick: the first tab with something in it.
-  const [tab, setTab] = useState(null);
-  // The month being reconciled. Earlier months open as they were left and can
-  // still be changed.
-  const [period, setPeriod] = useState(CURRENT_PERIOD);
-  const [monthMenuOpen, setMonthMenuOpen] = useState(false);
-  const monthMenuRef = useRef(null);
-  useEffect(() => {
-    if (!monthMenuOpen) return;
-    const onDoc = (e) => { if (monthMenuRef.current && !monthMenuRef.current.contains(e.target)) setMonthMenuOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [monthMenuOpen]);
-  // Each tab keeps its own filters — search, Money in/out, Klay type — so
-  // narrowing one tab never touches another, and tab counts stay whole.
-  const [filters, setFilters] = useState({});
-  // To match: what is ticked on each side, and where a difference would go.
-  const [selLines, setSelLines] = useState(() => new Set());
-  const [selRecords, setSelRecords] = useState(() => new Set());
-  const [diffAcct, setDiffAcct] = useState("");
-  // A shortfall: leave it open on the Klay items ("open"), or book it ("book").
-  const [matchMode, setMatchMode] = useState("open");
-  const clearMatch = useCallback(() => { setSelLines(new Set()); setSelRecords(new Set()); setDiffAcct(""); setMatchMode("open"); }, []);
-  // To post: the ticked rows, for posting several at once.
-  const [selJournals, setSelJournals] = useState(() => new Set());
-  const [toast, setToast] = useState("");
-  const toastTmr = useRef(null);
-
-  // Decisions live in a context, not here. The engine is a pure function of the
-  // statement and the ledger; what a person decided is laid over the top. They
-  // sit outside this component because the close board asks the same question.
   const { resolutions, drafts, manual, reopened, quickDrafts, uploaded, markUploaded, resolve, unresolve, resolveMany, saveDraft, setManualFor, addQuickDraft } = useBankRecon();
   const { isLocked, nextOpenPeriod } = useClosePeriod();
   const { reconDifferenceAccounts } = useAccountingSettings();
-  // The first open month, for journals from a month whose books are closed.
   const openPostDate = `${nextOpenPeriod}-01`;
+  const period = CURRENT_PERIOD;
 
-  function showToast(msg) {
-    setToast(msg);
+  const [selectedAccount, setSelectedAccount] = useState("bca-op");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [journalFor, setJournalFor] = useState(null);
+  const [quickFor, setQuickFor] = useState(null);
+  const [removeFor, setRemoveFor] = useState(null);
+  const [tab, setTab] = useState(null);
+  const [filters, setFilters] = useState({});
+  const [klaySearch, setKlaySearch] = useState("");
+  const [selLines, setSelLines] = useState(() => new Set());
+  const [selRecords, setSelRecords] = useState(() => new Set());
+  const [diffAcct, setDiffAcct] = useState("");
+  const [matchMode, setMatchMode] = useState("open");
+  const [selConfirm, setSelConfirm] = useState(() => new Set());
+  const [closedGroups, setClosedGroups] = useState({});
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [upload, setUpload] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastTmr = useRef(null);
+  const toastId = useRef(0);
+  const fileRef = useRef(null);
+  const clearMatch = useCallback(() => { setSelLines(new Set()); setSelRecords(new Set()); setDiffAcct(""); setMatchMode("open"); }, []);
+
+  function showToast(title, body = "") {
+    toastId.current += 1;
+    setToast({ id: toastId.current, title, body });
     if (toastTmr.current) clearTimeout(toastTmr.current);
-    toastTmr.current = setTimeout(() => setToast(""), 2400);
+    toastTmr.current = setTimeout(() => setToast(null), 4000);
   }
+  useEffect(() => () => toastTmr.current && clearTimeout(toastTmr.current), []);
 
-  // Payments recorded in this session count. A reconciliation that ignored them
-  // would report a payment you just made as an unexplained bank debit.
+  // Payments recorded in this session count.
   const livePayments = useMemo(() => {
     const out = {};
-    for (const [billId, p] of Object.entries(allPayments || {})) {
-      if (p?.history?.length) out[billId] = p.history;
-    }
+    for (const [billId, p] of Object.entries(allPayments || {})) if (p?.history?.length) out[billId] = p.history;
     return Object.keys(out).length ? out : null;
   }, [allPayments]);
 
-  // One account's run with this session's decisions laid over it. Overlaying
-  // re-derives the state, so reconciling the last line moves the account to
-  // fully reconciled without anything having to remember to recompute.
-  const overlaid = useCallback(
-    (accountId, p = CURRENT_PERIOD) => {
-      const run = runReconciliation(accountId, { extraPayments: livePayments, period: p });
-      if (!run) return null;
-      // A line whose journal was reversed in the GL carries `reopened` (and
-      // `reversed`, for its row's badge).
-      const exceptions = run.exceptions.map((e) => (resolutions[e.id] || manual[e.id] || reopened[e.id]
-        ? {
-          ...e,
-          ...(resolutions[e.id] ? { resolution: resolutions[e.id] } : {}),
-          ...(manual[e.id] ? { manual: true } : {}),
-          ...(reopened[e.id] && !resolutions[e.id] ? { reopened: true, reversed: reopened[e.id] } : {}),
-        }
-        : e));
-      const withRes = { ...run, exceptions };
-      return { ...withRes, state: stateOf(withRes, run.statement), counts: countOf(run.lines, exceptions), pending: run };
-    },
-    [livePayments, resolutions, manual, reopened, uploaded],
-  );
+  // Journals waiting for review. A cash journal Klay wrote from this page
+  // (Create Journal) can't be matched until it is approved.
+  const pendingJe = useMemo(() => new Set(jeEntries.filter((j) => j.status === "pending").map((j) => j.je_number)), [jeEntries]);
 
-  const runs = useMemo(() => COMPANY_BANK_ACCOUNTS.map((a) => overlaid(a.id, period)).filter(Boolean), [overlaid, period]);
+  // One account's run with this session's decisions laid over it.
+  const overlaid = useCallback((accountId) => {
+    const run = runReconciliation(accountId, { extraPayments: livePayments, period });
+    if (!run) return null;
+    const exceptions = run.exceptions.map((e) => (resolutions[e.id] || manual[e.id] || reopened[e.id]
+      ? {
+        ...e,
+        ...(resolutions[e.id] ? { resolution: resolutions[e.id] } : {}),
+        ...(manual[e.id] ? { manual: true } : {}),
+        ...(reopened[e.id] && !resolutions[e.id] ? { reopened: true, reversed: reopened[e.id] } : {}),
+      }
+      : e));
+    const withRes = { ...run, exceptions };
+    return { ...withRes, state: stateOf(withRes, run.statement), counts: countOf(run.lines, exceptions) };
+  }, [livePayments, resolutions, manual, reopened, uploaded, period]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Each account's ending balance by the bank and by Klay. An account still
-  // waiting for its statement has no run records, so its books are read
-  // directly — Klay's side is known before the bank's is.
+  const runs = useMemo(() => COMPANY_BANK_ACCOUNTS.map((a) => overlaid(a.id)).filter(Boolean), [overlaid]);
+
   const balanceById = useMemo(() => Object.fromEntries(runs
     .filter((r) => reconcilable(r.account) && (r.statement.loaded || r.statement.awaitingUpload))
     .map((r) => {
       const books = r.statement.loaded
         ? r.records
         : bookRecordsFor(r.accountId, { from: r.statement.from, to: r.statement.through, extraPayments: livePayments });
-      const quick = Object.values(quickDrafts).filter((q) => q.accountId === r.accountId && q.period === period);
+      const quick = Object.values(quickDrafts).filter((q) => q.accountId === r.accountId && q.period === period && !pendingJe.has(q.ref));
       return [r.accountId, balancesOf({ statement: r.statement, exceptions: r.exceptions, records: [...books, ...quick] })];
-    })), [runs, quickDrafts, period, livePayments]);
+    })), [runs, quickDrafts, period, livePayments, pendingJe]);
 
-  // Each month's standing, for the month menu.
-  const monthStatus = useMemo(() => Object.fromEntries(PERIODS.map((p) => {
-    const scoped = COMPANY_BANK_ACCOUNTS.map((a) => overlaid(a.id, p)).filter((r) => r && (r.statement.loaded || r.statement.awaitingUpload) && reconcilable(r.account));
-    return [p, { done: scoped.filter((r) => r.state.key === "RECONCILED").length, total: scoped.length }];
-  })), [overlaid]);
-  const runById = useMemo(() => Object.fromEntries(runs.map((r) => [r.accountId, r])), [runs]);
-  const run = runById[selectedAccount];
-  // The account's cash journals: the run's, plus any quick-drafted this session.
+  // Selected first, then In progress → Reconciled → Not started.
+  const ordered = useMemo(() => [...runs].sort((a, b) => (STATE_RANK[a.state.key] ?? 9) - (STATE_RANK[b.state.key] ?? 9)), [runs]);
+  const run = runs.find((r) => r.accountId === selectedAccount);
+  const visibleCards = run ? [run, ...ordered.filter((r) => r !== run).slice(0, 2)] : ordered.slice(0, 3);
+  const moreCount = ordered.length - visibleCards.length;
+  const inScope = runs.filter((r) => (r.statement.loaded || r.statement.awaitingUpload) && reconcilable(r.account));
+  const accountsDone = inScope.filter((r) => r.state.key === "RECONCILED").length;
+
   const records = useMemo(() => [
     ...(run?.records || []),
     ...Object.values(quickDrafts).filter((r) => r.accountId === selectedAccount && r.period === period),
-  ], [run, quickDrafts, selectedAccount, period]);
+  ].map((r) => (pendingJe.has(r.ref) ? { ...r, pendingReview: true } : r)), [run, quickDrafts, selectedAccount, period, pendingJe]);
   const recordById = useMemo(() => Object.fromEntries(records.map((r) => [r.id, r])), [records]);
   const account = run?.account || bankAccountById(selectedAccount);
 
-  const filteredAccounts = runs;
-
-  // Across accounts: one with a statement is reconciled once every line on it
-  // is decided. Accounts with no statement or no GL account are not counted.
-  // An account still waiting for its statement is in scope and not reconciled.
-  const inScope = runs.filter((r) => (r.statement.loaded || r.statement.awaitingUpload) && reconcilable(r.account));
-  const accountsDone = inScope.filter((r) => r.state.key === "RECONCILED").length;
-  const allLeft = inScope.reduce((sum, r) => sum + openMoney(r.exceptions).total, 0);
-
-  // Every row in its stage, before any filter. Tab counts come from here, so a
-  // filter on one tab never changes the number on another.
+  // Every row in its tab, oldest first (grooming 17 Nov).
   const allByTab = useMemo(() => {
-    const out = { confirm: [], journals: [], tomatch: [], reconciled: [], posted: [], later: [] };
+    const out = { confirm: [], journals: [], tomatch: [], reconciled: [], posted: [], later: [], removed: [] };
     for (const e of run?.exceptions || []) out[tabOf(e)].push(e);
-    const rank = (e) => EXCEPTION_TYPES[e.type]?.rank ?? 9;
-    out.tomatch.sort((a, b) => rank(a) - rank(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    for (const k of Object.keys(out)) out[k].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     return out;
   }, [run]);
 
-  // What each tab shows: its rows narrowed by its own filters.
   const byTab = useMemo(() => {
     const out = {};
     for (const [k, rows] of Object.entries(allByTab)) {
       const f = filters[k] || NO_FILTER;
       const q = f.search.trim().toLowerCase();
-      out[k] = rows.filter((e) =>
-        (UNFILTERED_TABS.has(k) || inDirection(f.dir, e.amount))
-        // To match searches each side in its own pane.
-        && (k === "tomatch" || !q || [e.title, e.explanation, e.brief, e.description, e.counterparty, e.resolution?.note, String(Math.abs(e.amount))]
-          .some((v) => (v || "").toLowerCase().includes(q))));
+      out[k] = rows.filter((e) => (k !== "tomatch" || inDirection(f.dir, e.amount)) && (!q || haystack(e).includes(q)));
     }
     return out;
   }, [allByTab, filters]);
 
   const tabCount = Object.fromEntries(TABS.map((t) => [t.k, allByTab[t.k].length]));
   const activeTab = tab || ["confirm", "tomatch", "journals"].find((k) => tabCount[k] > 0) || "reconciled";
+  const f = filters[activeTab] || NO_FILTER;
+  const setTabFilter = (k, patch) => setFilters((prev) => ({ ...prev, [k]: { ...(prev[k] || NO_FILTER), ...patch } }));
+  const tmDir = (filters.tomatch || NO_FILTER).dir;
 
-  // The open tab's filters, and setters that only ever touch that tab.
-  const { dir, search } = filters[activeTab] || NO_FILTER;
-  const setTabFilter = (patch) => setFilters((prev) => ({ ...prev, [activeTab]: { ...(prev[activeTab] || NO_FILTER), ...patch } }));
-  const setSearch = (v) => setTabFilter({ search: v });
-  // Choosing a direction points the Klay filter at what usually moves that
-  // way: money in is mostly AR, money out mostly AP. Only a default — interest
-  // (Bank) and QRIS takings (Other) are money in too, a tap away.
-  const pickDir = (d) => setTabFilter({ dir: d });
-  // A new account starts again from the first tab with work in it.
-  useEffect(() => { setTab(null); }, [selectedAccount, period]);
-  // A selection belongs to one account, one month, one direction.
-  // A line sent here by Reconcile manually arrives ticked.
+  useEffect(() => { setTab(null); }, [selectedAccount]);
   const preselect = useRef(null);
   useEffect(() => {
     clearMatch();
-    setSelJournals(new Set());
+    setSelConfirm(new Set());
     if (preselect.current) { setSelLines(new Set([preselect.current])); preselect.current = null; }
-  }, [selectedAccount, period, dir, activeTab, clearMatch]);
+  }, [selectedAccount, tmDir, activeTab, clearMatch]);
 
-  // The journal a fee or interest line would post: the one somebody edited, or
-  // Klay's draft from the account mapping.
   const draftOf = useCallback(
-    (ex) => drafts[ex.id] ? { draft: drafts[ex.id], edited: true } : { draft: draftEntry({ exception: ex, account }), edited: false },
+    (ex) => (drafts[ex.id] ? { draft: drafts[ex.id], edited: true } : { draft: draftEntry({ exception: ex, account }), edited: false }),
     [drafts, account],
   );
-  // What a posted bank charge or interest line went to the ledger as: the
-  // journal itself where it is in the GL, else (an earlier month's, settled
-  // before this session) the entry Klay drafts for it.
   const postedOf = (ex) => jeEntries.find((j) => j.je_number === ex.resolution?.jeNumber) || draftOf(ex).draft;
-
-  // ── Who may post this ─────────────────────────────────────────────────────
-  //
-  // Whoever holds bank.reconcile, under Enforced and Relaxed segregation of
-  // duties alike: the one capability covers reconciling and posting, so the
-  // person who edits a draft may post it too.
-  const postBlock = () => (canPost ? null : WHY_NOT.post);
-  const perm = { canMatch, canPost, postBlock };
 
   // ── Deciding ───────────────────────────────────────────────────────────────
 
-  function postJournal(ex, draft, jeNumber) {
+  // A journal this page writes goes to review, never straight to the ledger.
+  const pendingOf = (je) => ({ ...je, status: "pending", posted_by: null, posted_date: null, submitted_by: user.name, submitted_date: TODAY_ISO });
+
+  function submitJournal(ex, draft, jeNumber) {
     const problem = draftProblem(draft, ex);
-    if (problem) { showToast(problem); return null; }
-    // A line from a month whose books are closed cannot be posted into it; the
-    // entry is dated the first day of the first open month instead.
+    if (problem) { showToast("Can't submit yet", problem); return null; }
     const postDate = isLocked(draft.je_date) ? openPostDate : null;
-    const je = postedEntry({ draft, exception: ex, jeNumber, by: user.name, today: TODAY_ISO, postDate });
+    const je = pendingOf(postedEntry({ draft, exception: ex, jeNumber, by: user.name, today: TODAY_ISO, postDate }));
     addJournalEntry(je);
-    const moved = postDate ? ` Dated ${fmtIsoLong(postDate)} — ${periodLabel(draft.je_date.slice(0, 7))} is closed.` : "";
-    return { action: "post-journal", at: TODAY_ISO, by: user.name, note: postedNote(ex, je.je_number, user.name) + moved, jeNumber: je.je_number };
+    const kind = ex.detector === "FEE_PATTERN" ? "Bank charge" : ex.detector === "INTEREST_TAX" ? "Tax on interest" : "Interest";
+    const moved = postDate ? ` Dated ${fmtDay(postDate)} — ${periodLabel(draft.je_date.slice(0, 7))} is closed.` : "";
+    return { action: "post-journal", at: TODAY_ISO, by: user.name, jeNumber: je.je_number, note: `${kind} journal ${je.je_number} submitted for review by ${user.name}.${moved}` };
   }
 
   function reconcileSuggestion(ex) {
@@ -934,105 +559,108 @@ export default function BankReconciliationPage() {
     return { action: "reconcile", at: TODAY_ISO, by: user.name, recordIds: [s.recordId], journals: [s.ref], note: `Matched to ${s.ref}${s.billId && s.billId !== s.ref ? ` (${s.billId})` : ""} by ${user.name}.` };
   }
 
-  function decide(action, ex, jeNumber) {
-    if (action === "edit-journal") { setJournalFor(ex); return null; }
-    if (action === "post-journal") return postJournal(ex, draftOf(ex).draft, jeNumber);
-    if (action === "reconcile" && ex.suggestion) return reconcileSuggestion(ex);
-    return null;
-  }
+  const laterRes = () => ({ action: "later", at: TODAY_ISO, by: user.name, role: roleName, note: `Marked for later by ${user.name}.` });
 
-  // Marked for later: parked, not decided. It still holds the account open.
-  const laterRes = () => ({ action: "later", at: TODAY_ISO, by: user.name, note: `Marked for later by ${user.name}.` });
+  // Moving a line back, from any tab, returns it to To Match (grooming 17 Nov)
+  // — except a bank charge or interest line, which still needs its journal.
+  function backToMatch(ex) {
+    unresolve(ex.id);
+    if (!JOURNAL_DETECTORS.has(ex.detector) && ex.detector === "EXACT_AMOUNT") setManualFor(ex.id, true);
+    return JOURNAL_DETECTORS.has(ex.detector) ? "To Submit" : "To Match";
+  }
 
   function onAction(action, ex) {
     if (action === "later") {
       resolve(ex.id, laterRes());
-      showToast(`The ${fmtDateShort(ex.date)} line is in Marked for later — it still needs reconciling.`);
+      setSelConfirm((prev) => { const n = new Set(prev); n.delete(ex.id); return n; });
+      showToast("Marked for later", `The ${fmtDay(ex.date)} line is in Marked for Later — it still needs reconciling.`);
       return;
     }
     if (action === "move-back") {
-      unresolve(ex.id);
-      showToast(`Moved back — the ${fmtDateShort(ex.date)} line is in ${TABS.find((t) => t.k === tabOf({ ...ex, resolution: null }))?.lbl}.`);
+      const where = backToMatch(ex);
+      showToast("Moved back", `The ${fmtDay(ex.date)} line is in ${where}.`);
       return;
     }
-    // Match manually: set the suggestion aside and take the line to To match,
-    // ticked, where its records can be picked on the Klay side.
     if (action === "manual-match") {
       setManualFor(ex.id, true);
       preselect.current = ex.id;
       setTab("tomatch");
-      showToast(`Moved to To match — tick the Klay transactions the ${fmtDateShort(ex.date)} line belongs with.`);
+      showToast("Moved to To Match", `Tick the cash journals the ${fmtDay(ex.date)} line belongs with.`);
       return;
     }
     if (action === "restore") {
       setManualFor(ex.id, false);
-      setSelLines((prev) => { const next = new Set(prev); next.delete(ex.id); return next; });
-      showToast("Suggestion restored — the line is back in To reconcile.");
+      setSelLines((prev) => { const n = new Set(prev); n.delete(ex.id); return n; });
+      showToast("Suggestion restored", "The line is back in To Reconcile.");
       return;
     }
     if (action === "undo") {
-      // Lines matched together come back together.
       const r = ex.resolution || {};
-      (r.group || [ex.id]).forEach(unresolve);
-      const where = TABS.find((t) => t.k === tabOf({ ...ex, resolution: null }))?.lbl;
-      showToast(r.group?.length > 1
-        ? `Undone — ${r.group.length} bank lines are back.`
-        : `Undone — the ${fmtDateShort(ex.date)} line is back in ${where}.`);
+      const group = r.group || [ex.id];
+      const lines = (run?.exceptions || []).filter((e) => group.includes(e.id));
+      (lines.length ? lines : [ex]).forEach(backToMatch);
+      showToast("Undone", group.length > 1 ? `${group.length} bank lines are back in To Match.` : `The ${fmtDay(ex.date)} line is back in To Match.`);
       return;
     }
-    const res = decide(action, ex, peekNextJeNumber());
-    if (!res) return;
-    resolve(ex.id, res);
-    showToast(res.note);
+    if (action === "edit-journal") { setJournalFor(ex); return; }
+    if (action === "post-journal") {
+      const res = submitJournal(ex, draftOf(ex).draft, peekNextJeNumber());
+      if (!res) return;
+      resolve(ex.id, res);
+      showToast("Submitted for review", res.note);
+      return;
+    }
+    if (action === "reconcile" && ex.suggestion) {
+      const res = reconcileSuggestion(ex);
+      resolve(ex.id, res);
+      setSelConfirm((prev) => { const n = new Set(prev); n.delete(ex.id); return n; });
+      showToast("Line reconciled", `${ex.description} is now reconciled to ${ex.suggestion.ref}.`);
+    }
   }
 
-  function onBatch(action, items) {
-    const next = {};
-    const base = peekNextJeNumber();
-    const bump = (n, i) => {
-      const m = /^JE-(\d{4})-(\d+)$/.exec(n);
-      return m ? `JE-${m[1]}-${String(parseInt(m[2], 10) + i).padStart(4, "0")}` : `${n}-${i}`;
-    };
-    let n = 0;
-    let skipped = 0;
-    items.forEach((ex) => {
-      const a = action === "primary" ? PRIMARY[ex.detector]?.a : action;
-      if (!a) return;
-      // Journals this person may not post are left for someone who may.
-      if (a === "post-journal" && postBlock(ex)) { skipped++; return; }
-      // Only journals take a number, so the sequence advances per journal.
-      const res = decide(a, ex, bump(base, a === "post-journal" ? n++ : n));
-      if (res) next[ex.id] = res;
-    });
-    const plural = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
-    const left = skipped ? ` ${plural(skipped, "journal")} left for someone else to post.` : "";
-    if (!Object.keys(next).length) { if (left) showToast(left.trim()); return; }
+  function onConfirmBatch(action) {
+    const items = byTab.confirm.filter((e) => selConfirm.has(e.id));
+    if (!items.length) return;
+    const next = Object.fromEntries(items.map((e) => [e.id, action === "later" ? laterRes() : reconcileSuggestion(e)]));
     resolveMany(next);
-    showToast(action === "post-journal"
-      ? `${plural(n, "journal")} posted.${left}`
-      : `${plural(Object.keys(next).length, "line")} reconciled.`);
+    setSelConfirm(new Set());
+    showToast(action === "later" ? "Marked for later" : "Lines reconciled", `${plural(items.length, "line")} ${action === "later" ? "moved to Marked for Later" : "reconciled to their suggested cash journals"}.`);
   }
 
   function onJournalSave(draft) {
     saveDraft(journalFor.id, { ...draft, editedBy: user.name });
     setJournalFor(null);
-    showToast("Draft saved. Post it when it's right.");
+    showToast("Draft saved", "Submit it for review when it's right.");
   }
 
   function onJournalPost(draft) {
     const ex = journalFor;
     saveDraft(ex.id, { ...draft, editedBy: user.name });
-    const res = postJournal(ex, draft, peekNextJeNumber());
+    const res = submitJournal(ex, draft, peekNextJeNumber());
     if (!res) return;
     resolve(ex.id, res);
     setJournalFor(null);
-    showToast(res.note);
+    showToast("Submitted for review", res.note);
   }
 
-  // What a line could be matched to by hand: the cash journals on this account,
-  // each at what is still unmatched on it. A record matched in part (a payment
-  // whose second transfer has not arrived) stays with the rest. Suggestions
-  // for other lines are not decisions, so their records stay available.
+  // ── Remove ────────────────────────────────────────────────────────────────
+  //
+  // Stored as a parked decision (action "later") so the line stays open
+  // everywhere — the close board included — and the account can't reach
+  // Reconciled while it is out.
+  function onRemove(ex, reason, note) {
+    resolve(ex.id, { action: "later", removed: true, reason, reasonNote: note, at: TODAY_ISO, by: user.name, role: roleName, note: `Removed by ${user.name} — ${reason}${note ? `: ${note}` : ""}.` });
+    setSelLines((prev) => { const n = new Set(prev); n.delete(ex.id); return n; });
+    setRemoveFor(null);
+    showToast("Line removed", "A bank statement line was removed. It stays in the audit trail and can be restored.");
+  }
+  function onRestoreRemoved(ex) {
+    unresolve(ex.id);
+    showToast("Line restored", `The ${fmtDay(ex.date)} line is back in ${TAB_LBL[tabOf({ ...ex, resolution: null })]}.`);
+  }
+
+  // ── To Match ───────────────────────────────────────────────────────────────
+
   const manualCandidates = useMemo(() => {
     if (!run) return [];
     const used = {};
@@ -1040,7 +668,6 @@ export default function BankReconciliationPage() {
     for (const e of run.exceptions) {
       const r = e.resolution;
       if (!r || r.action === "later") continue;
-      // Lines matched together share one decision — count it once.
       const key = r.matchId || e.id;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1054,61 +681,6 @@ export default function BankReconciliationPage() {
     });
   }, [run, records, recordById]);
 
-  // Matches bank lines to cash journals by hand, from To match. `diff` is
-  // { accountCode, amount } when the person booked the gap to a difference
-  // account; amount is signed like the statement, and its journal is posted
-  // with the match. Without one, a shortfall stays open on the Klay items
-  // (lib/manualMatch.js). Several lines matched together share one decision;
-  // undoing any of them undoes all of them.
-  function reconcileLines(lines, picked, diff = null) {
-    if (!lines.length) return null;
-    const primary = lines[0];
-    const ex = lines.length === 1 ? primary : {
-      ...primary,
-      amount: lines.reduce((s, l) => s + l.amount, 0),
-      description: lines.map((l) => l.description).join(" + "),
-    };
-    // What the Klay items account for: the bank lines, less any booked
-    // difference — applied oldest first, so the newest carries what stays open.
-    const settledAmount = ex.amount - (diff?.amount || 0);
-    const records = allocate(settledAmount, picked).filter((a) => a.share !== 0);
-    const restOf = (a) => `Rp ${fmtRp(Math.abs(a.item.amount - a.share))} left open`;
-    const refs = records.map((a) => (a.full ? a.item.ref : `${a.item.ref} (${restOf(a)})`)).join(" + ");
-    const together = lines.length > 1 ? ` together with ${lines.length - 1} other bank line${lines.length === 2 ? "" : "s"}` : "";
-    let note = `Matched manually${together} to ${refs} by ${user.name}.`;
-    // A booked difference is posted with the match — the bar showed it first.
-    let je = null;
-    if (diff) {
-      const entry = differenceEntry({ account, date: primary.date, description: lines.map((l) => l.description).join(" + "), refs, diff });
-      const pseudo = { amount: diff.amount, lineId: primary.lineId };
-      const problem = draftProblem(entry, pseudo);
-      if (problem) { showToast(problem); return null; }
-      const postDate = isLocked(entry.je_date) ? openPostDate : null;
-      je = postedEntry({ draft: entry, exception: pseudo, jeNumber: peekNextJeNumber(), by: user.name, today: TODAY_ISO, postDate });
-      addJournalEntry(je);
-      note += ` Rp ${fmtRp(Math.abs(diff.amount))} difference posted to ${diff.accountCode} as ${je.je_number}.`;
-    }
-    const res = {
-      action: "manual-match", at: TODAY_ISO, by: user.name, note, matchId: primary.id,
-      recordIds: records.map((a) => a.item.id),
-      // How much of each record this match used; the rest stays matchable.
-      recordAlloc: Object.fromEntries(records.map((a) => [a.item.id, a.share])),
-      journals: [...records.map((a) => a.item.ref), ...(je ? [je.je_number] : [])],
-      ...(diff ? { difference: { accountCode: diff.accountCode, amount: diff.amount }, jeNumber: je.je_number } : {}),
-      ...(lines.length > 1 ? { group: lines.map((l) => l.id) } : {}),
-    };
-    resolveMany(Object.fromEntries(lines.map((l) => [l.id, res])));
-    showToast(note);
-    return res;
-  }
-
-  // ── To match ───────────────────────────────────────────────────────────────
-
-  // The Klay side of To match is what a person could still pair a line with:
-  // not what Klay already proposes for a line in To reconcile (that record
-  // is spoken for — confirming or reconciling that line manually is where it
-  // gets decided), and nothing dated after the statement ends, which cannot be
-  // on it. A line moved here by Reconcile manually frees its suggestion.
   const { matchCandidates, spokenFor } = useMemo(() => {
     if (!run) return { matchCandidates: [], spokenFor: 0 };
     const claimed = new Set();
@@ -1122,8 +694,15 @@ export default function BankReconciliationPage() {
     return { matchCandidates: free, spokenFor: inWindow.length - free.length };
   }, [run, manualCandidates]);
 
+  const klayShown = useMemo(() => {
+    const q = klaySearch.trim().toLowerCase();
+    return [...matchCandidates]
+      .filter((r) => !q || recordHay(r).includes(q))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }, [matchCandidates, klaySearch]);
+
   const matchLines = byTab.tomatch.filter((e) => selLines.has(e.id));
-  const matchRecords = matchCandidates.filter((r) => selRecords.has(r.id));
+  const matchRecords = matchCandidates.filter((r) => selRecords.has(r.id) && !r.pendingReview);
   const matchBankTotal = matchLines.reduce((s, l) => s + l.amount, 0);
   const matchBal = matchBalance(matchBankTotal, matchRecords, { diffAcct, mode: matchMode });
   const toggleIn = (setter) => (id) => setter((prev) => {
@@ -1131,27 +710,66 @@ export default function BankReconciliationPage() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+  const toggleLine = toggleIn(setSelLines);
+  const toggleRecord = toggleIn(setSelRecords);
+  const quickLine = matchLines.length === 1 ? matchLines[0] : null;
 
-  // Every journal Reconcile would post, for the bar to show before
-  // anything happens: today only a booked difference.
-  const matchPreview = useMemo(() => {
-    if (!matchLines.length || !matchRecords.length || !matchBal.balanced || !matchBal.booking) return null;
-    const entry = differenceEntry({ account, date: matchLines[0].date, description: "", refs: "", diff: { accountCode: diffAcct, amount: matchBal.left } });
-    return entry ? [{ jeNumber: peekNextJeNumber(), lines: entry.lines }] : null;
-  }, [matchLines, matchRecords, matchBal, diffAcct, account, peekNextJeNumber]);
+  const diffPreview = useMemo(() => {
+    if (!matchLines.length || !matchRecords.length || !matchBal.booking) return null;
+    return differenceEntry({ account, date: matchLines[0].date, description: "", refs: "", diff: { accountCode: diffAcct, amount: matchBal.left } });
+  }, [matchLines, matchRecords, matchBal, diffAcct, account]);
+
+  function reconcileLines(lines, picked, diff = null) {
+    if (!lines.length) return null;
+    const primary = lines[0];
+    const ex = lines.length === 1 ? primary : { ...primary, amount: lines.reduce((s, l) => s + l.amount, 0) };
+    const settledAmount = ex.amount - (diff?.amount || 0);
+    const alloc = allocate(settledAmount, picked).filter((a) => a.share !== 0);
+    const restOf = (a) => `Rp ${fmtRp(Math.abs(a.item.amount - a.share))} left open`;
+    const refs = alloc.map((a) => (a.full ? a.item.ref : `${a.item.ref} (${restOf(a)})`)).join(" + ");
+    const together = lines.length > 1 ? ` together with ${plural(lines.length - 1, "other bank line")}` : "";
+    let note = `Matched manually${together} to ${refs} by ${user.name}.`;
+    let je = null;
+    if (diff) {
+      const entry = differenceEntry({ account, date: primary.date, description: lines.map((l) => l.description).join(" + "), refs, diff });
+      const pseudo = { amount: diff.amount, lineId: primary.lineId };
+      const problem = draftProblem(entry, pseudo);
+      if (problem) { showToast("Can't reconcile yet", problem); return null; }
+      const postDate = isLocked(entry.je_date) ? openPostDate : null;
+      je = pendingOf(postedEntry({ draft: entry, exception: pseudo, jeNumber: peekNextJeNumber(), by: user.name, today: TODAY_ISO, postDate }));
+      addJournalEntry(je);
+      note += ` Rp ${fmtRp(diff.amount)} difference to ${diff.accountCode} sent for review as ${je.je_number}.`;
+    }
+    const res = {
+      action: "manual-match", at: TODAY_ISO, by: user.name, note, matchId: primary.id,
+      recordIds: alloc.map((a) => a.item.id),
+      recordAlloc: Object.fromEntries(alloc.map((a) => [a.item.id, a.share])),
+      journals: [...alloc.map((a) => a.item.ref), ...(je ? [je.je_number] : [])],
+      ...(diff ? { difference: { accountCode: diff.accountCode, amount: diff.amount }, jeNumber: je.je_number } : {}),
+      ...(lines.length > 1 ? { group: lines.map((l) => l.id) } : {}),
+    };
+    resolveMany(Object.fromEntries(lines.map((l) => [l.id, res])));
+    showToast(lines.length > 1 ? "Lines reconciled" : "Line reconciled", note);
+    return res;
+  }
 
   function onMatchReconcile() {
-    if (!matchLines.length || !matchBal.balanced) return;
+    if (!matchLines.length || !matchBal.balanced || !canMatch) return;
     reconcileLines(matchLines, matchRecords, matchBal.booking ? { accountCode: diffAcct, amount: matchBal.left } : null);
     clearMatch();
   }
 
-  // ── Quick draft ──────────────────────────────────────────────────────────
-  //
-  // Posts the cash journal a To match line was missing (components/
-  // QuickDraftModal.jsx says what each type writes). The journal then sits on
-  // the Klay side, ticked next to its line — reconciling the two is still a
-  // person's Reconcile, the same as any manual match.
+  function onMatchLater() {
+    if (!matchLines.length) return;
+    const res = laterRes();
+    resolveMany(Object.fromEntries(matchLines.map((l) => [l.id, res])));
+    showToast("Marked for later", `${plural(matchLines.length, "line")} moved to Marked for Later.`);
+    clearMatch();
+  }
+
+  // Create Journal: the cash journal a To Match line is missing. A journal goes
+  // to review first (grooming 17 Nov); a bill payment is recorded unapproved
+  // and its approvers get a task, so it can be matched straight away.
   function onQuickPost(p) {
     const line = quickFor;
     const by = user.name;
@@ -1165,428 +783,642 @@ export default function BankReconciliationPage() {
         type: "paid", by, date: line.date, time: "",
         action: `${auditTextFor(p.breakdown, p.full, { sourceName: account.name })} — recorded from the bank statement without an approval`,
       });
-      record = { ...base, id: `${p.bill.id}:${index}`, kind: "ap_payment", ref: jeBy[p.bill.id], label: `Payment to ${p.party}`, billId: p.bill.id };
-    } else {
-      const postDate = isLocked(line.date) ? openPostDate : null;
-      const jeNumber = peekNextJeNumber();
-      addJournalEntry({
-        je_number: jeNumber, je_date: postDate || line.date, status: "posted", memo: p.memo,
-        reference_type: "bank_quick_draft", reference_id: line.lineId,
-        created_by: by, created_date: TODAY_ISO, posted_by: by, posted_date: TODAY_ISO,
-        lines: p.entry.lines.map((l) => ({ account_code: l.account_code, account_name: l.account_name, debit: l.debit || 0, credit: l.credit || 0, description: l.description || "" })),
-      });
-      if (p.invoice) recordReceipt(p.invoice.id, { amount: Math.abs(line.amount), date: line.date, lineId: line.lineId, by, paysInFull: p.paysInFull });
-      record = { ...base, id: `${jeNumber}:qd`, kind: "je", ref: jeNumber, label: p.memo, contraCodes: [p.contra], billId: null };
+      record = { ...base, id: `${p.bill.id}:${index}`, kind: "ap_payment", ref: jeBy?.[p.bill.id] || p.bill.id, label: `Payment to ${p.party}`, billId: p.bill.id };
+      addQuickDraft(record);
+      setSelLines(new Set([line.id]));
+      setSelRecords(new Set([record.id]));
+      setQuickFor(null);
+      showToast("Payment recorded", `${record.ref} is ticked in Cash Journals. Reconcile to finish — payment approvers get a task to review it.`);
+      return;
     }
+    const postDate = isLocked(line.date) ? openPostDate : null;
+    const jeNumber = peekNextJeNumber();
+    addJournalEntry({
+      je_number: jeNumber, je_date: postDate || line.date, status: "pending", memo: p.memo,
+      reference_type: "bank_quick_draft", reference_id: line.lineId,
+      created_by: by, created_date: TODAY_ISO, submitted_by: by, submitted_date: TODAY_ISO, posted_by: null, posted_date: null,
+      lines: p.entry.lines.map((l) => ({ account_code: l.account_code, account_name: l.account_name, debit: l.debit || 0, credit: l.credit || 0, description: l.description || "" })),
+    });
+    if (p.invoice) recordReceipt(p.invoice.id, { amount: Math.abs(line.amount), date: line.date, lineId: line.lineId, by, paysInFull: p.paysInFull });
+    record = { ...base, id: `${jeNumber}:qd`, kind: "je", ref: jeNumber, label: p.memo, contraCodes: [p.contra], billId: null };
     addQuickDraft(record);
     setSelLines(new Set([line.id]));
-    setSelRecords(new Set([record.id]));
+    setSelRecords(new Set());
     setQuickFor(null);
-    showToast(canMatch
-      ? `${record.ref} posted — it's ticked on the Klay side. Reconcile to finish.`
-      : `${record.ref} posted — it's waiting on the Klay side for whoever reconciles the bank.`);
+    showToast("Journal submitted for review", `${jeNumber} is in Cash Journals as Pending Review. Match it to the line once it's approved.`);
   }
 
-  function onMatchLater() {
-    if (!matchLines.length) return;
-    const res = laterRes();
-    resolveMany(Object.fromEntries(matchLines.map((l) => [l.id, res])));
-    showToast(`${matchLines.length} line${matchLines.length === 1 ? "" : "s"} marked for later. Move ${matchLines.length === 1 ? "it" : "them"} back from Marked for later.`);
-    clearMatch();
-  }
+  // ── Upload ─────────────────────────────────────────────────────────────────
+  //
+  // The file stands for the latest statement the bank has for the selected
+  // account. Checks run first; nothing is imported until Confirm & Import.
+  // Demo hooks: a file name containing "attention" adds a soft warning, one
+  // containing "invalid" fails a hard check.
+  function startUpload(file) {
+    if (!account) return;
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const onFileThrough = coverageOf(account.id, period);
+    const target = nextStatementThrough(account.id, period) || onFileThrough;
+    const issued = target ? statementFor(account.id, { period, through: target, extraPayments: livePayments }) : null;
+    const problems = [];
+    if (!["pdf", "csv", "xls", "xlsx"].includes(ext)) problems.push("This file type can't be read. Upload the statement as PDF, CSV or Excel.");
+    if (file.size > 20 * 1024 * 1024) problems.push("The file is over 20 MB.");
+    if (!reconcilable(account)) problems.push(`${account.name} has no GL account mapped, so there is nothing to reconcile this statement against.`);
+    else if (!issued?.loaded) problems.push(`No transactions for ${account.name} could be read from this file.`);
+    if (/invalid|corrupt/i.test(file.name)) problems.push(`The account number on the statement doesn't match ${account.name} ${account.number}.`);
 
-  // The Klay side of a suggestion: what the engine thinks the bank line is,
-  // with its own date and amount so the two can be read against each other.
-  function klayOf(ex) {
-    const s = ex.suggestion;
-    if (ex.detector === "EXACT_AMOUNT") {
-      const r = recordById[s.recordId];
-      return {
-        date: r?.date, amount: r?.amount ?? ex.amount, ref: s.ref,
-        refSub: s.billId && s.billId !== s.ref ? s.billId : null,
-        sub: `${r?.kind === "je" ? "Journal" : ex.amount < 0 ? "Payment" : "Receipt"} · ${s.party || s.label}`,
-        // The basis already opens with "Exact amount".
-        why: ex.basis ? null : "Same amount",
-      };
+    let result = null;
+    if (!problems.length) {
+      const books = bookRecordsFor(account.id, { from: issued.from, to: addDays(issued.through, 21), extraPayments: livePayments });
+      result = reconcile({ statement: issued, books });
     }
-    return { date: null, amount: null, ref: "—", sub: ex.brief || "", why: "" };
+    const onFileIds = new Set((run?.statement?.loaded ? run.statement.lines : []).map((l) => l.id));
+    const fresh = result ? result.exceptions.filter((e) => !onFileIds.has(e.lineId)) : [];
+    const where = { confirm: 0, tomatch: 0, journals: 0 };
+    let dups = 0;
+    for (const e of fresh) {
+      const t = tabOf(resolutions[e.id] ? { ...e, resolution: resolutions[e.id] } : e);
+      if (where[t] != null) where[t]++;
+      if (e.detector === "DUPLICATE_PAYMENT") dups++;
+    }
+    const warnings = [];
+    const balanceOk = !!result?.balanceCheck?.ok;
+    if (result?.balanceCheck && !balanceOk) warnings.push(result.balanceCheck.message);
+    if (/attention|scan/i.test(file.name)) warnings.push("Some pages look scanned, so a few amounts were read with low confidence. Spot-check them against the file.");
+    const kind = problems.length ? "block" : warnings.length ? "attention" : "verified";
+    setUpload({ phase: "reading", step: 0, file: { name: file.name, size: file.size }, kind, problems, warnings, balanceOk, issued, target, added: fresh.length, where, dups, accountId: account.id });
   }
 
+  useEffect(() => {
+    if (upload?.phase !== "reading") return undefined;
+    const stopAt = upload.kind === "block" ? 2 : STEPS.length;
+    if (upload.step >= stopAt) { setUpload((u) => u && { ...u, phase: "result" }); return undefined; }
+    const t = setTimeout(() => setUpload((u) => u && { ...u, step: u.step + 1 }), STEP_MS);
+    return () => clearTimeout(t);
+  }, [upload?.phase, upload?.step, upload?.kind]);
 
-  // Rupiah per tab, over the whole statement rather than the search results.
-  const tabMoney = Object.fromEntries(TABS.map((t) => [t.k, 0]));
-  for (const e of run?.exceptions || []) tabMoney[tabOf(e)] += Math.abs(e.amount);
+  function confirmImport() {
+    const u = upload;
+    markUploaded(u.accountId, { at: TODAY_ISO, period, through: u.target, file: u.file.name, added: u.added });
+    setUpload(null);
+    setSelectedAccount(u.accountId);
+    showToast(u.kind === "attention" ? "Statement imported with a flag" : "Statement imported",
+      `${plural(u.added, "line")} added to ${bankAccountById(u.accountId)?.name}.${u.kind === "attention" ? " The Finance Manager has been asked to review it." : ""}`);
+  }
 
-  // The tab's one-tap action, named for exactly what it covers.
-  // Ticked journals that are still on the list (a posted one drops off).
-  const journalsPicked = byTab.journals.filter((j) => selJournals.has(j.id));
-  const selOf = (items) => {
-    const n = items.filter((j) => selJournals.has(j.id)).length;
-    return {
-      all: n > 0 && n === items.length,
-      some: n > 0,
-      toggleAll: () => setSelJournals((prev) => {
-        const next = new Set(prev);
-        const on = items.every((j) => next.has(j.id));
-        for (const j of items) if (on) next.delete(j.id); else next.add(j.id);
-        return next;
-      }),
-    };
-  };
-  const toggleJournal = (id) => setSelJournals((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+  // ── Render helpers ─────────────────────────────────────────────────────────
 
-  // Post all stays at the top for the common case; the tick boxes are for a
-  // chosen few.
-  const bulk =
-    activeTab === "journals" && byTab.journals.length > 1
-      ? { action: "post-journal", items: byTab.journals, label: `Post all ${byTab.journals.length} journals`, ok: perm.canPost, why: WHY_NOT.post }
-      : activeTab === "confirm" && byTab.confirm.length > 1
-        ? { action: "primary", items: byTab.confirm, label: `Reconcile all ${byTab.confirm.length}`, ok: perm.canMatch, why: WHY_NOT.match }
-        : null;
+  const removedRows = allByTab.removed;
+  const removedTotal = removedRows.reduce((s, e) => s + e.amount, 0);
+  const loaded = !!run?.statement?.loaded && reconcilable(account);
+  const dis = (ok) => (ok ? {} : { disabled: true, title: WHY_NOT });
 
-
-  return (
-    <Perm.Provider value={perm}>
-    <div className="lg-page bank-recon-page">
-      <div className="lg-scroll-container">
-        <div className="bank-recon-hero">
-          <div className="lg-head">
-            <div className="lg-head-top">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h1 className="lg-title">Bank Reconciliation</h1>
-              </div>
-              <div className="lg-head-actions">
-                <button className="lg-btn-brand" onClick={() => setUploadOpen(true)}>
-                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  Upload statement
-                </button>
-              </div>
-            </div>
+  function renderConfirm() {
+    const rows = byTab.confirm;
+    if (!rows.length) return <Empty title="Nothing to confirm" body="Every suggested line on this account has been reconciled." />;
+    const allOn = rows.every((e) => selConfirm.has(e.id));
+    return (
+      <div className="br-card-tbl">
+        <div className="br-split-cap">
+          <div />
+          <div>Bank Statement Lines</div>
+          <div />
+          <div className="klay"><Ic n="sparkle" />Suggested Cash Journals</div>
+        </div>
+        <div className="br-split-th">
+          <div className="br-split-chk">
+            <input type="checkbox" className="md-check" checked={allOn} aria-label="Select all lines"
+              onChange={() => setSelConfirm(allOn ? new Set() : new Set(rows.map((e) => e.id)))} />
           </div>
-
-          <div className="bank-period-wrap">
-            <div className="bank-month" ref={monthMenuRef}>
-              <button type="button" className="bank-month-btn" onClick={() => setMonthMenuOpen((v) => !v)} aria-expanded={monthMenuOpen}>
-                <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <rect x="1.5" y="2.5" width="11" height="10" rx="1.5" /><line x1="1.5" y1="5.5" x2="12.5" y2="5.5" /><line x1="4.5" y1="1" x2="4.5" y2="3.5" /><line x1="9.5" y1="1" x2="9.5" y2="3.5" />
-                </svg>
-                <strong>{monthName(period)}</strong>
-                {period === CURRENT_PERIOD && <span className="bank-month-tag">Current</span>}
-                <svg viewBox="0 0 12 12" className="bank-month-caret" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <polyline points="3 5 6 8 9 5" />
-                </svg>
-              </button>
-              {monthMenuOpen && (
-                <div className="bank-filter-pop bank-month-pop">
-                  {PERIODS.map((p) => {
-                    const st = monthStatus[p];
-                    const done = st.total > 0 && st.done === st.total;
-                    return (
-                      <button key={p} type="button" className={`bank-filter-pop-item${p === period ? " active" : ""}`} onClick={() => { setPeriod(p); setMonthMenuOpen(false); }}>
-                        <span className="bank-filter-pop-label">{monthName(p)}{p === CURRENT_PERIOD && <span className="bank-month-tag">Current</span>}</span>
-                        <span className={`bank-month-state${done ? " done" : ""}`}>{done ? "Reconciled" : `${st.done} of ${st.total} accounts`}</span>
-                      </button>
-                    );
-                  })}
+          <div className="br-split-side"><span>Date</span><span>Description</span><span className="br-num">Amount (IDR)</span></div>
+          <div className="br-eq-h" />
+          <div className="br-split-side klay"><span>Date</span><span>Transaction</span><span className="br-num">Amount (IDR)</span></div>
+        </div>
+        {rows.map((ex) => {
+          const s = ex.suggestion;
+          const r = recordById[s?.recordId];
+          const on = selConfirm.has(ex.id);
+          return (
+            <div className={`br-split-row${on ? " on" : ""}`} key={ex.id}>
+              <div className="br-split-tr">
+                <div className="br-split-chk">
+                  <input type="checkbox" className="md-check" checked={on} aria-label={`Select ${ex.description}`} onChange={() => toggleIn(setSelConfirm)(ex.id)} />
                 </div>
-              )}
+                <div className="br-split-side">
+                  <span>{fmtDay(ex.date)}</span>
+                  <span className="br-desc" title={ex.explanation}>{ex.description}</span>
+                  <Amt n={ex.amount} />
+                </div>
+                <div className="br-eq"><span>=</span></div>
+                <div className="br-split-side klay">
+                  <span>{fmtDay(r?.date || ex.date)}</span>
+                  <span className="br-desc" title={ex.explanation}>
+                    {txnType(r)}
+                    <span className="br-sub">{refLine(s?.ref, s?.billId)}{r?.original != null ? " · Part paid" : ""}</span>
+                  </span>
+                  <Amt n={r?.amount ?? ex.amount} />
+                </div>
+              </div>
+              <div className="br-split-acts">
+                <button type="button" className="md-btn primary" {...dis(canMatch)} onClick={() => onAction("reconcile", ex)}>Reconcile</button>
+                <button type="button" className="md-btn outline" {...dis(canMatch)} onClick={() => onAction("manual-match", ex)}>Match Manually</button>
+                <button type="button" className="br-later-link" {...dis(canMatch)} onClick={() => onAction("later", ex)}>Mark for later</button>
+              </div>
             </div>
-            <div className="bank-accts-progress" title="An account is reconciled once every line on its statement is decided.">
-              <span className="bank-accts-progress-lbl">
-                <strong>{accountsDone}</strong> of {inScope.length} accounts reconciled
-                {allLeft > 0 && <> · <strong>{fmtShort(allLeft)}</strong> left across all accounts</>}
-              </span>
-              <span className="recon-bar" aria-hidden>
-                <span className="recon-bar-seg reconciled" style={{ width: `${inScope.length ? (accountsDone / inScope.length) * 100 : 0}%` }} />
-              </span>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderMatch() {
+    const rows = byTab.tomatch;
+    const allOn = rows.length > 0 && rows.every((e) => selLines.has(e.id));
+    const tm = filters.tomatch || NO_FILTER;
+    return (
+      <div className="br-match">
+        <div className="br-pane">
+          <div className="br-pane-head">
+            <span className="br-pane-title">Bank Statement Lines</span>
+            <span className="br-pane-count">{allByTab.tomatch.length} to match</span>
+          </div>
+          <div className="br-pane-tools">
+            <Search value={tm.search} onChange={(v) => setTabFilter("tomatch", { search: v })} placeholder="Search date, description, account, or amount" />
+            <div className="br-seg" role="group" aria-label="Direction">
+              {DIRS.map(([k, l]) => (
+                <button type="button" key={k} className={tm.dir === k ? "on" : ""} aria-pressed={tm.dir === k} onClick={() => setTabFilter("tomatch", { dir: k })}>{l}</button>
+              ))}
             </div>
           </div>
-
-          <div className="bank-carousel-row">
-            <div className="bank-carousel">
-              {(() => {
-                const selectedIn = filteredAccounts.find((r) => r.accountId === selectedAccount);
-                let visible = filteredAccounts.slice(0, 3);
-                if (selectedIn && !visible.some((r) => r.accountId === selectedAccount)) {
-                  visible = [selectedIn, ...filteredAccounts.slice(0, 2)];
-                }
-                const remaining = filteredAccounts.length - visible.length;
-                return (
-                  <>
-                    {visible.map((r) => (
-                      <AccountCard key={r.accountId} run={r} bal={balanceById[r.accountId]} selected={selectedAccount === r.accountId} onSelect={setSelectedAccount} />
-                    ))}
-                    {remaining > 0 && (
-                      <button type="button" className="bank-card bank-card-more" onClick={() => setAccountListOpen(true)}>
-                        <div className="bank-card-more-icon">
-                          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="3" cy="7" r="1" /><circle cx="7" cy="7" r="1" /><circle cx="11" cy="7" r="1" />
-                          </svg>
-                        </div>
-                        <div className="bank-card-more-val">+{remaining}</div>
-                        <div className="bank-card-more-lbl">more accounts</div>
-                        <div className="bank-card-more-cta">View all →</div>
-                      </button>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
+          <div className="br-mrow th">
+            <span>
+              <input type="checkbox" className="md-check" checked={allOn} disabled={!rows.length} aria-label="Select all bank lines"
+                onChange={() => setSelLines(allOn ? new Set() : new Set(rows.map((e) => e.id)))} />
+            </span>
+            <span>Date</span><span>Description</span><span className="br-num">Amount (IDR)</span>
+          </div>
+          <div className="br-mbody">
+            {!rows.length && <div className="br-mempty">{allByTab.tomatch.length ? "No line matches the search." : "Nothing to match. Every line has a suggestion or is decided."}</div>}
+            {rows.map((ex) => {
+              const on = selLines.has(ex.id);
+              const dup = ex.detector === "DUPLICATE_PAYMENT";
+              return (
+                <div key={ex.id} className={`br-mrow${on ? " on" : ""}`} onClick={() => toggleLine(ex.id)}>
+                  <span>
+                    <input type="checkbox" className="md-check" checked={on} aria-label={`Select ${ex.description}`}
+                      onClick={(e) => e.stopPropagation()} onChange={() => toggleLine(ex.id)} />
+                  </span>
+                  <span>{fmtDay(ex.date)}</span>
+                  <span className="br-desc wrap" title={ex.explanation}>
+                    {ex.description}
+                    <span className="br-mflags">
+                      {dup && <span className="br-dup">Possible duplicate</span>}
+                      {ex.reopened && <span className="br-tag">Journal reversed</span>}
+                      {ex.manual && ex.suggestion && <button type="button" className="br-restore" onClick={stop(() => onAction("restore", ex))}>Restore suggestion</button>}
+                      {canMatch && (
+                        <button type="button" className={`br-remove${dup ? "" : " quiet"}`} onClick={stop(() => setRemoveFor(ex))}>
+                          <Ic n="x" className="md-ic md-ic-sm" />Remove Line
+                        </button>
+                      )}
+                    </span>
+                  </span>
+                  <Amt n={ex.amount} className="br-num" />
+                </div>
+              );
+            })}
+            {removedRows.length > 0 && (
+              <div className="br-removed">
+                <button type="button" className="br-removed-toggle" onClick={() => setShowRemoved((v) => !v)} aria-expanded={showRemoved}>
+                  <Ic n="chevron" className={`md-ic md-ic-sm${showRemoved ? "" : " rot"}`} />
+                  {plural(removedRows.length, "removed line")} — kept in the audit trail
+                </button>
+                {showRemoved && removedRows.map((ex) => (
+                  <div key={ex.id} className="br-mrow removed">
+                    <span />
+                    <span>{fmtDay(ex.date)}</span>
+                    <span className="br-desc wrap">
+                      {ex.description}
+                      <span className="br-sub sans">Removed by {ex.resolution.by} · {fmtDay(ex.resolution.at)} · {ex.resolution.reason}{ex.resolution.reasonNote ? ` — ${ex.resolution.reasonNote}` : ""}</span>
+                      {canMatch && <button type="button" className="br-restore" onClick={() => onRestoreRemoved(ex)}>Restore line</button>}
+                    </span>
+                    <Amt n={ex.amount} className="br-num" />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {run?.balanceCheck && !run.balanceCheck.ok && (
-          <div className="recon-balance-warn">{run.balanceCheck.message}</div>
-        )}
+        <div className="br-match-gap" aria-hidden />
 
-        <div className="lg-table-wrap">
-          <div className="lg-card recon-card">
-            {run?.statement.loaded && run.counts.total > 0 && (
-              <div className="bp-tabs-row">
-                {TABS.map((t, i) => (
-                  <button key={t.k} type="button" className={`bp-tab${activeTab === t.k ? " active" : ""}${t.done ? " recon-tab-done" : ""}${t.done && !TABS[i - 1]?.done ? " recon-tab-done-first" : ""}`} onClick={() => setTab(t.k)}>
-                    {t.lbl}
-                    <span className="bp-tab-count">{tabCount[t.k]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {/* To match carries these filters on its own two panes. */}
-            {activeTab !== "tomatch" && (
-            <div className="lg-filter-row">
-              {!UNFILTERED_TABS.has(activeTab) && <Segmented label="Bank" options={DIRECTIONS} value={dir} onChange={pickDir} />}
-              <div className="lg-klay-bar">
-                <span className="lg-klay-bar-icon" aria-hidden><SparkleIcon /></span>
-                <input
-                  className="lg-klay-bar-input"
-                  placeholder="Search the statement — a vendor, a customer, an amount, a reference"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setSearch(""); } }}
-                />
-                {search && (
-                  <button type="button" className="lg-klay-chips-clear" onClick={() => setSearch("")}>Clear</button>
-                )}
-              </div>
-              {bulk && (
-                <button type="button" className="recon-group-batch" disabled={!bulk.ok} title={bulk.ok ? undefined : bulk.why} onClick={() => onBatch(bulk.action, bulk.items)}>
-                  {bulk.label}
-                </button>
-              )}
-            </div>
-            )}
-
-            {run?.statement.awaitingUpload ? (
-              <div className="recon-empty recon-awaiting">
-                <div className="recon-awaiting-title">No statement for {account?.name} yet</div>
-                <div>Upload the {monthName(period).split(" ")[0]} statement and Klay reads every line and matches it against the books. It can be uploaded again later in the month — each upload adds what&rsquo;s new.</div>
-                <button type="button" className="lg-btn-brand" onClick={() => setUploadOpen(true)}>Upload statement</button>
-              </div>
-            ) : !run?.statement.loaded ? (
-              <div className="recon-empty">
-                {reconcilable(account)
-                  ? <>No statement loaded for {account?.name}. Upload one to reconcile this account.</>
-                  : <>{account?.name} has no GL account mapped in Settings → Bank Accounts, so there is nothing to reconcile a statement against.</>}
-              </div>
-            ) : run.counts.total === 0 ? (
-              <div className="recon-empty">
-                No transactions on the {run.statementLabel} statement for {account?.name}.
-              </div>
-            ) : activeTab === "tomatch" ? (
-              <MatchPanels
-                lines={byTab.tomatch}
-                candidates={matchCandidates}
-                spokenFor={spokenFor}
-                onRestore={(ex) => onAction("restore", ex)}
-                dir={dir}
-                onDir={pickDir}
-                selLines={selLines}
-                selRecords={selRecords}
-                onToggleLine={toggleIn(setSelLines)}
-                onToggleRecord={toggleIn(setSelRecords)}
-                onSetLines={(ids) => setSelLines(new Set(ids))}
-                canQuickDraft={canQuickDraft}
-                onQuickDraft={(l) => setQuickFor(l)}
-              />
-            ) : (
-              <div className="recon-groups" role="table">
-                {tabCount[activeTab] > 0 && (activeTab === "journals" ? <JournalHead sel={selOf(byTab.journals)} /> : activeTab === "posted" ? <JournalHead /> : activeTab === "confirm" ? <ConfirmHead /> : <TableHead />)}
-                {activeTab === "confirm" && CONFIRM_SECTIONS.map((sec) => (
-                  <Section key={sec.k} items={byTab.confirm.filter(sec.test)}
-                    render={(ex) => <ConfirmRow key={ex.id} ex={ex} onAction={onAction} klay={klayOf(ex)} />} />
-                ))}
-                {activeTab === "journals" && JOURNAL_SECTIONS.map((sec) => (
-                  <Section key={sec.k} label={sec.lbl} items={byTab.journals.filter(sec.test)} sel={selOf(byTab.journals.filter(sec.test))}
-                    render={(ex) => <JournalRow key={ex.id} ex={ex} onAction={onAction} draftOf={draftOf} selected={selJournals.has(ex.id)} onToggle={toggleJournal} />} />
-                ))}
-                {activeTab === "later" && (
-                  <Section items={byTab.later} render={(ex) => <LaterRow key={ex.id} ex={ex} onAction={onAction} />} />
-                )}
-                {activeTab === "reconciled" && (
-                  <Section items={byTab.reconciled} render={(ex) => <ReconciledRow key={ex.id} ex={ex} onAction={onAction} />} />
-                )}
-                {activeTab === "posted" && JOURNAL_SECTIONS.map((sec) => (
-                  <Section key={sec.k} label={sec.lbl} items={byTab.posted.filter(sec.test)}
-                    render={(ex) => <PostedRow key={ex.id} ex={ex} posted={postedOf(ex)} />} />
-                ))}
-                {byTab[activeTab].length === 0 && (
-                  <div className="recon-empty">
-                    {tabCount[activeTab] > 0 ? "Nothing here matches this tab's filters." : activeTab === "reconciled" ? "Nothing reconciled yet. A line is reconciled once it is matched to a cash journal." : activeTab === "posted" ? "Nothing posted yet. Bank charges and interest land here once their journal is posted from To post." : activeTab === "later" ? "Nothing marked for later. Park a line here when it needs looking into — it still has to be reconciled." : "Nothing here."}
-                  </div>
-                )}
-              </div>
+        <div className="br-pane">
+          <div className="br-pane-head">
+            <span className="br-pane-title">Cash Journals</span>
+            <span className="br-pane-count">{matchCandidates.length} not matched</span>
+            <button type="button" className="md-btn primary" disabled={!quickLine || !canQuickDraft}
+              title={!canQuickDraft ? "Needs the Reconcile bank or Quick draft from bank permission" : !quickLine ? "Select one bank line to create the journal it's missing" : undefined}
+              onClick={() => setQuickFor(quickLine)}>
+              <Ic n="plus" />Create Journal
+            </button>
+          </div>
+          <div className="br-pane-tools">
+            <Search value={klaySearch} onChange={setKlaySearch} placeholder="Search date, journal ID, vendor, customer, references, or amount" />
+          </div>
+          <div className="br-mrow th">
+            <span /><span>Date</span><span>Transaction</span><span className="br-num">Amount (IDR)</span>
+          </div>
+          <div className="br-mbody">
+            {!klayShown.length && <div className="br-mempty">{matchCandidates.length ? "No cash journal matches the search." : "No unmatched cash journals on this account."}</div>}
+            {klayShown.map((r) => {
+              const on = selRecords.has(r.id) && !r.pendingReview;
+              const idle = matchBal.idle.includes(r);
+              return (
+                <div key={r.id} className={`br-mrow${on ? " on" : ""}${r.pendingReview ? " pending" : ""}`}
+                  onClick={r.pendingReview ? undefined : () => toggleRecord(r.id)}
+                  title={r.pendingReview ? "Pending review — it can be matched once it's approved on Journal Entry." : undefined}>
+                  <span>
+                    <input type="checkbox" className="md-check" checked={on} disabled={r.pendingReview} aria-label={`Select ${r.ref}`}
+                      onClick={(e) => e.stopPropagation()} onChange={() => toggleRecord(r.id)} />
+                  </span>
+                  <span>{fmtDay(r.date)}</span>
+                  <span className="br-desc wrap">
+                    {txnType(r)}
+                    {r.pendingReview && <span className="br-tag">Pending Review</span>}
+                    {r.original != null && <span className="br-tag info">Part matched</span>}
+                    {idle && <span className="br-tag">Not reached</span>}
+                    <span className="br-sub">{refLine(r.ref, r.billId)}{r.counterparty ? ` · ${r.counterparty}` : ""}</span>
+                  </span>
+                  <Amt n={r.amount} className="br-num" />
+                </div>
+              );
+            })}
+            {spokenFor > 0 && (
+              <div className="br-pane-note">{plural(spokenFor, "cash journal")} {spokenFor === 1 ? "is" : "are"} suggested for lines in To Reconcile and not listed here. Use Match Manually there to free {spokenFor === 1 ? "it" : "them"}.</div>
             )}
           </div>
         </div>
       </div>
+    );
+  }
 
-      {/* ── Footer — bank against books ──────────────────────────────── */}
-      {activeTab === "journals" && journalsPicked.length > 0 ? (
-        <div className="lg-footer rm-bar">
-          <div className="rm-bar-figs">
-            <span className="rm-bar-fig">
-              <span className="lg-footer-lbl">Selected</span>
-              <span className="lg-footer-total">{journalsPicked.length} journal{journalsPicked.length === 1 ? "" : "s"}</span>
-            </span>
-            <span className="rm-bar-fig">
-              <span className="lg-footer-lbl">Bank lines</span>
-              <span className="lg-footer-total">{fmtShort(journalsPicked.reduce((t, j) => t + Math.abs(j.amount), 0))}</span>
-            </span>
-            {!perm.canPost && <span className="rm-bar-hint">{WHY_NOT.post}.</span>}
+  function renderJournals() {
+    const rows = byTab.journals;
+    if (!rows.length) return <Empty title="Nothing to submit" body="Bank charges and interest on this statement show here with the journal Klay drafted." />;
+    return (
+      <div className="br-card-tbl">
+        <div className="br-th br-cols-sub">
+          <span>Date</span><span>Description</span><span>Debit</span><span>Credit</span><span className="br-num">Amount (IDR)</span><span />
+        </div>
+        {JOURNAL_GROUPS.map((g) => {
+          const items = rows.filter(g.test);
+          if (!items.length) return null;
+          const closed = !!closedGroups[g.k];
+          return (
+            <Fragment key={g.k}>
+              <div className={`br-group${closed ? " closed" : ""}`} role="button" tabIndex={0} aria-expanded={!closed}
+                onClick={() => setClosedGroups((p) => ({ ...p, [g.k]: !closed }))}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setClosedGroups((p) => ({ ...p, [g.k]: !closed })); } }}>
+                <Ic n="chevron" />{g.lbl}<span className="md-tab-count">{items.length}</span>
+              </div>
+              {!closed && items.map((ex) => {
+                const { draft, edited } = draftOf(ex);
+                return (
+                  <div className="br-tr br-cols-sub" key={ex.id}>
+                    <span>{fmtDay(ex.date)}</span>
+                    <span className="br-desc wrap">
+                      {ex.description}
+                      {edited && <span className="br-tag info">Edited</span>}
+                      {ex.reopened && <span className="br-tag">Reversed — submit again</span>}
+                    </span>
+                    <AcctCell lines={draft.lines.filter((l) => l.debit > 0)} />
+                    <AcctCell lines={draft.lines.filter((l) => l.credit > 0)} />
+                    <Amt n={ex.amount} className="br-num" />
+                    <span className="br-acts">
+                      <button type="button" className="md-btn outline sm" {...dis(canPost)} onClick={() => onAction("edit-journal", ex)}>Edit</button>
+                      <button type="button" className="md-btn primary sm" {...dis(canPost)} onClick={() => onAction("post-journal", ex)}>Submit for Review</button>
+                    </span>
+                  </div>
+                );
+              })}
+            </Fragment>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderLater() {
+    const rows = byTab.later;
+    if (!rows.length) return <Empty title="Nothing marked for later" body="Lines you park show here with who parked them. They still hold the account open." />;
+    return (
+      <div className="br-card-tbl">
+        <div className="br-th br-cols-later">
+          <span>Date</span><span>Description</span><span>Marked By</span><span className="br-num">Amount (IDR)</span><span />
+        </div>
+        {rows.map((ex) => (
+          <div className="br-tr br-cols-later" key={ex.id}>
+            <span>{fmtDay(ex.date)}</span>
+            <span className="br-desc wrap">{ex.description}</span>
+            <span>{ex.resolution.by}<span className="br-sub sans">{[ex.resolution.role, fmtDay(ex.resolution.at)].filter(Boolean).join(" · ")}</span></span>
+            <Amt n={ex.amount} className="br-num" />
+            <span className="br-acts"><button type="button" className="md-btn outline sm" {...dis(canMatch)} onClick={() => onAction("move-back", ex)}>Move Back</button></span>
           </div>
-          <div className="lg-footer-right">
-            <button type="button" className="lg-footer-bulk-btn" onClick={() => setSelJournals(new Set())}>Clear</button>
-            <button type="button" className="rm-bar-go" disabled={!perm.canPost} title={perm.canPost ? undefined : WHY_NOT.post}
-              onClick={() => { onBatch("post-journal", journalsPicked); setSelJournals(new Set()); }}>
-              Post {journalsPicked.length} journal{journalsPicked.length === 1 ? "" : "s"}
+        ))}
+      </div>
+    );
+  }
+
+  const UNDOABLE = new Set(["reconcile", "manual-match"]);
+  function renderReconciled() {
+    const rows = byTab.reconciled;
+    if (!rows.length) return <Empty title="None yet" body="Reconciled lines show here with how, who, when and the journal number." />;
+    return (
+      <div className="br-card-tbl">
+        <div className="br-th br-cols-recon">
+          <span>Date</span><span>Description</span><span>Cash Journal Matched</span><span>Reconciled By</span><span className="br-num">Amount (IDR)</span><span />
+        </div>
+        {rows.map((ex) => {
+          const r = ex.resolution;
+          const how = r.action === "manual-match" ? (r.difference ? "Matched manually · difference booked" : "Matched manually") : "Suggested match";
+          return (
+            <div className="br-tr br-cols-recon" key={ex.id}>
+              <span>{fmtDay(ex.date)}</span>
+              <span className="br-desc wrap" title={r.note}>{ex.description}</span>
+              <span className="br-desc wrap"><span className="mono">{(r.journals || []).join(", ") || "—"}</span><span className="br-sub sans">{how}</span></span>
+              <span>{r.by}<span className="br-sub sans">{fmtDay(r.at)}</span></span>
+              <Amt n={ex.amount} className="br-num" />
+              <span className="br-acts">
+                {UNDOABLE.has(r.action) && !r.jeNumber && (
+                  <button type="button" className="md-btn ghost sm" {...dis(canMatch)} onClick={() => onAction("undo", ex)}>Undo</button>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderPosted() {
+    const rows = byTab.posted;
+    if (!rows.length) return <Empty title="None yet" body="Bank charge and interest lines you submit show here with the JE number and Debit/Credit." />;
+    return (
+      <div className="br-card-tbl">
+        <div className="br-th br-cols-subd">
+          <span>Date</span><span>Description</span><span>Debit</span><span>Credit</span><span className="br-num">Amount (IDR)</span>
+        </div>
+        {rows.map((ex) => {
+          const je = postedOf(ex);
+          const live = jeEntries.find((j) => j.je_number === ex.resolution?.jeNumber);
+          const status = live?.status || "posted";
+          const pill = status === "pending" ? ["warning", "Pending Review"] : status === "posted" ? ["success", "Posted"] : ["neutral", status[0].toUpperCase() + status.slice(1)];
+          return (
+            <div className="br-tr br-cols-subd" key={ex.id}>
+              <span>{fmtDay(ex.date)}</span>
+              <span className="br-desc wrap" title={ex.resolution?.note}>
+                {ex.description}
+                <span className="br-sub">{ex.resolution?.jeNumber || "—"} <span className={`md-pill sm ${pill[0]}`}>{pill[1]}</span></span>
+              </span>
+              <AcctCell lines={(je.lines || []).filter((l) => l.debit > 0)} />
+              <AcctCell lines={(je.lines || []).filter((l) => l.credit > 0)} />
+              <Amt n={ex.amount} className="br-num" />
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderContent() {
+    if (!account || !reconcilable(account)) {
+      return <Empty title="No GL account mapped" body={`${account?.name || "This account"} has no GL account, so there is nothing to reconcile a statement against. Map one in Settings → Bank accounts.`} />;
+    }
+    if (!loaded) {
+      return (
+        <Empty title="No statement yet" body={`Upload ${account.name}'s statement for ${periodLabel(period)} to start reconciling it.`}>
+          <button type="button" className="md-btn primary" disabled={!!upload} onClick={() => fileRef.current?.click()}><Ic n="upload" />Upload Statement</button>
+        </Empty>
+      );
+    }
+    switch (activeTab) {
+      case "confirm": return renderConfirm();
+      case "tomatch": return renderMatch();
+      case "journals": return renderJournals();
+      case "later": return renderLater();
+      case "reconciled": return renderReconciled();
+      default: return renderPosted();
+    }
+  }
+
+  // ── Bars ───────────────────────────────────────────────────────────────────
+
+  function renderMatchBar() {
+    if (activeTab !== "tomatch" || matchLines.length + matchRecords.length === 0) return null;
+    const left = matchBal.left;
+    const zero = matchRecords.length > 0 && left === 0;
+    const gap = matchBal.gap;
+    const moreOnBank = Math.abs(matchBankTotal) > Math.abs(matchBal.total);
+    const needsAccount = gap && (!matchBal.short || matchMode === "book");
+    const clearBtn = <button type="button" className="br-bar-clear" onClick={clearMatch}><Ic n="x" className="md-ic md-ic-sm" />Clear</button>;
+    const acts = (
+      <div className="br-bar-acts">
+        {clearBtn}
+        <button type="button" className="md-footer-btn" disabled={!matchLines.length || !canMatch} onClick={onMatchLater}>Mark For Later</button>
+        <button type="button" className="md-footer-btn solid" disabled={!matchBal.balanced || !matchLines.length || !canMatch}
+          title={!canMatch ? WHY_NOT : undefined} onClick={onMatchReconcile}>
+          <Ic n="check" className="md-ic md-ic-sm" />{matchBal.booking ? "Save & Reconcile" : "Reconcile"}
+        </button>
+      </div>
+    );
+    let line2 = null;
+    if (gap) {
+      if (matchBal.idle.length) {
+        line2 = <span className="br-bar-note warn">Untick {matchBal.idle.map((r) => r.ref).join(", ")} — the bank amount never reaches {matchBal.idle.length === 1 ? "it" : "them"}.</span>;
+      } else if (matchBal.leaving) {
+        line2 = <span className="br-bar-note ok">{fmt2(left)} stays open on {matchBal.openOn?.ref || "the last journal"} until the rest arrives. Nothing is booked.</span>;
+      } else if (diffPreview) {
+        const dr = diffPreview.lines.find((l) => l.debit > 0);
+        const cr = diffPreview.lines.find((l) => l.credit > 0);
+        line2 = (
+          <span className="br-bar-je">
+            <Ic n="journal" />
+            Debit: <b>{dr.account_code}</b> • {dr.account_name || acctName(dr.account_code)} <b>{fmt2(dr.debit)}</b>
+            <span aria-hidden>/</span>
+            Credit: <b>{cr.account_code}</b> • {cr.account_name || acctName(cr.account_code)} <b>{fmt2(cr.credit)}</b>
+          </span>
+        );
+      } else {
+        line2 = <span className="br-bar-note">Choose the account to book the difference to. The journal entry will be sent for review.</span>;
+      }
+    }
+    return (
+      <div className="br-bar">
+        <div className="br-bar-row">
+          <div className="br-bar-fig"><small>Bank Statement</small><b>{signed2(matchBankTotal)}<em>{plural(matchLines.length, "line")}</em></b></div>
+          <div className="br-bar-fig"><small>Cash Journals</small><b>{signed2(matchBal.total)}<em>{matchRecords.length} selected</em></b></div>
+          <div className="br-bar-fig">
+            <small>Difference</small>
+            {zero
+              ? <b>{fmt2(0)} <span className="br-bar-pill">Balanced</span></b>
+              : <b className="warn">{fmt2(left)}<em>{!matchRecords.length ? "select cash journals to match" : moreOnBank ? "more on the bank than in Klay" : "more in Klay than on the bank"}</em></b>}
+          </div>
+          {gap ? (
+            <div className="br-bar-diff">
+              {matchBal.short && (
+                <div className="br-bar-mode" role="group" aria-label="Shortfall">
+                  <button type="button" className={matchMode === "open" ? "on" : ""} onClick={() => setMatchMode("open")}>Leave open</button>
+                  <button type="button" className={matchMode === "book" ? "on" : ""} onClick={() => setMatchMode("book")}>Book difference</button>
+                </div>
+              )}
+              {needsAccount && (reconDifferenceAccounts.length ? (
+                <div className="br-bar-diff-col">
+                  <label className="br-bar-diff">
+                    <span>Book difference to:</span>
+                    <select className="md-select" value={diffAcct} onChange={(e) => setDiffAcct(e.target.value)}>
+                      <option value="">Choose an account…</option>
+                      {reconDifferenceAccounts.map((code) => <option key={code} value={code}>{code} · {acctName(code)}</option>)}
+                    </select>
+                  </label>
+                  {diffAcct && <span className="br-bar-note">The journal entry will be sent for review.</span>}
+                </div>
+              ) : <span className="br-bar-note warn">Add a difference account in Settings → Reconciliation to book it.</span>)}
+            </div>
+          ) : acts}
+        </div>
+        {gap && (
+          <div className="br-bar-row">
+            {line2}
+            {acts}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderConfirmBar() {
+    if (activeTab !== "confirm" || !selConfirm.size) return null;
+    const items = byTab.confirm.filter((e) => selConfirm.has(e.id));
+    if (!items.length) return null;
+    return (
+      <div className="br-bar">
+        <div className="br-bar-row">
+          <div className="br-bar-fig"><small>Selected</small><b>{plural(items.length, "line")}<em>{signed2(items.reduce((s, e) => s + e.amount, 0))}</em></b></div>
+          <div className="br-bar-acts">
+            <button type="button" className="br-bar-clear" onClick={() => setSelConfirm(new Set())}><Ic n="x" className="md-ic md-ic-sm" />Clear</button>
+            <button type="button" className="md-footer-btn" {...dis(canMatch)} onClick={() => onConfirmBatch("later")}>Mark For Later</button>
+            <button type="button" className="md-footer-btn solid" {...dis(canMatch)} onClick={() => onConfirmBatch("reconcile")}>
+              <Ic n="check" className="md-ic md-ic-sm" />Reconcile {items.length}
             </button>
           </div>
         </div>
-      ) : activeTab === "tomatch" && run?.statement.loaded ? (
-        <MatchBar
-          canMatch={perm.canMatch}
-          canPost={perm.canPost}
-          preview={matchPreview}
-          lineCount={matchLines.length}
-          recordCount={matchRecords.length}
-          balance={matchBal}
-          diffAccounts={reconDifferenceAccounts}
-          diffAcct={diffAcct}
-          onDiffAcct={setDiffAcct}
-          mode={matchMode}
-          onMode={setMatchMode}
-          onReconcile={onMatchReconcile}
-          onLater={onMatchLater}
-          onClear={clearMatch}
-        />
-      ) : (
-      <div className="lg-footer">
-        <div className="lg-footer-left">
-          {[
-            ["confirm", "to reconcile"],
-            ["tomatch", "to match"],
-            ["journals", "to post"],
-            ...(tabCount.later ? [["later", "marked for later"]] : []),
-            ["reconciled", "reconciled"],
-            ["posted", "posted"],
-          ].map(([k, lbl], i) => (
-            <span key={k} className="recon-foot-item">
-              {i > 0 && <span className="lg-footer-sep">·</span>}
-              <span><span className="lg-footer-num">{tabCount[k]}</span> {lbl}</span>
-              {tabMoney[k] > 0 && <span className="recon-foot-amt">{fmtShort(tabMoney[k])}</span>}
-            </span>
-          ))}
-        </div>
-        <div className="lg-footer-right">
-          <span className="lg-footer-lbl">Opening</span>
-          <span className="lg-footer-total">Rp {fmtRp(run?.statement.openingBalance)}</span>
-          <span className="lg-footer-sep">·</span>
-          <span className="lg-footer-lbl">Closing per bank</span>
-          <span className="lg-footer-total">Rp {fmtRp(run?.statement.closingBalance)}</span>
-        </div>
       </div>
-      )}
+    );
+  }
 
-      {accountListOpen && (
-        <>
-          <div className="drawer-overlay" onClick={() => setAccountListOpen(false)} />
-          <div className="drawer bank-accounts-list-drawer">
-            <div className="drawer-head">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="drawer-title">All bank accounts</div>
-                <div className="drawer-sub">{runs.length} accounts · most to resolve first</div>
-              </div>
-              <button className="drawer-close" onClick={() => setAccountListOpen(false)} aria-label="Close">
-                <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" /><line x1="10" y1="2" x2="2" y2="10" /></svg>
-              </button>
-            </div>
-            <div className="drawer-body">
-              {[...runs]
-                .sort((a, b) => b.counts.blocking - a.counts.blocking || b.counts.open - a.counts.open || a.account.name.localeCompare(b.account.name))
-                .map((r) => (
-                  <button
-                    key={r.accountId}
-                    type="button"
-                    className={`bank-list-item${selectedAccount === r.accountId ? " selected" : ""}`}
-                    onClick={() => { setSelectedAccount(r.accountId); setAccountListOpen(false); }}
-                  >
-                    <div className="bank-list-item-logo" style={{ background: r.account.bankColor }}>{r.account.bank.slice(0, 1)}</div>
-                    <div className="bank-list-item-info">
-                      <div className="bank-list-item-title">{r.account.name}</div>
-                      <div className="bank-list-item-meta">{maskOf(r.account)}</div>
-                    </div>
-                    <div className="bank-list-item-right">
-                      <div className="bank-list-item-amt">Rp {fmtRp(r.statement.closingBalance)}</div>
-                      <span className={`bank-list-item-pill ${r.state.tone === "success" ? "ok" : r.state.tone === "muted" ? "empty" : "warn"}`}>
-                        {pillLabel(r)}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+  const showSearch = loaded && activeTab !== "tomatch";
+
+  return (
+    <div className="br-page">
+      <div className="br-scroll">
+        <div className="br-head">
+          <div>
+            <h1 className="md-title">Bank Reconciliation</h1>
+            <p className="md-sub">Match your books against bank statements. Track discrepancies, unmatched entries, and reconciliation status.</p>
+          </div>
+          <button type="button" className="md-btn primary lg" disabled={!!upload}
+            title={upload ? "Wait for the current upload to finish" : `Upload a statement for ${account?.name || "the selected account"}`}
+            onClick={() => fileRef.current?.click()}>
+            <Ic n="upload" />Upload Statement
+          </button>
+          <input ref={fileRef} type="file" hidden accept=".pdf,.csv,.xls,.xlsx"
+            onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) startUpload(file); }} />
+        </div>
+
+        {upload?.phase === "reading" && <UploadProgress u={upload} />}
+
+        <div className="br-cards">
+          {visibleCards.map((r) => (
+            <AccountCard key={r.accountId} run={r} bal={balanceById[r.accountId]} selected={r.accountId === selectedAccount} onSelect={setSelectedAccount} />
+          ))}
+          {moreCount > 0 && (
+            <button type="button" className="br-card-more" onClick={() => setDrawerOpen(true)}>
+              <span className="br-card-more-n">+{moreCount}</span>
+              <span className="br-card-more-l">more accounts</span>
+              <span className="br-card-more-cta">View all <Ic n="arrow" className="md-ic md-ic-sm" /></span>
+            </button>
+          )}
+        </div>
+
+        {removedRows.length > 0 && (
+          <div className="br-banner" role="alert">
+            <Ic n="alert" />
+            <div className="br-banner-body">
+              {plural(removedRows.length, "statement line")} removed ({signed2(removedTotal)}). The lines no longer add up to the statement&rsquo;s ending balance,
+              so {account?.name} can&rsquo;t be marked reconciled until {removedRows.length === 1 ? "it's" : "they're"} restored or a corrected statement is uploaded.
             </div>
           </div>
+        )}
+        {loaded && run.balanceCheck && !run.balanceCheck.ok && (
+          <div className="br-banner" role="alert"><Ic n="alert" /><div className="br-banner-body">{run.balanceCheck.message}</div></div>
+        )}
+
+        <div className="br-tabs" role="tablist">
+          {TABS.map((t, i) => (
+            <Fragment key={t.k}>
+              {t.done && !TABS[i - 1]?.done && <span className="br-tab-sep" aria-hidden />}
+              <button type="button" role="tab" aria-selected={activeTab === t.k} className={`md-tab${activeTab === t.k ? " active" : ""}`} onClick={() => setTab(t.k)}>
+                {t.lbl}<span className="md-tab-count">{tabCount[t.k]}</span>
+              </button>
+            </Fragment>
+          ))}
+        </div>
+
+        <div className="br-body">
+          {showSearch && (
+            <div className="br-toolbar">
+              <Search value={f.search} onChange={(v) => setTabFilter(activeTab, { search: v })} placeholder={SEARCH_PH} />
+            </div>
+          )}
+          {renderContent()}
+        </div>
+      </div>
+
+      {renderMatchBar()}
+      {renderConfirmBar()}
+
+      {drawerOpen && (
+        <>
+          <div className="br-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
+          <aside className="br-drawer" role="dialog" aria-label="All bank accounts">
+            <div className="br-drawer-head">
+              <div style={{ flex: 1 }}>
+                <h2>All bank accounts</h2>
+                <p>{accountsDone} of {inScope.length} reconciled for {periodLabel(period)}</p>
+              </div>
+              <button type="button" className="md-x" onClick={() => setDrawerOpen(false)} aria-label="Close"><Ic n="x" /></button>
+            </div>
+            <div className="br-drawer-body">
+              {ordered.map((r) => (
+                <AccountCard key={r.accountId} run={r} bal={balanceById[r.accountId]} selected={r.accountId === selectedAccount}
+                  onSelect={(id) => { setSelectedAccount(id); setDrawerOpen(false); }} />
+              ))}
+            </div>
+          </aside>
         </>
       )}
 
-      {quickFor && (
-        <QuickDraftModal
-          line={quickFor}
-          account={account}
-          vendors={vendors}
-          customers={customers}
-          bills={bills}
-          invoices={invoices}
-          paymentHistoryOf={(id) => allPayments[id]?.history || []}
-          canPost={canQuickDraft}
-          onPost={onQuickPost}
-          onClose={() => setQuickFor(null)}
-        />
-      )}
+      {upload?.phase === "result" && <UploadResult u={upload} onConfirm={confirmImport} onClose={() => setUpload(null)} />}
+      {removeFor && <RemoveLineModal line={removeFor} onRemove={onRemove} onClose={() => setRemoveFor(null)} />}
       {journalFor && (
-        <ReconJournalModal
-          canPost={!postBlock(journalFor)}
-          exception={journalFor}
-          draft={draftOf(journalFor).draft}
-          onSave={onJournalSave}
-          onPost={onJournalPost}
-          onClose={() => setJournalFor(null)}
-        />
+        <ReconJournalModal exception={journalFor} draft={draftOf(journalFor).draft} canPost={canPost}
+          onSave={onJournalSave} onPost={onJournalPost} onClose={() => setJournalFor(null)} />
       )}
-      <UploadModal
-        open={uploadOpen}
-        account={account}
-        run={run}
-        period={period}
-        onUpload={(info) => markUploaded(account.id, { at: TODAY_ISO, period, ...info })}
-        onDone={() => { setUploadOpen(false); setTab(null); showToast(`${account.name} statement uploaded — on file through ${fmtDateShort(run?.statement.through)}.`); }}
-        onClose={() => setUploadOpen(false)}
-      />
-      {toast && <div className="recon-toast">{toast}</div>}
+      {quickFor && (
+        <QuickDraftModal line={quickFor} account={account} vendors={vendors} customers={customers} bills={bills} invoices={invoices}
+          paymentHistoryOf={(id) => allPayments[id]?.history || []} canPost={canQuickDraft}
+          onPost={onQuickPost} onClose={() => setQuickFor(null)} />
+      )}
+      {toast && <Toast key={toast.id} t={toast} onClose={() => setToast(null)} />}
     </div>
-    </Perm.Provider>
   );
 }

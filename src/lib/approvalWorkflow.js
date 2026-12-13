@@ -258,7 +258,7 @@ export function seedWorkflows() {
     thresholds: [
       { id: "pay0", from: 0, approvers: ["U002"], order: "in" },
       { id: "pay1", from: 5000000, approvers: ["U002", "U010"], order: "any" },
-      { id: "pay2", from: 10000000, approvers: ["U080", "U002", "U010"], order: "in" },
+      { id: "pay2", from: 10000000, approvers: ["U002", "U001", "U010"], order: "in" },
     ],
   };
   wf.purchase_order = {

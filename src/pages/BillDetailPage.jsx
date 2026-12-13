@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, useRef } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { VENDORS } from "../data/seed/vendors";
 import { useBills } from "../state/BillsContext";
 import { useVendors } from "../state/VendorsContext";
@@ -29,18 +29,21 @@ import { previewJournalLines, buildJournalEntry } from "../lib/billJournalPrevie
 import { billFlags, canPost, SEVERITY } from "../lib/reviewWorkflow";
 import RecordPaymentModal from "../components/RecordPaymentModal";
 import { buildAgingLines } from "../lib/apAging";
-import { makeFlagger, releaseState, FLAG_TIERS } from "../lib/paymentFlags";
-import { REQ_META, gatesRelease, payModeFor, paymentActionFor, paymentStatusOf } from "../lib/paymentStage";
-import { PAYMENT_METHOD_BY_KEY, auditTextFor, breakdownTotal, describeBreakdown, remainingWithholding, withheldTax, withholdingAccount } from "../lib/paymentBreakdown";
+import { makeFlagger, releaseState } from "../lib/paymentFlags";
+import { REQ_META, payModeFor, paymentStatusOf } from "../lib/paymentStage";
+import { auditTextFor, breakdownTotal, remainingWithholding } from "../lib/paymentBreakdown";
 import { bankAccountById } from "../data/seed/bankAccounts";
-import { paymentJournalLines } from "../lib/paymentJournal";
-import { reconOf, billReconOf } from "../lib/bankRecon";
+import { billReconOf } from "../lib/bankRecon";
 import { useBankRecon } from "../state/BankReconContext";
 import { TODAY } from "../lib/clock";
 import { usePurchaseOrders } from "../state/PurchaseOrdersContext";
 import { poCheckForBill } from "../lib/purchaseOrders";
 import PurchaseOrderDocument from "../components/PurchaseOrderDocument";
 import PoMatchRow from "../components/PoMatchRow";
+import BillPaymentTab from "../components/BillPaymentTab";
+import { SendRequestModal, ApproveModal, RejectModal, CancelRequestModal, PrToast, fmt2 as fmtIdr2 } from "../components/PaymentRequestModals";
+import { amountsOf, canApprove, isLastApproval, waitingOn } from "../lib/paymentRequests";
+import { personOf } from "../lib/approvalWorkflow";
 import { matchBill } from "../lib/poMatching";
 import "./modules.css";
 import "./invoice-create.css";
@@ -58,290 +61,6 @@ const PAY_LABEL      = { paid: "Paid", unpaid: "Unpaid", overdue: "Overdue" };
 
 // Payment request status — the workflow axis (posted bills only). Distinct from
 // Payment status: Unpaid / Partial / Paid.
-// ─── Payment tab — recorded payments ────────────────────────────────────────
-// Money that actually moved, and nothing else. Requests, approvals and returns
-// used to share this table, which made a bill look like it had been paid four
-// times when it had been paid once: three of those rows were somebody pressing
-// a button, and they each carried the full outstanding balance as their
-// "amount", so the column did not add up to anything. Those events are workflow
-// state — the request axis shows where a bill sits, and the audit trail records
-// who moved it — so this tab answers only "what has been paid off, and what is
-// left".
-//
-// Each row carries the five things asked of a payment after the fact: when it
-// was recorded, how it was paid, how much, who recorded it, and whether the
-// bank has confirmed it. That last one is a THIRD axis (lib/bankRecon.js) and
-// is kept visibly apart from the other two — "Paid" is a statement about our
-// payable, "Reconciled" is a statement about the bank, and neither implies the
-// other. It is also why neither axis is allowed to say "settled".
-function PaymentTab({ bill, detail }) {
-  const navigate = useNavigate();
-  const { resolutions } = useBankRecon();
-  const { reviewUnapproved } = usePayments();
-  const { user, hasCapability } = useCurrentUser();
-  const canReview = hasCapability("ap.payment.authorize");
-  const isPosted = !!bill.je_number || workflowStatus(bill) === "POSTED" || workflowStatus(bill) === "PAID";
-  const total = bill.total || 0;
-  const remaining = bill.sisa != null ? bill.sisa : total;
-  const paid = Math.max(0, total - remaining);
-
-  // Recorded payments, newest work last so the running balance reads downward.
-  // `detail.history` is the structured record and is preferred wherever it
-  // exists; the audit trail is the fallback for bills that arrived already paid
-  // in the seed. Never both — recording a payment writes to each, so merging
-  // them would count every in-session payment twice.
-  const payments = useMemo(() => {
-    const history = detail?.history || [];
-    if (history.length > 0) {
-      return history.map((h, i) => ({
-        key: `h${i}`,
-        at: h.at,
-        amount: h.cleared,
-        by: h.by,
-        detail: describeBreakdown(h.breakdown, { omit: [withholdingAccount()] }),
-        method: PAYMENT_METHOD_BY_KEY[h.breakdown?.method]?.label || null,
-        source: bankAccountById(h.breakdown?.sourceAccountId)?.name || null,
-        ref: h.breakdown?.giroNumber || null,
-        withheld: withheldTax(h.breakdown),
-        jeNumber: h.je_number || null,
-        // Recorded from the bank statement (bank reconciliation's Quick draft)
-        // without an approval — until a payment approver has looked at it.
-        unapproved: h.unapproved ? { index: i, reviewed: h.reviewed || null } : null,
-        recon: reconOf({ ...h, billId: bill.id, index: i }, resolutions),
-        journal: paymentJournalLines(h.breakdown, { vendorName: bill.vendorName }),
-      }));
-    }
-    // Seeded payments carry prose, not a breakdown, so there is nothing to
-    // derive an entry from — those rows do not expand rather than showing a
-    // journal that was reverse-engineered from a sentence. They cannot be
-    // reconciled either, for the same reason: there is no account to check a
-    // statement against.
-    return (bill.audit || [])
-      .filter((a) => a.type === "paid")
-      .map((a, i) => ({
-        key: `a${i}`, at: a.date, time: a.time, amount: null, by: a.by, withheld: 0,
-        detail: a.action, method: null, jeNumber: null, recon: reconOf({ at: a.date }), journal: null,
-      }));
-  }, [detail, bill.audit, bill.vendorName, bill.id, resolutions]);
-
-  const [openRow, setOpenRow] = useState(null);
-
-  // The ledger balance is the authority on how much is paid off, not this
-  // table. A bill can arrive part-paid with no rows behind it — the seed does
-  // exactly that — so rather than let the rows quietly disagree with the
-  // balance, the unexplained difference gets a line of its own.
-  const rowsTotal = payments.reduce((s, p) => s + (p.amount || 0), 0);
-  const opening = payments.every((p) => p.amount != null) ? Math.max(0, paid - rowsTotal) : 0;
-
-  // Balance after each payment, worked backwards from the live remaining so the
-  // last row always lands on the number in the header.
-  const after = [];
-  let running = remaining;
-  for (let i = payments.length - 1; i >= 0; i -= 1) {
-    after[i] = running;
-    running += payments[i].amount || 0;
-  }
-
-  return (
-    <div className="drawer-section">
-      <div className="drawer-section-title">Payments</div>
-
-      <div className="bd-pay-summary">
-        <div className="bd-pay-stat">
-          <span className="bd-pay-stat-lbl">Bill total</span>
-          <strong className="bd-pay-stat-val">{formatRupiah(total)}</strong>
-        </div>
-        <div className="bd-pay-stat">
-          <span className="bd-pay-stat-lbl">Paid</span>
-          <strong className="bd-pay-stat-val paid">{formatRupiahExact(paid)}</strong>
-        </div>
-        <div className="bd-pay-stat">
-          <span className="bd-pay-stat-lbl">Remaining</span>
-          <strong className={`bd-pay-stat-val${remaining > 0 ? " open" : ""}`}>{formatRupiahExact(remaining)}</strong>
-        </div>
-      </div>
-
-      <table className="bd-pay-table">
-        <thead>
-          <tr>
-            <th>Recorded</th>
-            <th>Method</th>
-            <th className="r">Amount</th>
-            <th>By</th>
-            <th>Bank recon</th>
-          </tr>
-        </thead>
-        <tbody>
-          {opening > 0 && (
-            <tr className="bd-pay-opening">
-              <td className="bd-pay-date">—</td>
-              <td>
-                <div className="bd-pay-what">Opening position</div>
-                <div className="bd-pay-sub">Already part-paid when this bill entered Klay — no payment record behind it.</div>
-              </td>
-              <td className="r bd-pay-amt">
-                {formatRupiah(opening)}
-                <div className="bd-pay-left">{formatRupiah(total - opening)} left</div>
-              </td>
-              <td className="bd-pay-by">—</td>
-              <td className="bd-pay-recon">—</td>
-            </tr>
-          )}
-          {payments.length === 0 && opening === 0 ? (
-            <tr>
-              <td colSpan={5} className="bd-pay-empty">
-                No payments recorded yet.{!isPosted && " Payment starts once the bill is posted to the GL."}
-              </td>
-            </tr>
-          ) : (
-            payments.map((p, i) => {
-              const expandable = !!p.journal?.lines.length;
-              const open = openRow === p.key;
-              return (
-                <Fragment key={p.key}>
-                  <tr
-                    className={`${expandable ? "bd-pay-rowx" : ""}${open ? " open" : ""}`}
-                    onClick={expandable ? () => setOpenRow(open ? null : p.key) : undefined}
-                  >
-                    <td className="bd-pay-date">{formatDateEn(p.at)}{p.time ? ` · ${p.time}` : ""}</td>
-                    <td>
-                      <div className="bd-pay-what">
-                        {expandable && <span className={`bd-pay-caret${open ? " open" : ""}`} aria-hidden>▸</span>}
-                        {p.method || "Payment recorded"}
-                      </div>
-                      {/* The account it came out of belongs with the method rather
-                          than in a column of its own: it is read when you are
-                          already asking how this one was paid. */}
-                      {(p.source || p.ref) && (
-                        <div className="bd-pay-sub">{[p.source, p.ref].filter(Boolean).join(" · ")}</div>
-                      )}
-                      {p.detail && <div className="bd-pay-sub">{p.detail}</div>}
-                      {p.unapproved && (
-                        <div className="bd-pay-unapproved">
-                          {p.unapproved.reviewed
-                            ? <>Paid without approval · reviewed by {p.unapproved.reviewed.by}</>
-                            : <>Paid without approval — recorded from the bank statement.</>}
-                          {!p.unapproved.reviewed && canReview && (
-                            <button type="button" className="bd-pay-review" onClick={(e) => { e.stopPropagation(); reviewUnapproved(bill.id, p.unapproved.index, user.name); }}>
-                              Mark reviewed
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="r bd-pay-amt">
-                      {p.amount != null ? formatRupiah(p.amount) : "—"}
-                      {/* The amount is what this payment CLEARED, which is not
-                          what left the bank: withholding relieves the payable
-                          without reaching the vendor, and creates a bukti potong
-                          to issue. Named here rather than left to the grey
-                          deduction line, and worded as the Payment list words
-                          it. */}
-                      {p.withheld > 0 && (
-                        <div className="bd-pay-split">{formatRupiahExact(p.withheld)} withheld</div>
-                      )}
-                      {/* What this payment left behind, under the amount rather
-                          than in a column of its own: six columns do not fit the
-                          drawer, and the balance is only ever read against the
-                          payment that moved it. */}
-                      {p.amount != null && <div className="bd-pay-left">{formatRupiahExact(after[i])} left</div>}
-                    </td>
-                    <td className="bd-pay-by">{p.by || "—"}</td>
-                    <td className="bd-pay-recon">
-                      {/* Why, not just what: a "not yet" that names the cut-off it
-                          fell outside can be checked; a bare pill has to be trusted. */}
-                      <span className={`bd-recon-pill ${p.recon.tone}`} title={p.recon.why}>{p.recon.label}</span>
-                    </td>
-                  </tr>
-                  {open && (
-                    <tr className="bd-pay-je-row">
-                      <td colSpan={5}>
-                        <PaymentJournal
-                          journal={p.journal}
-                          jeNumber={p.jeNumber}
-                          recon={p.recon}
-                          onOpenLine={(idx) => navigate(`/journal-entry?je=${encodeURIComponent(p.jeNumber)}${idx == null ? "" : `&line=${idx}`}`)}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// The GL entry behind one payment. Debits and credits in one column each, the
-// way a journal is read, with the account code carried so it can be checked
-// against the chart rather than taken on trust. A line the derivation is not
-// sure about says why on the line itself — a warning in a summary somewhere
-// else is a warning nobody connects to the number it is about.
-//
-// Every line is a shortcut into the Journal Entry page at that exact line.
-// Recording a payment writes a real entry to the ledger rather than computing
-// one for this table, so there is a numbered line to arrive at.
-function PaymentJournal({ journal, jeNumber, recon, onOpenLine }) {
-  const { lines, totalDr, totalCr, balanced } = journal;
-  return (
-    <div className="bd-je">
-      <div className="bd-je-head">
-        <span className="bd-je-title">Journal entry</span>
-        {jeNumber && (
-          <button type="button" className="bd-je-link" onClick={() => onOpenLine(null)}>
-            {jeNumber} <span aria-hidden>→</span>
-          </button>
-        )}
-        {recon?.why && <span className="bd-je-recon">{recon.why}</span>}
-      </div>
-      <table className="bd-je-table">
-        <thead>
-          <tr>
-            <th>Account</th>
-            <th>Description</th>
-            <th className="r">Debit</th>
-            <th className="r">Credit</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lines.map((l, i) => (
-            <tr key={i} className={l.flag ? "flagged" : ""}>
-              <td>
-                {jeNumber ? (
-                  <button
-                    type="button"
-                    className="bd-je-code as-link"
-                    title={`Open this line in ${jeNumber}`}
-                    onClick={() => onOpenLine(i)}
-                  >{l.account_code} <span aria-hidden>→</span></button>
-                ) : (
-                  <span className="bd-je-code">{l.account_code}</span>
-                )}
-                <span className="bd-je-name">{l.account_name}</span>
-              </td>
-              <td>
-                <div className="bd-je-desc">{l.description}</div>
-                {l.flag && <div className="bd-je-flag">{l.flag}</div>}
-              </td>
-              <td className="r bd-je-amt">{l.side === "DR" ? formatRupiahExact(l.amount) : ""}</td>
-              <td className="r bd-je-amt">{l.side === "CR" ? formatRupiahExact(l.amount) : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr className={balanced ? "" : "unbalanced"}>
-            <td colSpan={2}>{balanced ? "Balanced" : "Does not balance — this entry would be rejected"}</td>
-            <td className="r bd-je-amt">{formatRupiahExact(totalDr)}</td>
-            <td className="r bd-je-amt">{formatRupiahExact(totalCr)}</td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
-  );
-}
 
 // ─── Per-action permission tiers ─────────────────────────────────────────────
 // AP gating is two-tier (matches the permission matrix): "transact" covers data
@@ -364,9 +83,9 @@ const AP_ACTION_LEVEL = {
 };
 
 // Payment actions follow the payment stage a persona works (lib/paymentStage.js),
-// not the AP read/transact/approve ladder. paymentActionFor() has already
+// not the AP read/transact/approve ladder. the POV logic below has already
 // checked it, so these must not be re-checked against an AP level.
-const PAYMENT_ACTION_LABELS = new Set(["Request payment", "Approve payment", "Record payment", "Return"]);
+const PAYMENT_ACTION_LABELS = new Set(["Request payment", "Approve payment", "Record payment", "Return", "Reject", "Cancel request"]);
 
 // ─── Review Brief ───────────────────────────────────────────────────────────
 // PRD: a plain-language summary of what requires attention appears at the top
@@ -884,7 +603,7 @@ function SourcePO({ bill, vendor }) {
 // it on period-lock status. SoD enforcement is deferred — see the
 // "demo: SoD not enforced" note on the left of the bar.
 
-function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lockedPeriodLabel, onReassign, perm, note, createdBy, paymentAction, paymentBlocked }) {
+function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lockedPeriodLabel, onReassign, perm, note, createdBy, paymentAction, paymentBlocked, paymentNote }) {
   if (!bill) return null;
   const ws = workflowStatus(bill);
   // Gate the workflow-progressing primary action (Submit / Approve / Post)
@@ -923,7 +642,7 @@ function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lock
   const showPrimary = !!primary && permCheck(primary).allowed;
   const anyDisabled = gated || periodActionGated || !!paymentBlocked;
   const blockMsg = !showPrimary ? null
-    : paymentBlocked ? "A release check is blocking this payment — see Payment checks"
+    : paymentBlocked ? "Resolve blocking exceptions to request payment"
     : periodActionGated ? periodGateReason
     : gated ? `Resolve blocking exceptions to ${ws === "DRAFT" ? "submit for review" : ws === "APPROVED" ? "post" : "approve"}`
     : null;
@@ -948,6 +667,12 @@ function ActionBar({ bill, onAction, onSecondary, gateReason, periodLocked, lock
       <div className="bdx-bar">
         <div className="bdx-bar-left">
           <span title={note}>Created by {createdBy || "—"}</span>
+          {!blockMsg && paymentNote && (
+            <span className={`bdx-bar-block ${paymentNote.tone || "warn"}`}>
+              <svg viewBox="0 0 16 16" aria-hidden><circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 10.8v.1"/></svg>
+              {paymentNote.text}
+            </span>
+          )}
           {blockMsg && (
             <span className="bdx-bar-block">
               <svg viewBox="0 0 16 16" aria-hidden><path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v2.8M8 11.4v.1"/></svg>
@@ -997,8 +722,9 @@ const ACTION_TEXT = {
   "View GL entry":     "View on General Ledger",
   "View receipt":      "View Receipt",
   "Request payment":   "Request Payment",
-  "Approve payment":   "Approve Payment",
   "Record payment":    "Record Payment",
+  "Approve payment":   "Approve",
+  "Cancel request":    "Cancel Request",
 };
 const ico = (d) => <svg viewBox="0 0 16 16" aria-hidden>{d}</svg>;
 const ACTION_ICON = {
@@ -1011,7 +737,12 @@ const ACTION_ICON = {
   "Revert to unpaid":  ico(<path d="M6 4L3 7l3 3M3 7h6.5a3.5 3.5 0 010 7H8"/>),
   "View GL entry":     ico(<><path d="M2.5 3.5h4a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 00-1.5-1.5h-4z"/><path d="M13.5 3.5h-4A1.5 1.5 0 008 5v8a1.5 1.5 0 011.5-1.5h4z"/></>),
   "Submit for review": ico(<path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"/>),
-  "Request payment":   ico(<><circle cx="8" cy="8" r="5.5"/><path d="M8 5v6M6 9.5c.3.7 1 1 2 1s1.8-.5 1.8-1.3S9 8 8 8s-1.8-.4-1.8-1.2S7 5.5 8 5.5s1.6.3 1.9 1"/></>),
+  "Reject":            ico(<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>),
+  "Cancel request":    ico(<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>),
+  "Approve payment":   ico(<path d="M3.5 8.5l3 3 6-7"/>),
+  "Record payment":    ico(<><rect x="2" y="4" width="12" height="8.5" rx="1.5"/><path d="M2 7h12M4.5 10h2"/></>),
+  "Request payment":   ico(<path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"/>),
+  "Request payment (old)":   ico(<><circle cx="8" cy="8" r="5.5"/><path d="M8 5v6M6 9.5c.3.7 1 1 2 1s1.8-.5 1.8-1.3S9 8 8 8s-1.8-.4-1.8-1.2S7 5.5 8 5.5s1.6.3 1.9 1"/></>),
   _primary:            ico(<path d="M3.5 8.5l3 3 6-7"/>),
 };
 
@@ -1381,7 +1112,7 @@ export default function BillDetailPage() {
   const navigate = useNavigate();
   const { id } = useParams();
   const { bills, updateBill } = useBills();
-  const { requestStatusOf, returnedOf, detailOf: paymentDetailOf, acksOf: paymentAcksOf, requestPayment, approvePayment, recordPayment, acknowledgeFlag, returnRequest } = usePayments();
+  const { requestStatusOf, returnedOf, detailOf: paymentDetailOf, acksOf: paymentAcksOf, requestPayment, approvePayment, recordPayment, acknowledgeFlag, rejectPayment, cancelRequest, policy: paymentPolicy } = usePayments();
   const { resolutions: reconResolutions } = useBankRecon();
   const { addJournalEntry, peekNextJeNumber } = useJournalEntries();
   const { closedThrough, autoAssignLateBills, nextOpenPeriod } = useClosePeriod();
@@ -1399,6 +1130,11 @@ export default function BillDetailPage() {
   const [previewOpen, setPreviewOpen] = useState(true);
   const [toast, setToast] = useState("");
   const [paying, setPaying] = useState(false);
+  const [payModal, setPayModal] = useState(null); // request | approve | reject | cancel
+  // Record Payment (its own page) returns here with a toast in the history state.
+  const location = useLocation();
+  const [prToast, setPrToast] = useState(() => location.state?.toast || null);
+  const fromPayments = searchParams.get("from") === "payments";
   const toastTmr = useRef(null);
 
   function showToast(msg) {
@@ -1466,21 +1202,42 @@ export default function BillDetailPage() {
   const payMode = payModeFor(hasCapability);
   const paymentStage = paymentStatusOf(bill);
   const requestStage = requestStatusOf(bill.id);
-  const paymentAction = workflowStatus(bill) === "POSTED"
-    ? paymentActionFor(payMode, requestStage, "full")
-    : null;
+  const isPostedNow = workflowStatus(bill) === "POSTED";
 
-  // The release checks that gate the Payment list gate this page too — a
-  // control the Bill Detail page could walk around would not be a control.
+  // Production payment flow (Figma "Payment - Bank Recon"): what this person
+  // can do on this bill now — request, approve/reject when it is their turn,
+  // record what is approved, or cancel their own pending request.
+  const payDetailNow = paymentDetailOf(bill.id);
+  const payActive = payDetailNow?.active || null;
+  const payAmounts = amountsOf(bill, payDetailNow);
   const paymentFlags = useMemo(() => {
-    if (!paymentAction) return [];
+    if (!isPostedNow || paymentStage === "paid") return [];
     const lines = buildAgingLines(TODAY, bills).filter((l) => !l.is_accrual && l.raw.je_number);
     const line = lines.find((l) => l.id === bill.id);
     return line ? makeFlagger({ lines, versionsOf, returnedOf })(line) : [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bill.id, bills, paymentAction?.label, versionsOf]);
+  }, [bill.id, bills, isPostedNow, paymentStage, versionsOf, returnedOf]);
   const paymentRelease = releaseState(paymentFlags, paymentAcksOf(bill.id));
-  const paymentBlocked = !!paymentAction && gatesRelease(payMode) && paymentRelease.blocked;
+  const me = user?.name || "";
+  const mayApprove = isPostedNow && canApprove(payActive, me);
+  const mayRecord = isPostedNow && hasCapability("ap.post") && payAmounts.ready > 0;
+  const mayRequestRole = isPostedNow && hasCapability("ap.transact") && paymentStage !== "paid";
+  const mayRequest = mayRequestRole && !payActive && payAmounts.notRequested > 0;
+  const mayCancel = isPostedNow && payActive?.status === "pending" && payActive.requestedBy === me;
+  const paymentAction = !isPostedNow ? null
+    : mayApprove ? { label: "Approve payment", secondary: "Reject" }
+    : mayRecord ? { label: "Record payment", secondary: null }
+    : mayRequest ? { label: "Request payment", secondary: null }
+    : mayCancel ? { label: null, secondary: "Cancel request" }
+    : null;
+  const paymentBlocked = paymentAction?.label === "Request payment" && paymentRelease.blocked;
+  const waitingNames = waitingOn(payActive).map((p) => p.name);
+  const paymentNote = !isPostedNow || paymentStage === "paid" ? null
+    : payActive?.status === "approved" && !mayRecord
+      ? { tone: "warn", text: `Waiting for the approved IDR ${fmtIdr2(payAmounts.ready)} to be recorded. You can request again after that.` }
+    : payActive?.status === "pending" && !mayApprove
+      ? { tone: "warn", text: `Waiting for approval from ${waitingNames.join(", ") || "the approvers"}.` }
+    : null;
   const paymentOpenBalance = bill.sisa != null ? bill.sisa : bill.total;
 
   // Same write the Payment list performs, so a payment recorded from either
@@ -1755,17 +1512,15 @@ export default function BillDetailPage() {
       }
       // Payment flow (mirrors AP Aging) — role + stage aware.
       case "Request payment":
-        requestPayment([bill.id], user?.name || AP_USER);
-        showToast(`Payment requested for ${bill.id}`);
+        setPayModal("request");
         break;
       case "Approve payment":
-        approvePayment([bill.id], user?.name || FM_USER);
-        showToast(`Payment approved for ${bill.id}`);
+        setPayModal("approve");
         break;
       // Recording a payment opens the same typed-breakdown modal the Payment
       // list uses — the CTA and the act behind it match in both places.
       case "Record payment":
-        setPaying(true);
+        navigate(`/payments/record?bills=${encodeURIComponent(bill.id)}&from=bill`);
         break;
       // A bill on hold goes back to Pending Review once someone approves it
       // after the check, or the vendor's revised invoice is in.
@@ -1812,8 +1567,11 @@ export default function BillDetailPage() {
       // The approval stage's secondary on the Payment list — bounces the
       // payment request back to AP rather than silently clearing it.
       case "Return":
-        returnRequest([bill.id], user?.name || FM_USER);
-        showToast(`Payment request for ${bill.id} returned to AP`);
+      case "Reject":
+        setPayModal("reject");
+        break;
+      case "Cancel request":
+        setPayModal("cancel");
         break;
       default:
         showToast(`${label} — ${bill.id} (demo)`);
@@ -1957,7 +1715,7 @@ export default function BillDetailPage() {
       <div className="bdx-head">
         <button type="button" className="bdx-back" onClick={goBack}>
           <svg viewBox="0 0 16 16" aria-hidden><path d="M13 8H3M7 4L3 8l4 4"/></svg>
-          Back to bills
+          {fromPayments ? "Back to payments" : "Back to bills"}
         </button>
         <div className="bdx-id">{bill.id}</div>
         <div className="bdx-title-row">
@@ -2194,10 +1952,17 @@ export default function BillDetailPage() {
           )}
 
           {tab === "payment" && (
-            <section className="bdx-card">
-              <h2 className="bdx-card-title">Payments</h2>
-              <PaymentTab bill={bill} detail={payDetail} />
-            </section>
+            <BillPaymentTab
+              bill={bill}
+              detail={payDetail}
+              amounts={payAmounts}
+              payKey={paymentStage}
+              flags={paymentFlags}
+              acks={paymentAcksOf(bill.id)}
+              canResolve={hasCapability("ap.transact") || hasCapability("ap.payment.authorize")}
+              onResolve={(key) => acknowledgeFlag(bill.id, key, user?.name || AP_USER)}
+              onGoVendor={() => navigate(`/vendors/${bill.vendor}`)}
+            />
           )}
 
           {tab === "audit" && (
@@ -2223,7 +1988,7 @@ export default function BillDetailPage() {
           )}
         </div>
 
-        {previewOpen ? (
+        {tab === "payment" ? null : previewOpen ? (
           <aside className="bdx-preview">
             <SourcePanel bill={bill} vendor={vendor} docView={docView} setDocView={setDocView} onDownload={() => showToast("Preparing PDF…")} onClose={() => setPreviewOpen(false)} />
           </aside>
@@ -2238,35 +2003,6 @@ export default function BillDetailPage() {
       {/* ── Payment release checks ─────────────────────────────────── */}
       {/* The same checks the Payment list runs. Without them on this page the
           disabled CTA would have no explanation next to it. */}
-      {paymentAction && paymentFlags.length > 0 && (
-        <div className="bd-payment-checks">
-          <div className="bd-payment-checks-head">
-            Payment checks
-            {paymentRelease.blocked && <span className="bd-payment-checks-warn">release blocked</span>}
-          </div>
-          {paymentFlags.map((f) => {
-            const acked = f.tier === "review" && !paymentRelease.unacked.some((r) => r.key === f.key);
-            return (
-              <div key={f.key} className={`pm-flag-item tier-${f.tier}`}>
-                <span className={`pm-flag-tier tone-${FLAG_TIERS[f.tier].tone}`}>{FLAG_TIERS[f.tier].label}</span>
-                <div className="pm-flag-body">
-                  <div className="pm-flag-label">{f.label}</div>
-                  <div className="pm-flag-detail">{f.detail}</div>
-                </div>
-                <div className="pm-flag-act">
-                  {f.tier === "review" && (acked
-                    ? <span className="pm-flag-acked">Acknowledged</span>
-                    : payMode === "approve"
-                      ? <button type="button" className="apa-row-action ghost" onClick={() => acknowledgeFlag(bill.id, f.key, user?.name || FM_USER)}>Acknowledge</button>
-                      : null)}
-                  {f.tier === "blocking" && <span className="pm-flag-fix">Fix the record before releasing</span>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {/* ── Action bar ─────────────────────────────────────────────── */}
       <ActionBar
         bill={bill}
@@ -2279,6 +2015,7 @@ export default function BillDetailPage() {
         perm={apActionPerm}
         paymentAction={paymentAction}
         paymentBlocked={paymentBlocked}
+        paymentNote={paymentNote}
         note={`Viewing as ${user.name} · ${apLevelLabel} on AP`}
         createdBy={createdBy}
       />
@@ -2300,6 +2037,58 @@ export default function BillDetailPage() {
         />
       )}
 
+      {payModal === "request" && (
+        <SendRequestModal
+          amounts={payAmounts}
+          policy={paymentPolicy}
+          requester={me}
+          onClose={() => setPayModal(null)}
+          onSend={(amount) => {
+            requestPayment([bill.id], me, { amounts: { [bill.id]: amount }, role: personOf(user?.id).role });
+            setPayModal(null);
+            setTab("payment");
+            setPrToast({ key: Date.now(), title: "Payment request sent", body: "It's waiting for approval now. You can follow its progress in payment requests." });
+          }}
+        />
+      )}
+      {payModal === "approve" && payActive && (
+        <ApproveModal
+          vendorName={bill.vendorName}
+          amount={payActive.amount}
+          left={Math.max(0, payAmounts.outstanding - payActive.amount)}
+          isLast={isLastApproval(payActive)}
+          onClose={() => setPayModal(null)}
+          onApprove={(suggestion) => {
+            approvePayment([bill.id], me, { suggestion });
+            setPayModal(null);
+            setPrToast({ key: Date.now(), title: "Payment approved", body: isLastApproval(payActive) ? `IDR ${fmtIdr2(payActive.amount)} is ready to record.` : "Your approval is recorded. It moves to the next approver." });
+          }}
+        />
+      )}
+      {payModal === "reject" && payActive && (
+        <RejectModal
+          vendorName={bill.vendorName}
+          amount={payActive.amount}
+          onClose={() => setPayModal(null)}
+          onReject={(reason) => {
+            rejectPayment([bill.id], me, reason);
+            setPayModal(null);
+            setPrToast({ key: Date.now(), tone: "danger", title: "Payment request rejected", body: "The requester sees your reason. The bill is back to Not Requested." });
+          }}
+        />
+      )}
+      {payModal === "cancel" && payActive && (
+        <CancelRequestModal
+          amount={payActive.amount}
+          onClose={() => setPayModal(null)}
+          onConfirm={() => {
+            cancelRequest([bill.id], me);
+            setPayModal(null);
+            setPrToast({ key: Date.now(), title: "Request canceled", body: "You can send a new request when you're ready." });
+          }}
+        />
+      )}
+      <PrToast toast={prToast} onClose={() => setPrToast(null)} />
       {toast && <div className="toast show">{toast}</div>}
     </div>
   );

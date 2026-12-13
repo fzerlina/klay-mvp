@@ -1,0 +1,25 @@
+/* Payment list — production design (Figma "Payment - Bank Recon"). Builds on
+   the Bills list kit (bills-list.css, bl-). Prefix: pl- */
+
+.pl-page{--pl-cols:32px minmax(150px,1.1fr) minmax(140px,1.2fr) 112px 104px 136px 136px 140px 136px 150px 116px}
+.pl-grid{grid-template-columns:var(--pl-cols);min-width:1460px}
+.pl-c-id{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:18px}
+.pl-id{font-family:var(--font-mono);font-size:12px;font-weight:600;color:var(--color-text-primary);white-space:nowrap}
+.pl-inv{font-size:12px;color:var(--color-text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-inv .mono{font-family:var(--font-mono)}
+.pl-c-vendor{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;line-height:20px}
+.pl-c-vendor .bl-vendor{max-width:100%}
+.pl-due{font-size:11px;line-height:16px;margin-top:2px}
+.pl-due.late{color:var(--color-danger-text)}
+.pl-due.soon{color:var(--color-warning-text)}
+.pl-num{font-weight:500!important;font-size:12px!important}
+.pl-dash{color:var(--color-text-tertiary)}
+.pl-approval{font-size:11px;line-height:20px;color:var(--color-text-tertiary);white-space:nowrap}
+.pl-approval.wait{color:var(--color-warning-text)}
+.pl-approval.done{color:var(--color-success-text)}
+.pl-yours{font-size:11px;color:var(--color-action);padding-left:6px}
+.pl-filter-menu{top:calc(100% + 4px);right:0;width:250px;padding:4px 10px 4px}
+.pl-filter-menu .bl-menu-title{padding-left:0}
+.pl-fcheck{font-size:13px}
+.pl-mixed{font-size:11px;font-style:italic;color:rgba(255,255,255,.55)}
+.pl-page .bl-footer{padding-right:20px}
