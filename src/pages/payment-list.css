@@ -23,3 +23,6 @@
 .pl-fcheck{font-size:13px}
 .pl-mixed{font-size:11px;font-style:italic;color:rgba(255,255,255,.55)}
 .pl-page .bl-footer{padding-right:20px}
+/* Source tag on an expense row — the same chip the Requests list uses. */
+.pl-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;font-family:var(--font-body,inherit);font-size:10px;line-height:16px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
+.pl-src.expense{background:var(--color-surface-sunken-dark);color:var(--color-text-secondary)}

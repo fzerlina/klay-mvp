@@ -113,6 +113,7 @@ export default function RequestDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const fromPayments = new URLSearchParams(location.search).get("from") === "payments";
   const {
     requests, requestById, jeFor, categories, submitRequest, approveRequest, sendBackRequest, rejectRequest, cancelRequest,
     closeRequest, reopenRequest, postExpenseJournal, returnExpense,
@@ -136,7 +137,7 @@ export default function RequestDetailPage() {
     return (
       <div className="bd-page bdx">
         <div className="bdx-head" style={{ paddingBottom: 16 }}>
-          <button type="button" className="bdx-back" onClick={() => navigate("/requests")}>{Ico.back}Back to requests</button>
+          <button type="button" className="bdx-back" onClick={() => navigate(fromPayments ? "/payments" : "/requests")}>{Ico.back}{fromPayments ? "Back to payments" : "Back to requests"}</button>
         </div>
         <div className="bdx-form"><div className="bdx-card">That request doesn't exist.</div></div>
       </div>
@@ -221,7 +222,7 @@ export default function RequestDetailPage() {
   return (
     <div className="bd-page bdx pod-page rq-detail">
       <div className="bdx-head">
-        <button type="button" className="bdx-back" onClick={() => navigate("/requests")}>{Ico.back}Back to requests</button>
+        <button type="button" className="bdx-back" onClick={() => navigate(fromPayments ? "/payments" : "/requests")}>{Ico.back}{fromPayments ? "Back to payments" : "Back to requests"}</button>
         <div className="bdx-id">{req.no} <span className={`rq-type ${req.type}`}>{REQUEST_TYPE_LABEL[req.type]}</span></div>
         <div className="bdx-title-row">
           <h1 className="bdx-vendor">{req.purpose || "(no purpose yet)"}</h1>

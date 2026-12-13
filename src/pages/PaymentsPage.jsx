@@ -104,17 +104,23 @@ function downloadCsv(rows, name) {
 function FilterMenu({ value, onChange, onClose }) {
   const ref = useRef(null);
   useClickOutside(ref, onClose, true);
-  const toggle = (k) => {
-    const req = new Set(value.req);
-    req.has(k) ? req.delete(k) : req.add(k);
-    onChange({ ...value, req });
+  const toggle = (group, k) => {
+    const set = new Set(value[group]);
+    set.has(k) ? set.delete(k) : set.add(k);
+    onChange({ ...value, [group]: set });
   };
   return (
     <div className="bl-menu pl-filter-menu" ref={ref}>
       <div className="bl-menu-title">Request status</div>
       {REQ_FILTERS.map(([k, lbl]) => (
         <label key={k} className="bl-fcheck pl-fcheck">
-          <input type="checkbox" checked={value.req.has(k)} onChange={() => toggle(k)} />{lbl}
+          <input type="checkbox" checked={value.req.has(k)} onChange={() => toggle("req", k)} />{lbl}
+        </label>
+      ))}
+      <div className="bl-menu-title">Source</div>
+      {SOURCE_FILTERS.map(([k, lbl]) => (
+        <label key={k} className="bl-fcheck pl-fcheck">
+          <input type="checkbox" checked={value.src.has(k)} onChange={() => toggle("src", k)} />{lbl}
         </label>
       ))}
       <div className="bl-menu-title">Show only</div>
@@ -128,14 +134,19 @@ function FilterMenu({ value, onChange, onClose }) {
         <input type="checkbox" checked={value.blocking} onChange={() => onChange({ ...value, blocking: !value.blocking })} />Has a blocking exception
       </label>
       <div className="bl-menu-foot">
-        <button type="button" className="bl-menu-reset" onClick={() => onChange({ req: new Set(), mine: false, ready: false, blocking: false })}>Reset filter</button>
+        <button type="button" className="bl-menu-reset" onClick={() => onChange(BLANK_FILTER())}>Reset filter</button>
       </div>
     </div>
   );
 }
 
-const BLANK_FILTER = () => ({ req: new Set(), mine: false, ready: false, blocking: false });
-const filterCount = (f) => f.req.size + (f.mine ? 1 : 0) + (f.ready ? 1 : 0) + (f.blocking ? 1 : 0);
+// Where a payable comes from: a posted bill, an approved expense request (its
+// booking journal), or a journal entry made by hand (a bonus, a dividend).
+const SOURCE_FILTERS = [["bill", "Bill"], ["expense", "Expense"], ["journal", "Journal entry"]];
+const sourceOf = (je) => (je?.reference_type === "expense_request" && je.reference_id ? "expense" : "journal");
+
+const BLANK_FILTER = () => ({ req: new Set(), src: new Set(), mine: false, ready: false, blocking: false });
+const filterCount = (f) => f.req.size + f.src.size + (f.mine ? 1 : 0) + (f.ready ? 1 : 0) + (f.blocking ? 1 : 0);
 
 // ── Page ───────────────────────────────────────────────────────────────────
 export default function PaymentsPage() {
@@ -174,10 +185,18 @@ export default function PaymentsPage() {
   // payee (lib/journalPayables.js) — the same payable universe as before.
   const baseLines = useMemo(() => [
     ...buildAgingLines(TODAY, bills).filter((l) => !l.is_accrual && l.raw.je_number).map((l) => ({
-      ...l, billNo: l.id, reference: l.raw.invNo && l.raw.invNo !== "—" ? l.raw.invNo : "", bill: l.raw,
+      ...l, source: "bill", billNo: l.id, reference: l.raw.invNo && l.raw.invNo !== "—" ? l.raw.invNo : "", bill: l.raw,
     })),
     ...journalPayableLines(journalEntries, reconcilableAccounts, (id) => payments[id]?.paidSoFar || 0, { vendorById })
-      .map((l) => ({ ...l, billNo: l.id, reference: l.reference || "", bill: { total: l.total, sisa: l.remaining, pay: l.remaining <= 0 ? "paid" : "" } })),
+      .map((l) => {
+        const source = sourceOf(l.raw.je);
+        const bill = { total: l.total, sisa: l.remaining, pay: l.remaining <= 0 ? "paid" : "" };
+        // An expense reads by its request number, with the booking journal
+        // underneath; other journal payables read by their entry number.
+        return source === "expense"
+          ? { ...l, source, billNo: l.raw.je.reference || l.id, reference: l.je_number, bill }
+          : { ...l, source, billNo: l.id, reference: l.reference || "", bill };
+      }),
   ], [bills, journalEntries, reconcilableAccounts, payments, vendorById]);
 
   const flagger = useMemo(() => makeFlagger({ lines: baseLines, versionsOf, returnedOf }), [baseLines, versionsOf, returnedOf]);
@@ -204,7 +223,7 @@ export default function PaymentsPage() {
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return lines;
-    return lines.filter((l) => [l.billNo, l.reference, l.vendorName].some((v) => String(v || "").toLowerCase().includes(q)));
+    return lines.filter((l) => [l.billNo, l.reference, l.vendorName, l.je_number].some((v) => String(v || "").toLowerCase().includes(q)));
   }, [lines, search]);
 
   const counts = useMemo(() => {
@@ -216,6 +235,7 @@ export default function PaymentsPage() {
   const rows = useMemo(() => {
     let list = tab === "all" ? searched : searched.filter((l) => l.payKey === tab);
     if (filter.req.size) list = list.filter((l) => l.payKey !== "paid" && filter.req.has(l.reqKey));
+    if (filter.src.size) list = list.filter((l) => filter.src.has(l.source));
     if (filter.mine) list = list.filter((l) => l.mayApprove);
     if (filter.ready) list = list.filter((l) => l.ready > 0);
     if (filter.blocking) list = list.filter((l) => l.blockingCount > 0);
@@ -273,7 +293,13 @@ export default function PaymentsPage() {
   };
   const goRecord = (ids) => navigate(`/payments/record?bills=${ids.map(encodeURIComponent).join(",")}`);
 
-  const openRow = (l) => navigate(isJournalPayable(l) ? `/journal-entry?je=${l.je_number}` : `/bills/${l.id}?tab=payment&from=payments`);
+  // A journal payable booked by an approved expense request opens the request:
+  // it holds the receipts, the approvals and the Payment card. Other journal
+  // payables open their entry; bills open their Payment tab.
+  const openRow = (l) => {
+    if (l.source === "expense") return navigate(`/requests/${l.raw.je.reference_id}?from=payments`);
+    navigate(isJournalPayable(l) ? `/journal-entry?je=${l.je_number}` : `/bills/${l.id}?tab=payment&from=payments`);
+  };
   const fCount = filterCount(filter);
   const tabs = [["all", "All"], ["unpaid", "Unpaid"], ["partial", "Partial"], ["paid", "Paid"]];
 
@@ -365,8 +391,8 @@ export default function PaymentsPage() {
                         <input type="checkbox" className="bl-check" checked={isSel} onChange={() => toggle(r.id)} aria-label={`Select ${r.billNo}`} />
                       </div>
                       <div className="pl-c-id">
-                        <span className="pl-id">{r.billNo}</span>
-                        <span className="pl-inv">Invoice No: <span className="mono">{r.reference || "-"}</span></span>
+                        <span className="pl-id">{r.source === "expense" && <span className="pl-src expense">Expense</span>}{r.billNo}</span>
+                        <span className="pl-inv">{r.source === "expense" ? "Journal" : "Invoice No"}: <span className="mono">{r.reference || "-"}</span></span>
                       </div>
                       <div className="pl-c-vendor">
                         <span className="bl-vendor">{r.vendorName}</span>
