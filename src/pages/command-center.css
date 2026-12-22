@@ -1,0 +1,106 @@
+/* Command Center — Your tasks only (22 Dec 2026, layout from
+   docs/research/command-center). Company close is off the page for now.
+   The section sits on the page background; the task list is a white card,
+   like every table in the app. */
+
+/* A list reads best when label and amount stay close: cap the width. */
+.cc-dash { --cc-open: #BA5A0E; max-width: 1040px; padding-top: 32px; }
+
+/* ── Header: greeting, then role and date ──────────────────────────────── */
+.cc-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 24px; }
+.cc-head-title {
+  margin: 0; font-family: var(--font-heading); font-size: 24px; line-height: 32px; font-weight: 400;
+  color: var(--color-text-primary);
+}
+.cc-head-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.cc-sep { color: var(--color-text-disabled); }
+
+/* ── Toolbar: tabs left, chips right, one rule under both ──────────────── */
+.cc-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cc-toolbar {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  margin-bottom: 16px; border-bottom: 1px solid var(--color-border-default);
+}
+.cc-toolbar .cc-chips { margin: 0 0 8px; }
+
+/* ── Whose tasks: underline tabs (storybook spec) ──────────────────────── */
+.cc-tabs { display: flex; gap: 16px; margin-bottom: -1px; }
+.cc-tab {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 2px 4px 0;
+  background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+  font-family: var(--font-sans); font-size: 14px; line-height: 22px; color: var(--color-text-secondary);
+}
+.cc-tab[aria-selected="true"] { color: var(--color-brand, #B83D08); border-bottom-color: var(--color-brand, #B83D08); }
+.cc-tab-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 2px;
+  border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 700;
+  color: var(--color-text-tertiary); background: var(--color-border-default);
+}
+.cc-tab[aria-selected="true"] .cc-tab-count { color: #FDF3E0; background: var(--color-brand, #B83D08); }
+
+/* ── Urgency filter chips (storybook chip) ─────────────────────────────── */
+.cc-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.cc-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 4px 10px;
+  border-radius: 999px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised);
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-tertiary); cursor: pointer;
+}
+.cc-chip[aria-pressed="true"] { color: var(--color-action); background: var(--color-action-wash); border-color: var(--color-action-subtle); }
+.cc-chip-count { font-weight: 700; }
+
+/* ── Task rows ─────────────────────────────────────────────────────────── */
+.cc-list {
+  display: flex; flex-direction: column;
+  background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; overflow: hidden;
+}
+.cc-row {
+  display: grid; grid-template-columns: 3px 60px minmax(0, 1fr) 120px 16px; align-items: center; gap: 14px;
+  padding: 12px 16px 12px 0; border: 0; border-top: 1px solid var(--color-border-default);
+  background: transparent; text-align: left; cursor: pointer; font-family: var(--font-sans);
+  transition: background var(--transition-fast);
+}
+/* Assigned to me rows are single records: no count column. */
+.cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 120px 16px; }
+.cc-row:first-child { border-top: none; }
+.cc-row:hover { background: var(--color-action-wash, #FBF9F6); }
+.cc-row:focus-visible { outline: 2px solid var(--color-action); outline-offset: -2px; }
+.cc-row-rail { align-self: stretch; margin: -12px 0; background: var(--cc-open); }
+.cc-row[data-sev="blocking"] .cc-row-rail { background: var(--color-danger-text); }
+.cc-row[data-sev="advisory"] .cc-row-rail { background: var(--color-border-default); }
+
+.cc-row-count { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.cc-row-num { font-family: var(--font-mono); font-size: 18px; line-height: 22px; font-weight: 700; color: var(--color-text-primary); }
+.cc-row-unit { font-size: 10px; line-height: 14px; color: var(--color-text-tertiary); }
+
+.cc-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-row-lbl-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cc-row-lbl { font-size: 14px; line-height: 22px; font-weight: 600; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-row-lbl-line .hm-task-tag { height: 20px; padding: 2px 8px; }
+.cc-row-sub { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-row-module { font-weight: 500; color: var(--color-text-secondary); }
+.cc-row-sep { margin: 0 6px; color: var(--color-text-disabled); }
+
+.cc-row-amt { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--color-text-secondary); text-align: right; white-space: nowrap; }
+.cc-row-chev { color: var(--color-text-tertiary); }
+.cc-row:hover .cc-row-chev { color: var(--color-action); }
+
+/* "Show N more" — the list's footer row, inside the card. */
+.cc-more {
+  padding: 10px 16px; background: transparent; border: 0; border-top: 1px solid var(--color-border-default); cursor: pointer;
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action); text-align: center;
+}
+.cc-more:hover { background: var(--color-action-wash, #FBF9F6); color: var(--color-action-hover); }
+
+.cc-empty { background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; }
+
+/* ── Narrow screens ────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .cc-toolbar { flex-direction: column; align-items: stretch; border-bottom: 0; }
+  .cc-tabs { border-bottom: 1px solid var(--color-border-default); margin-bottom: 0; }
+  .cc-toolbar .cc-chips { margin: 0; }
+  .cc-row { grid-template-columns: 3px 40px minmax(0, 1fr) 16px; gap: 10px; }
+  .cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 16px; }
+  .cc-row-amt { display: none; }
+  .cc-row-lbl-line { flex-wrap: wrap; row-gap: 2px; }
+  .cc-row-lbl, .cc-row-sub { white-space: normal; }
+}

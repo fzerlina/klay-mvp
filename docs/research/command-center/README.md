@@ -1,6 +1,6 @@
 # Command Center — UI/UX benchmark and proposal
 
-22 Dec 2026 · status: P0 and P1 built on `feat/command-center-close` (see §4); P2 and the open decisions are not
+22 Dec 2026 · status: P0 and P1 built on `feat/command-center-close` (see §4). Later the same day Company close was taken off the page and the page cut to Your tasks only (see §5). P2 and the open decisions are not built.
 
 Command Center is the landing page. The direction agreed with Michael on 11 Dec still holds: one screen, an entity **Company close** view everyone sees, then the person's own **Your tasks**. This doc looks at why the page reads as "all over the place", what comparable products do, and what to change.
 
@@ -159,6 +159,16 @@ On `feat/command-center-close`, all P0 items and P1 items 1–5. Where the build
 - **Your tasks** opens on **My queue**. **Assigned to me** lists the close records with the user's name on them (the same data as the close board's "By assignee"). Bills, invoices and journals have no assignee yet, so they can't appear there.
 - **Owners** on each check row are the record assignees, not the gate PICs in `GATES_CONFIG`. The two seeds name different people, and the assignees are what the close board counts.
 - Category rows still don't link (12 Dec decision). The side rail and pace marker are P2 and not built.
+
+## 5. Your tasks only (22 Dec 2026, later)
+
+The user asked to remove the Company close section "for now" and keep only Your tasks, then to tidy the UI.
+
+- **Company close is off Command Center.** The component is in commit `c1cd7df` if it comes back. The shared `closeStatus()` stays on /close.
+- **"Clear close blockers" is back in My queue** (5 blockers, Month-End Close). It came out only because Company close showed the same thing. Without it, close blockers wouldn't appear on the home page at all.
+- **One toolbar:** the My queue / Assigned to me tabs on the left, the urgency chips on the right, with one rule under both. The "Your tasks" heading and the help sentence are gone. The heading is kept for screen readers, and the help text moved to the tabs' tooltips.
+- **Width capped at 1040 px** so each amount sits near its label. **"Show N more"** is now the list's footer row, inside the card.
+- Header: greeting, then role · date on the line below.
 
 ## Sources
 

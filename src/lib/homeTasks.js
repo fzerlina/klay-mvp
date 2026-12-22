@@ -27,7 +27,7 @@
 import { workflowStatus, isReturned, billPeriod, isApPeriodLocked } from "./billStatus";
 import { flagSummary } from "./reviewWorkflow";
 import { buildAgingLines, isDecisionQueueRow } from "./apAging";
-import { computeBankRecon } from "../data/seed/apClose";
+import { computeApCloseSummary, computeBankRecon } from "../data/seed/apClose";
 import { TODAY } from "./clock";
 import { payModeFor } from "./paymentStage";
 
@@ -196,11 +196,23 @@ function bankTasks(ctx) {
     severity: blocking ? "blocking" : "advisory", to: "/bank-reconciliation", cta: "Reconcile" }];
 }
 
-// No Month-End Close provider: Company close on Command Center already shows
-// the blockers holding the period, and a task row for them repeated it
-// (22 Dec 2026). A person's own close items show under "Assigned to me".
+// Month-End Close — blockers holding the period (close owners: approve/post).
+// With Company close off Command Center (22 Dec 2026), this row is where the
+// close shows up on the home page.
+function closeTasks(ctx) {
+  const { hasCapability } = ctx;
+  const isOwner = hasCapability("ap.approve") || hasCapability("ap.post");
+  if (!isOwner) return [];
+  const s = computeApCloseSummary();
+  if (!s.blockerCount) return [];
+  const g = { group: "close", groupLabel: "Month-End Close", groupTo: "/close", unit: "blocker" };
+  return [{ ...g, id: "close:blockers", label: "Clear close blockers", count: s.blockerCount,
+    amount: null, sub: `Holding the ${s.periodLabel || "current"} close`,
+    tag: null, severity: "blocking", to: "/close", cta: "Resolve" }];
+}
+
 export const TASK_PROVIDERS = [
-  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks,
+  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks, closeTasks,
 ];
 
 // Run every provider against the assembled ctx and roll the results up into the

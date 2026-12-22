@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, NavLink } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useBills } from "../state/BillsContext";
@@ -15,29 +15,19 @@ import { TODAY } from "../lib/clock";
 import {
   AP_CLOSE_PERIOD_LABEL,
   AP_CLOSE_RECORDS,
-  AP_CLOSE_TARGET_LABEL,
   GATE_ACTION,
   GATE_BY_ID,
-  computeGates,
-  computeApCloseSummary,
-  computeReconciliation,
-  computeBankRecon,
-  closeStatus,
-  closeDaysToTarget,
 } from "../data/seed/apClose";
 import "./home.css";
-import "./cc-close.css";
+import "./command-center.css";
 import "./modules.css";
 
-// Command Center — the landing page. One dashboard, no tabs:
-//   • Company close — the entity view, the same for everyone (Slack with
-//     Michael, 11 Dec 2026).
-//   • Your tasks — My queue (everything the role can act on, from homeTasks.js)
-//     and Assigned to me (close items with the person's name on them).
-// Rebuilt 22 Dec 2026 from the benchmark in docs/research/command-center:
-// one close answer up top, one ranked task list, every count with its unit.
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Command Center — the landing page: Your tasks only (22 Dec 2026).
+//   • My queue — everything the role can act on (homeTasks.js), ranked.
+//   • Assigned to me — close items with the person's name on them.
+// Company close (the entity view agreed with Michael on 11 Dec) is off the
+// page for now; it lived here as CompanyClose up to commit c1cd7df. Layout
+// from the benchmark in docs/research/command-center.
 
 function primaryRoleLabel(roleKeys = []) {
   const names = roleKeys.map((k) => ROLES.find((r) => r.key === k)?.name || k);
@@ -51,139 +41,6 @@ function Chevron() {
     <svg className="cc-row-chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M6 3.5L10.5 8 6 12.5" />
     </svg>
-  );
-}
-
-// ── Company close ─────────────────────────────────────────────────────────
-// Six checks: the four close-board gates, Subledger vs GL and Bank
-// reconciliation. Each says what is left in its own unit, and who holds it.
-function closeChecks({ reconOverlay, userId }) {
-  const owners = (rows) => {
-    const seen = new Map();
-    for (const r of rows) if (r.assignee?.id && !seen.has(r.assignee.id)) seen.set(r.assignee.id, r.assignee);
-    return [...seen.values()].map((a) => ({ ...a, you: a.id === userId }));
-  };
-  // Gates count only their own close records, so they carry no "X of Y"
-  // line: the period's posting ratio counts a different set of bills and
-  // would contradict the "N left" next to it.
-  const gates = computeGates().map((g) => {
-    const open = g.rows.filter((r) => !r.done);
-    return {
-      id: g.id,
-      label: g.label,
-      left: g.openCount,
-      blocking: g.blockerCount,
-      detail: null,
-      unit: g.id === "accr" ? "accrual" : "bill",
-      owners: owners(open),
-    };
-  });
-  const recon = computeReconciliation();
-  const subChecks = [recon.a, recon.b];
-  const subOff = subChecks.filter((x) => !x.withinThreshold).length;
-  const bank = computeBankRecon(reconOverlay);
-  return [
-    ...gates,
-    // Off-threshold subledger checks hold the close, as on the Close board.
-    { id: "subledger", label: "Subledger vs GL", left: subOff, blocking: subOff, unit: "account",
-      detail: `${subChecks.length - subOff} of ${subChecks.length} accounts tie to the GL`, owners: [] },
-    { id: "bank", label: "Bank reconciliation", left: bank.unrec, blocking: 0, unit: "account",
-      detail: `${bank.reconciled} of ${bank.total} accounts reconciled`, owners: [] },
-  ];
-}
-
-const checkState = (c) => (c.left === 0 ? "clear" : c.blocking > 0 ? "blocking" : "open");
-const STATE_RANK = { blocking: 0, open: 1, clear: 2 };
-
-function checkSummary(c) {
-  if (c.left === 0) return "Clear";
-  const base = `${plural(c.left, c.unit)} left`;
-  return c.blocking > 0 ? `${base} · ${c.blocking} blocking` : base;
-}
-
-function Owners({ owners }) {
-  if (!owners.length) return <span className="ccc-owners ccc-owners-none" aria-hidden />;
-  return (
-    <span className="ccc-owners" aria-label={`Assigned to ${owners.map((o) => o.name).join(", ")}`}>
-      {owners.slice(0, 3).map((o) => (
-        <span key={o.id} className="ccc-avatar" data-you={o.you || undefined} title={o.you ? `${o.name} (you)` : o.name}>
-          {o.initials}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function CompanyClose({ reconOverlay, userId }) {
-  const checks = useMemo(
-    () => closeChecks({ reconOverlay, userId })
-      .map((c, i) => ({ ...c, state: checkState(c), i }))
-      .sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || a.i - b.i),
-    [reconOverlay, userId],
-  );
-  const summary = useMemo(() => computeApCloseSummary(), []);
-  const clear = checks.filter((c) => c.state === "clear").length;
-  const blockingChecks = checks.filter((c) => c.blocking > 0);
-  const blocking = blockingChecks.reduce((a, c) => a + c.blocking, 0);
-  const days = closeDaysToTarget();
-  const status = closeStatus({ ready: summary.ready, daysToTarget: days });
-  const daysText = days > 0 ? `${plural(days, "day")} to go`
-    : days === 0 ? "Due today" : `${plural(Math.abs(days), "day")} late`;
-
-  return (
-    <section className="cc-sec ccc" aria-labelledby="ccc-title">
-      <header className="cc-sec-head">
-        <h2 id="ccc-title" className="cc-sec-title">Company close</h2>
-        <span className="cc-sec-period">{AP_CLOSE_PERIOD_LABEL}</span>
-        <span className="hm-task-tag" data-tone={{ ready: "ok", late: "danger", progress: "warn" }[status.key]}>{status.text}</span>
-        <NavLink to="/close" className="hm-group-open cc-sec-link">Open the close board →</NavLink>
-      </header>
-
-      <div className="ccc-grid">
-        {/* The answer: how many checks are clear, what holds the close, when. */}
-        <div className="ccc-lead">
-          <p className="ccc-big">
-            <strong>{clear}</strong> of {checks.length} checks clear
-          </p>
-          <div className="ccc-bar" role="img" aria-label={`${clear} of ${checks.length} close checks clear`}>
-            {checks.map((c) => <span key={c.id} className="ccc-bar-seg" data-state={c.state} title={`${c.label}: ${checkSummary(c)}`} />)}
-          </div>
-          <dl className="ccc-dates">
-            <div><dt>Target</dt><dd>{AP_CLOSE_TARGET_LABEL}</dd></div>
-            <div><dt>Time left</dt><dd data-late={days < 0 || undefined}>{daysText}</dd></div>
-          </dl>
-          {blocking > 0 ? (
-            <div className="ccc-callout" role="note">
-              <span className="ccc-callout-title">{plural(blocking, "item")} block the close</span>
-              <span className="ccc-callout-body">
-                {blockingChecks.map((c) => `${c.blocking} in ${c.label}`).join(" · ")}
-              </span>
-            </div>
-          ) : (
-            <div className="ccc-callout" data-tone="ok" role="note">
-              <span className="ccc-callout-title">Nothing blocks the close</span>
-              <span className="ccc-callout-body">Open items left won't stop it.</span>
-            </div>
-          )}
-        </div>
-
-        {/* The breakdown: one row per check, blocking first. Rows don't link
-            yet; drill-down into the close board is a later step (12 Dec). */}
-        <ul className="ccc-list" aria-label="Close checks">
-          {checks.map((c) => (
-            <li key={c.id} className="ccc-row" data-state={c.state}>
-              <span className="ccc-dot" aria-hidden />
-              <span className="ccc-row-body">
-                <span className="ccc-row-lbl">{c.label}</span>
-                {c.detail && <span className="ccc-row-detail">{c.detail}</span>}
-              </span>
-              <span className="ccc-row-state">{checkSummary(c)}</span>
-              <Owners owners={c.owners} />
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
   );
 }
 
@@ -275,27 +132,24 @@ function YourTasks({ hub, mine, navigate }) {
 
   return (
     <section className="cc-sec" aria-labelledby="cct-title">
-      <header className="cc-sec-head">
-        <h2 id="cct-title" className="cc-sec-title">Your tasks</h2>
+      {/* One toolbar: whose tasks on the left, urgency filter on the right.
+          The page is only tasks, so the section title is for screen readers. */}
+      <h2 id="cct-title" className="cc-vh">Your tasks</h2>
+      <div className="cc-toolbar">
         <div className="cc-tabs" role="tablist" aria-label="Whose tasks">
-          <button type="button" role="tab" aria-selected={view === "queue"} className="cc-tab" onClick={() => pick("queue")}>
+          <button type="button" role="tab" aria-selected={view === "queue"} className="cc-tab" onClick={() => pick("queue")}
+            title="Everything your role can act on, most urgent first">
             My queue <span className="cc-tab-count">{hub.tasks.length}</span>
           </button>
-          <button type="button" role="tab" aria-selected={view === "mine"} className="cc-tab" onClick={() => pick("mine")}>
+          <button type="button" role="tab" aria-selected={view === "mine"} className="cc-tab" onClick={() => pick("mine")}
+            title={`${AP_CLOSE_PERIOD_LABEL} close items with your name on them`}>
             Assigned to me <span className="cc-tab-count">{mine.length}</span>
           </button>
         </div>
-      </header>
-
-      <p className="cc-sec-note">
-        {view === "queue"
-          ? "Everything your role can act on, most urgent first. Each row opens the list in its module."
-          : `Close items with your name on them for ${AP_CLOSE_PERIOD_LABEL}, blocking first.`}
-      </p>
-
-      {view === "queue" && hub.tasks.length > 0 && (
-        <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
-      )}
+        {view === "queue" && hub.tasks.length > 0 && (
+          <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
+        )}
+      </div>
 
       {list.length === 0 ? (
         view === "queue"
@@ -326,13 +180,12 @@ function YourTasks({ hub, mine, navigate }) {
               onOpen={() => navigate(t.gate === "accr" ? "/close" : GATE_ACTION[t.gate].route(t))}
             />
           )))}
+          {list.length > TOP_N && (
+            <button type="button" className="cc-more" onClick={() => setShowAll((v) => !v)}>
+              {hidden > 0 ? `Show ${hidden} more` : "Show fewer"}
+            </button>
+          )}
         </div>
-      )}
-
-      {list.length > TOP_N && (
-        <button type="button" className="cc-more" onClick={() => setShowAll((v) => !v)}>
-          {hidden > 0 ? `Show all ${list.length}` : "Show fewer"}
-        </button>
       )}
     </section>
   );
@@ -381,14 +234,11 @@ export default function CommandCenterPage() {
             <h1 className="cc-head-title">Welcome back, {firstName}</h1>
             <span className="cc-head-meta">
               {primaryRoleLabel(user.roleKeys)}
-              <span className="ccc-sep" aria-hidden>·</span>
+              <span className="cc-sep" aria-hidden>·</span>
               As of {formatDateEn(TODAY)}
             </span>
           </header>
 
-          {/* Entity view — the company's close, the same for everyone. */}
-          <CompanyClose reconOverlay={reconOverlay} userId={user.id} />
-          {/* Individual view — this person's own work. */}
           <YourTasks hub={taskHub} mine={mine} navigate={navigate} />
         </div>
       </div>
