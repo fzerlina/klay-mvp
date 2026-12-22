@@ -46,7 +46,7 @@ function billsTasks(ctx) {
   const canDraft = hasCapability("ap.transact");   // AP Staff owns the data
   const canApprove = hasCapability("ap.approve");  // Finance Manager
   const canPost = hasCapability("ap.post");         // CFO + FM
-  const g = { group: "bills", groupLabel: "Bills", groupTo: "/bills" };
+  const g = { group: "bills", groupLabel: "Bills", groupTo: "/bills", unit: "bill" };
   const out = [];
 
   const reviewList = bills.filter((b) => workflowStatus(b) === "PENDING_REVIEW");
@@ -77,7 +77,7 @@ function billsTasks(ctx) {
   }
   if (canDraft && returnedList.length) {
     out.push({ ...g, id: "bills:returned", label: "Fix returned bills", count: returnedList.length,
-      amount: sum(returnedList, (b) => b.total), sub: "Returned by FM — needs correction",
+      amount: sum(returnedList, (b) => b.total), sub: "Sent back for correction",
       tag: { text: "returned", tone: "danger" }, severity: "blocking", to: "/bills?card=returned", cta: "Fix" });
   }
   if (canPost && readyList.length) {
@@ -99,7 +99,7 @@ function paymentTasks(ctx) {
   const { agingLines, requestStatusOf, hasCapability, payments = {} } = ctx;
   const payMode = payModeFor(hasCapability);
   if (payMode === "view") return [];
-  const g = { group: "payments", groupLabel: "Payments", groupTo: "/payments" };
+  const g = { group: "payments", groupLabel: "Payments", groupTo: "/payments", unit: "payment" };
   const out = [];
 
   const queue = agingLines.filter(isDecisionQueueRow);
@@ -146,7 +146,7 @@ function paymentTasks(ctx) {
 function invoiceTasks(ctx) {
   const { invoices, hasCapability } = ctx;
   if (!hasCapability("ar.transact")) return [];
-  const g = { group: "invoices", groupLabel: "Invoices", groupTo: "/invoices" };
+  const g = { group: "invoices", groupLabel: "Invoices", groupTo: "/invoices", unit: "invoice" };
   const out = [];
   const tk = todayKey();
 
@@ -171,7 +171,7 @@ function invoiceTasks(ctx) {
 function journalTasks(ctx) {
   const { entries, hasCapability } = ctx;
   if (!hasCapability("gl.post") && !hasCapability("gl.approve")) return [];
-  const g = { group: "journals", groupLabel: "Journal Entry", groupTo: "/journal-entry" };
+  const g = { group: "journals", groupLabel: "Journal Entry", groupTo: "/journal-entry", unit: "journal" };
   const drafts = entries.filter((e) => e.status === "draft" || e.status === "pending");
   if (!drafts.length) return [];
   const amt = sum(drafts, (e) => sum(e.lines || [], (l) => l.debit));
@@ -184,7 +184,7 @@ function journalTasks(ctx) {
 function bankTasks(ctx) {
   const { hasCapability, reconOverlay } = ctx;
   if (!hasCapability("bank.reconcile")) return [];
-  const g = { group: "bank", groupLabel: "Bank Reconciliation", groupTo: "/bank-reconciliation" };
+  const g = { group: "bank", groupLabel: "Bank Reconciliation", groupTo: "/bank-reconciliation", unit: "line" };
   const recon = computeBankRecon(reconOverlay);
   // Every statement line waits for a person — suggestions included.
   const lines = sum(recon.rows, (r) => r.toReconcile || 0);
@@ -197,20 +197,24 @@ function bankTasks(ctx) {
 }
 
 // Month-End Close — blockers holding the period (close owners: approve/post).
-function closeTasks(ctx) {
+// Not in TASK_PROVIDERS while the close card is on Command Center (22 Dec
+// 2026); exported so it can come back if the card goes.
+export function closeTasks(ctx) {
   const { hasCapability } = ctx;
   const isOwner = hasCapability("ap.approve") || hasCapability("ap.post");
   if (!isOwner) return [];
   const s = computeApCloseSummary();
   if (!s.blockerCount) return [];
-  const g = { group: "close", groupLabel: "Month-End Close", groupTo: "/close" };
+  const g = { group: "close", groupLabel: "Month-End Close", groupTo: "/close", unit: "blocker" };
   return [{ ...g, id: "close:blockers", label: "Clear close blockers", count: s.blockerCount,
-    amount: null, sub: `Blocking the ${s.periodLabel || "current"} close`,
-    tag: { text: "blocking close", tone: "danger" }, severity: "blocking", to: "/close", cta: "Resolve" }];
+    amount: null, sub: `Holding the ${s.periodLabel || "current"} close`,
+    tag: null, severity: "blocking", to: "/close", cta: "Resolve" }];
 }
 
 export const TASK_PROVIDERS = [
-  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks, closeTasks,
+  // closeTasks is off: the close card on Command Center shows the blockers
+  // (22 Dec 2026). Kept for when that card is not on the page.
+  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks,
 ];
 
 // Run every provider against the assembled ctx and roll the results up into the

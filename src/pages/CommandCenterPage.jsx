@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, NavLink, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useBills } from "../state/BillsContext";
@@ -7,169 +7,230 @@ import { useInvoices } from "../state/InvoicesContext";
 import { useJournalEntries } from "../state/JournalEntriesContext";
 import { usePayments } from "../state/PaymentsContext";
 import { useClosePeriod } from "../state/ClosePeriodContext";
-import { ROLES } from "../data/seed/roles";
 import { buildAgingLines } from "../lib/apAging";
 import { computeHomeTasks } from "../lib/homeTasks";
-import { computeHomeInsights } from "../lib/homeInsights";
-import { formatRupiah, formatDateEn } from "../lib/format";
+import { formatRupiahShort } from "../lib/format";
 import { TODAY } from "../lib/clock";
-import { periodPresets } from "../lib/reportPeriods";
-import { summarizeImpact, fmtHours, fmtRpShort } from "../lib/klayImpact";
+import {
+  AP_CLOSE_PERIOD_LABEL,
+  AP_CLOSE_TARGET_LABEL,
+  computeGates,
+  computeApCloseSummary,
+  computeReconciliation,
+  computeBankRecon,
+  closeStatus,
+  closeDaysToTarget,
+} from "../data/seed/apClose";
 import "./home.css";
-import "./klay-impact.css";
-import "./insights.css";
+import "./command-center.css";
 import "./modules.css";
 
-const SEV_META = {
-  blocking: { label: "Blocking", tone: "danger" },
-  action:   { label: "Needs action", tone: "action" },
-  advisory: { label: "Advisory", tone: "advisory" },
-};
+// Command Center — the landing page (22 Dec 2026):
+//   • Close progress — one card: status, target, a progress bar and a plain
+//     list of what's left. The same for everyone.
+//   • Your tasks — one ranked list of everything the role can act on
+//     (homeTasks.js). "Assigned to me" was removed 22 Dec 2026.
+// Layout from the benchmark in docs/research/command-center.
 
-function primaryRoleLabel(roleKeys = []) {
-  const names = roleKeys.map((k) => ROLES.find((r) => r.key === k)?.name || k);
-  if (names.length === 0) return "No role";
-  if (names.length === 1) return names[0];
-  return `${names[0]} +${names.length - 1}`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ── Close progress ────────────────────────────────────────────────────────
+// Six checks, each said in plain words: what's left, or that it's done.
+// Blocking checks first, done checks last.
+function closeChecks(reconOverlay) {
+  const byId = Object.fromEntries(computeGates().map((g) => [g.id, g]));
+  const recon = computeReconciliation();
+  const subOff = [recon.a, recon.b].filter((x) => !x.withinThreshold).length;
+  const bank = computeBankRecon(reconOverlay);
+  const g = (id) => ({ left: byId[id]?.openCount || 0, blocking: byId[id]?.blockerCount || 0 });
+  return [
+    { id: "bills", ...g("bills"), todo: (n) => `${plural(n, "bill")} to post`, done: "All bills posted" },
+    { id: "exc", ...g("exc"), todo: (n) => `${plural(n, "exception")} to resolve`, done: "No open exceptions" },
+    { id: "lock", ...g("lock"), todo: (n) => `${plural(n, "bill")} in a locked period`, done: "No bills in a locked period" },
+    // Accruals are left out while the Close module is off (22 Dec 2026): their
+    // only review screen is the close board.
+    { id: "bank", left: bank.unrec, blocking: 0, todo: (n) => `${plural(n, "bank account")} to reconcile`, done: "Bank accounts reconciled" },
+    { id: "sub", left: subOff, blocking: subOff, todo: (n) => `${plural(n, "subledger")} not tying to the GL`, done: "Subledger ties to the GL" },
+  ];
 }
 
-function SparkleIcon({ size = 12 }) {
+function CloseProgress({ reconOverlay }) {
+  const checks = useMemo(() => {
+    const rank = (c) => (c.left === 0 ? 2 : c.blocking > 0 ? 0 : 1);
+    return closeChecks(reconOverlay)
+      .map((c, i) => ({ ...c, i }))
+      .sort((a, b) => rank(a) - rank(b) || a.i - b.i);
+  }, [reconOverlay]);
+  const summary = useMemo(() => computeApCloseSummary(), []);
+  const done = checks.filter((c) => c.left === 0).length;
+  const days = closeDaysToTarget();
+  const status = closeStatus({ ready: summary.ready, daysToTarget: days });
+  const when = days > 0 ? `${plural(days, "day")} left` : days === 0 ? "due today" : `${plural(Math.abs(days), "day")} late`;
+  const pct = Math.round((done / checks.length) * 100);
+
   return (
-    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M7 1.5l1.3 3.2L11.5 6l-3.2 1L7 10l-1.3-3L2.5 6l3.2-1.3L7 1.5z" />
-      <path d="M11.5 9.5l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5.5-1.2z" />
+    <section className="cp" aria-labelledby="cp-title">
+      <header className="cp-head">
+        <h2 id="cp-title" className="cp-title">{AP_CLOSE_PERIOD_LABEL} close</h2>
+        <span className="hm-task-tag" data-tone={{ ready: "ok", late: "danger", progress: "warn" }[status.key]}>{status.text}</span>
+        <span className="cp-when">
+          Target {AP_CLOSE_TARGET_LABEL} · <span data-late={days < 0 || undefined}>{when}</span>
+        </span>
+      </header>
+
+      <div className="cp-progress">
+        <div className="cp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={checks.length} aria-valuenow={done}
+          aria-label={`${done} of ${checks.length} checks done`}>
+          <span className="cp-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <span className="cp-count"><strong>{done} of {checks.length}</strong> checks done</span>
+      </div>
+
+      <ul className="cp-list">
+        {checks.map((c) => (
+          <li key={c.id} className="cp-item" data-state={c.left === 0 ? "done" : c.blocking > 0 ? "blocking" : "open"}>
+            <span className="cp-mark" aria-hidden>{c.left === 0 ? "✓" : ""}</span>
+            <span className="cp-text">{c.left === 0 ? c.done : c.todo(c.left)}</span>
+            {c.left > 0 && c.blocking > 0 && <span className="cp-flag">Blocks close</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+
+function Chevron() {
+  return (
+    <svg className="cc-row-chev" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 3.5L10.5 8 6 12.5" />
     </svg>
   );
 }
 
-function TaskCard({ task, onOpen }) {
+// ── Your tasks ────────────────────────────────────────────────────────────
+const SEV = {
+  blocking: { label: "Blocking", tone: "danger" },
+  action: { label: "Needs action", tone: "warn" },
+  advisory: { label: "Advisory", tone: "neutral" },
+};
+const TOP_N = 6;
+
+function TaskRow({ count, unit, label, module, sub, amount, severity, onOpen }) {
   return (
-    <button type="button" className="hm-task" data-sev={task.severity} onClick={onOpen}>
-      <span className="hm-task-rail" aria-hidden />
-      <span className="hm-task-count">{task.count}</span>
-      <span className="hm-task-body">
-        <span className="hm-task-lbl-row">
-          <span className="hm-task-lbl">{task.label}</span>
-          {task.tag && <span className="hm-task-tag" data-tone={task.tag.tone}>{task.tag.text}</span>}
+    <button type="button" className="cc-row" data-sev={severity} onClick={onOpen}>
+      <span className="cc-row-rail" aria-hidden />
+      <span className="cc-row-count">
+        <span className="cc-row-num">{count}</span>
+        <span className="cc-row-unit">{unit}{count === 1 ? "" : "s"}</span>
+      </span>
+      <span className="cc-row-body">
+        <span className="cc-row-lbl-line">
+          <span className="cc-row-lbl">{label}</span>
+          {severity === "blocking" && <span className="hm-task-tag" data-tone="danger">Blocking</span>}
         </span>
-        <span className="hm-task-sub">{task.sub}</span>
+        <span className="cc-row-sub">
+          <span className="cc-row-module">{module}</span>
+          {sub && <><span className="cc-row-sep" aria-hidden>·</span>{sub}</>}
+        </span>
       </span>
-      <span className="hm-task-tail">
-        {task.amount ? <span className="hm-task-amt">{formatRupiah(task.amount)}</span> : null}
-        <span className="hm-task-cta">{task.cta} →</span>
-      </span>
+      <span className="cc-row-amt">{amount ? formatRupiahShort(amount) : ""}</span>
+      <Chevron />
     </button>
   );
 }
 
-function InsightCard({ insight, onOpen }) {
+function Chips({ value, onChange, options }) {
   return (
-    <button type="button" className="ins-card" data-tone={insight.tone} onClick={onOpen}>
-      <span className="ins-rail" aria-hidden />
-      <span className="ins-head">
-        <span className="ins-headline">{insight.headline}</span>
-        <span className="ins-label">{insight.label}</span>
-      </span>
-      <span className="ins-detail">{insight.detail}</span>
-      <span className="ins-cta">{insight.cta} →</span>
-    </button>
-  );
-}
-
-// ── Your Tasks panel — work to do, role-scoped (from homeTasks.js) ──────────
-function TasksPanel({ hub, navigate }) {
-  const { bySeverity, groups } = hub;
-  return (
-    <>
-      {/* Severity strip — quantifies the workload by urgency. */}
-      <div className="hm-sev-strip">
-        {["blocking", "action", "advisory"].map((k) => (
-          <div key={k} className="hm-sev-cell" data-tone={SEV_META[k].tone} data-empty={bySeverity[k] === 0}>
-            <span className="hm-sev-dot" aria-hidden />
-            <span className="hm-sev-num">{bySeverity[k]}</span>
-            <span className="hm-sev-lbl">{SEV_META[k].label}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="hm-body">
-        {groups.length === 0 ? (
-          <div className="hm-empty">
-            <div className="hm-empty-ico" aria-hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
-            </div>
-            <div className="hm-empty-title">All clear</div>
-            <div className="hm-empty-sub">No open tasks for your role. New work across Bills, Invoices, the ledger, and close will surface here automatically.</div>
-          </div>
-        ) : (
-          groups.map((g) => {
-            const gItems = g.tasks.reduce((a, t) => a + t.count, 0);
-            return (
-              <section key={g.key} className="hm-group">
-                <header className="hm-group-head">
-                  <span className="hm-group-title">{g.label}</span>
-                  <span className="hm-group-count">{gItems}</span>
-                  <NavLink to={g.to} className="hm-group-open">Open {g.label} →</NavLink>
-                </header>
-                <div className="hm-tasklist">
-                  {g.tasks.map((t) => (
-                    <TaskCard key={t.id} task={t} onOpen={() => navigate(t.to)} />
-                  ))}
-                </div>
-              </section>
-            );
-          })
-        )}
-      </div>
-    </>
-  );
-}
-
-// ── Insights panel — what the data shows, links back to the ledger ──────────
-function InsightsPanel({ hub, navigate }) {
-  const { groups } = hub;
-  return (
-    <div className="hm-body">
-      {groups.length === 0 ? (
-        <div className="hm-empty">
-          <div className="hm-empty-ico" aria-hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" />
-            </svg>
-          </div>
-          <div className="hm-empty-title">Nothing to surface yet</div>
-          <div className="hm-empty-sub">Analytics for the modules you can access will appear here as their data grows.</div>
-        </div>
-      ) : (
-        groups.map((g) => (
-          <section key={g.key} className="hm-group">
-            <header className="hm-group-head">
-              <span className="hm-group-title">{g.label}</span>
-              <span className="hm-group-count">{g.insights.length}</span>
-              <NavLink to={g.to} className="hm-group-open">Open {g.label} →</NavLink>
-            </header>
-            <div className="ins-grid">
-              {g.insights.map((i) => (
-                <InsightCard key={i.id} insight={i} onOpen={() => navigate(i.to)} />
-              ))}
-            </div>
-          </section>
-        ))
-      )}
+    <div className="cc-chips" role="group" aria-label="Filter by urgency">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          className="cc-chip"
+          aria-pressed={value === o.key}
+          onClick={() => onChange(o.key)}
+        >
+          {o.label}
+          <span className="cc-chip-count">{o.count}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
-// Command Center — the single work-hub landing (MoM 2026-07-10). Merges the two
-// capability-scoped registries into one page with a tab per lens:
-//   • Your Tasks (homeTasks.js)  — the work to DO, ranked by severity.
-//   • Insights   (homeInsights.js) — what the data SHOWS, links into the ledger.
-// Distinct from the /close "Close Command Center", which is the period-close board.
+function EmptyState({ title, sub }) {
+  return (
+    <div className="hm-empty cc-empty">
+      <div className="hm-empty-ico" aria-hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      </div>
+      <div className="hm-empty-title">{title}</div>
+      <div className="hm-empty-sub">{sub}</div>
+    </div>
+  );
+}
+
+function YourTasks({ hub, navigate }) {
+  const [sev, setSev] = useState("all");
+  const [showAll, setShowAll] = useState(false);
+
+  const list = sev === "all" ? hub.tasks : hub.tasks.filter((t) => t.severity === sev);
+  const shown = showAll ? list : list.slice(0, TOP_N);
+  const hidden = list.length - shown.length;
+
+  const chipOptions = [
+    { key: "all", label: "All", count: hub.tasks.length },
+    ...["blocking", "action", "advisory"]
+      .filter((k) => hub.bySeverity[k] > 0)
+      .map((k) => ({ key: k, label: SEV[k].label, count: hub.bySeverity[k] })),
+  ];
+
+  return (
+    <section className="cc-sec" aria-labelledby="cct-title">
+      {/* One list: everything this role can act on, most urgent first. */}
+      <header className="cc-sec-head">
+        <h2 id="cct-title" className="cc-sec-title">Your tasks</h2>
+        <span className="cc-count">{hub.tasks.length}</span>
+      </header>
+
+      {hub.tasks.length > 0 && (
+        <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
+      )}
+
+      {list.length === 0 ? (
+        <EmptyState title="All caught up" sub="Nothing waits on your role right now. New work from Bills, Invoices, Payments and the ledger shows up here." />
+      ) : (
+        <div className="cc-list">
+          {shown.map((t) => (
+            <TaskRow
+              key={t.id}
+              count={t.count}
+              unit={t.unit || "item"}
+              label={t.label}
+              module={t.groupLabel}
+              sub={t.sub}
+              amount={t.amount}
+              severity={t.severity}
+              onOpen={() => navigate(t.to)}
+            />
+          ))}
+          {list.length > TOP_N && (
+            <button type="button" className="cc-more" onClick={() => setShowAll((v) => !v)}>
+              {hidden > 0 ? `Show ${hidden} more` : "Show fewer"}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function CommandCenterPage() {
   const navigate = useNavigate();
-  const { user, hasCapability, can } = useCurrentUser();
+  const { user, hasCapability } = useCurrentUser();
   const { bills } = useBills();
   const { invoices } = useInvoices();
   const { entries } = useJournalEntries();
@@ -191,80 +252,20 @@ export default function CommandCenterPage() {
     }),
     [bills, invoices, entries, agingLines, requestStatusOf, payments, closedThrough, autoAssignLateBills, hasCapability, reconOverlay],
   );
-  const insightHub = useMemo(
-    () => computeHomeInsights({ agingLines, invoices, can }),
-    [agingLines, invoices, can],
-  );
-  // Klay Impact, year to date — the day-1 proof of value (Michael, 16 Nov 2026).
-  // The report offers YTD and since inception only (18 Nov), so the strip uses YTD.
-  const impact = useMemo(() => {
-    const p = periodPresets().find((x) => x.key === "ytd");
-    return summarizeImpact(p);
-  }, []);
-
-  // Tab lens — defaults to Your Tasks. The retired /insights route redirects
-  // here with ?tab=insights so its deep-links land on the right lens. We leave
-  // the param in the URL (shareable, and survives the dev StrictMode remount).
-  const [params] = useSearchParams();
-  const [tab, setTab] = useState(params.get("tab") === "insights" ? "insights" : "tasks");
 
   const firstName = (user.name || "").trim().split(/\s+/)[0] || "there";
-  const roleLabel = primaryRoleLabel(user.roleKeys);
-  const { taskCount, groupCount, bySeverity } = taskHub;
-  const insightCount = insightHub.count;
-  const s = (n) => (n === 1 ? "" : "s");
-
-  const lede = tab === "tasks"
-    ? (taskCount > 0
-        ? <>You have <strong>{taskCount}</strong> open task{s(taskCount)} across <strong>{groupCount}</strong> area{s(groupCount)}.{bySeverity.blocking > 0 ? " Start with anything marked blocking." : ""}</>
-        : <>You're all caught up — nothing needs your attention right now.</>)
-    : (insightCount > 0
-        ? <>What the data shows right now — <strong>{insightCount}</strong> insight{s(insightCount)} across <strong>{insightHub.groupCount}</strong> area{s(insightHub.groupCount)}. Each links back into the ledger.</>
-        : <>No insights surfaced for your role right now. As Bills, Invoices, and the ledger fill up, patterns appear here.</>);
 
   return (
     <div className="lg-page">
       <div className="lg-scroll-container">
-        {/* ── Editorial header ─────────────────────────────────────────── */}
-        <div className="lg-head hm-head">
-          <div className="hm-head-top">
-            <div className="hm-head-id">
-              <div className="hm-eyebrow"><SparkleIcon /> {roleLabel} · {formatDateEn(TODAY.toISOString().slice(0, 10))}</div>
-              <h1 className="lg-title">Welcome back, {firstName}</h1>
-              <p className="hm-lede">{lede}</p>
-            </div>
-            <div className="hm-head-tally" aria-hidden={(tab === "tasks" ? taskCount : insightCount) === 0}>
-              <span className="hm-tally-num">{tab === "tasks" ? taskCount : insightCount}</span>
-              <span className="hm-tally-lbl">{tab === "tasks" ? `open task${s(taskCount)}` : `insight${s(insightCount)}`}</span>
-            </div>
-          </div>
+        <div className="hm-body cc-dash">
+          <header className="cc-head">
+            <h1 className="cc-head-title">Welcome back, {firstName}</h1>
+          </header>
 
-          {can("reports") && (
-            <button type="button" className="ki-home" onClick={() => navigate("/reports/klay-impact?period=ytd")}>
-              <span className="ki-home-lbl">Klay this year</span>
-              <span className="ki-home-stat"><strong>≈ {fmtHours(impact.totalMinutes)}</strong> saved</span>
-              <span className="ki-home-sep">·</span>
-              <span className="ki-home-stat"><strong>{fmtRpShort(impact.guardedValue)}</strong> guarded</span>
-              <span className="ki-home-go">See impact →</span>
-            </button>
-          )}
-
-          {/* Lens tabs — Your Tasks (work to do) vs Insights (what the data shows). */}
-          <div className="cc-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === "tasks"} className={`cc-tab${tab === "tasks" ? " active" : ""}`} onClick={() => setTab("tasks")}>
-              Your Tasks
-              <span className="cc-tab-count">{taskCount}</span>
-            </button>
-            <button role="tab" aria-selected={tab === "insights"} className={`cc-tab${tab === "insights" ? " active" : ""}`} onClick={() => setTab("insights")}>
-              Insights
-              <span className="cc-tab-count">{insightCount}</span>
-            </button>
-          </div>
+          <CloseProgress reconOverlay={reconOverlay} />
+          <YourTasks hub={taskHub} navigate={navigate} />
         </div>
-
-        {tab === "tasks"
-          ? <TasksPanel hub={taskHub} navigate={navigate} />
-          : <InsightsPanel hub={insightHub} navigate={navigate} />}
       </div>
     </div>
   );

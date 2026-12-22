@@ -15,7 +15,10 @@
 // They are chosen to span the bank-reconciliation axis (lib/bankRecon.js) and
 // its three different reasons for "not yet", plus the withholding case:
 //
-//   BILL009  transfer, 8 Apr    within the BCA Operating statement   → Reconciled
+//   BILL009  transfer, 8 Apr    within the BCA Operating statement   → Reconciled,
+//                               and recorded from the statement without an
+//                               approval (Quick draft), so payment approvers
+//                               get a "Paid without approval" task
 //   BILL015  transfer, 21 Apr   past the Mandiri Operating cut-off   → Not yet
 //   BILL022  giro                reaches the statement when it clears → Not yet
 //   BILL068  transfer, 14 Apr   within the BCA Operating statement   → Reconciled,
@@ -28,7 +31,7 @@ import { defaultBreakdown } from "../../lib/paymentBreakdown";
 import { paymentJournalLines } from "../../lib/paymentJournal";
 
 const PLAN = {
-  BILL009: { at: "2025-04-08", by: "Dewi Anggraini", method: "bank", sourceAccountId: "bca-op",     rail: "BI_FAST", je: "JE-2025-0301" },
+  BILL009: { at: "2025-04-08", by: "Dewi Anggraini", method: "bank", sourceAccountId: "bca-op",     rail: "BI_FAST", je: "JE-2025-0301", unapproved: true },
   BILL015: { at: "2025-04-21", by: "Dewi Anggraini", method: "bank", sourceAccountId: "mandiri-op", rail: "SKNBI",   je: "JE-2025-0302" },
   BILL022: { at: "2025-04-16", by: "Dewi Anggraini", method: "giro", sourceAccountId: "bni-op", giroNumber: "GR-448120", je: "JE-2025-0303" },
   BILL068: { at: "2025-04-14", by: "Dewi Anggraini", method: "bank", sourceAccountId: "bca-op",     rail: "RTGS",    je: "JE-2025-0304" },
@@ -55,7 +58,7 @@ function build() {
       { method: plan.method, sourceAccountId: plan.sourceAccountId, giroNumber: plan.giroNumber || "", rail: plan.rail || "" },
     );
 
-    history[id] = [{ at: plan.at, by: plan.by, breakdown, cleared, je_number: plan.je }];
+    history[id] = [{ at: plan.at, by: plan.by, breakdown, cleared, je_number: plan.je, ...(plan.unapproved ? { unapproved: true } : {}) }];
 
     const { lines } = paymentJournalLines(breakdown, { vendorName: bill.vendorName });
     jes.push({
