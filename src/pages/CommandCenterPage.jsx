@@ -13,10 +13,7 @@ import { formatRupiahShort } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import {
   AP_CLOSE_PERIOD_LABEL,
-  AP_CLOSE_RECORDS,
   AP_CLOSE_TARGET_LABEL,
-  GATE_ACTION,
-  GATE_BY_ID,
   computeGates,
   computeApCloseSummary,
   computeReconciliation,
@@ -31,8 +28,8 @@ import "./modules.css";
 // Command Center — the landing page (22 Dec 2026):
 //   • Close progress — one card: status, target, a progress bar and a plain
 //     list of what's left. The same for everyone.
-//   • Your tasks — My queue (everything the role can act on, homeTasks.js)
-//     and Assigned to me (close items with the person's name on them).
+//   • Your tasks — one ranked list of everything the role can act on
+//     (homeTasks.js). "Assigned to me" was removed 22 Dec 2026.
 // Layout from the benchmark in docs/research/command-center.
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -120,14 +117,12 @@ const TOP_N = 6;
 
 function TaskRow({ count, unit, label, module, sub, amount, severity, onOpen }) {
   return (
-    <button type="button" className="cc-row" data-sev={severity} data-nocount={count == null || undefined} onClick={onOpen}>
+    <button type="button" className="cc-row" data-sev={severity} onClick={onOpen}>
       <span className="cc-row-rail" aria-hidden />
-      {count != null && (
-        <span className="cc-row-count">
-          <span className="cc-row-num">{count}</span>
-          <span className="cc-row-unit">{unit}{count === 1 ? "" : "s"}</span>
-        </span>
-      )}
+      <span className="cc-row-count">
+        <span className="cc-row-num">{count}</span>
+        <span className="cc-row-unit">{unit}{count === 1 ? "" : "s"}</span>
+      </span>
       <span className="cc-row-body">
         <span className="cc-row-lbl-line">
           <span className="cc-row-lbl">{label}</span>
@@ -177,13 +172,11 @@ function EmptyState({ title, sub }) {
   );
 }
 
-function YourTasks({ hub, mine, navigate }) {
-  const [view, setView] = useState("queue");
+function YourTasks({ hub, navigate }) {
   const [sev, setSev] = useState("all");
   const [showAll, setShowAll] = useState(false);
 
-  const queue = sev === "all" ? hub.tasks : hub.tasks.filter((t) => t.severity === sev);
-  const list = view === "queue" ? queue : mine;
+  const list = sev === "all" ? hub.tasks : hub.tasks.filter((t) => t.severity === sev);
   const shown = showAll ? list : list.slice(0, TOP_N);
   const hidden = list.length - shown.length;
 
@@ -194,37 +187,23 @@ function YourTasks({ hub, mine, navigate }) {
       .map((k) => ({ key: k, label: SEV[k].label, count: hub.bySeverity[k] })),
   ];
 
-  const pick = (v) => { setView(v); setShowAll(false); };
-
   return (
     <section className="cc-sec" aria-labelledby="cct-title">
-      {/* The page is only tasks, so the section title is for screen readers. */}
-      <h2 id="cct-title" className="cc-vh">Your tasks</h2>
-      <div className="cc-tabs" role="tablist" aria-label="Whose tasks">
-        <button type="button" role="tab" id="cct-tab-queue" aria-controls="cct-panel" aria-selected={view === "queue"} className="cc-tab" onClick={() => pick("queue")}
-          title="Everything your role can act on, most urgent first">
-          My queue <span className="cc-tab-count">{hub.tasks.length}</span>
-        </button>
-        <button type="button" role="tab" id="cct-tab-mine" aria-controls="cct-panel" aria-selected={view === "mine"} className="cc-tab" onClick={() => pick("mine")}
-          title={`${AP_CLOSE_PERIOD_LABEL} close items with your name on them`}>
-          Assigned to me <span className="cc-tab-count">{mine.length}</span>
-        </button>
-      </div>
+      {/* One list: everything this role can act on, most urgent first. */}
+      <header className="cc-sec-head">
+        <h2 id="cct-title" className="cc-sec-title">Your tasks</h2>
+        <span className="cc-count">{hub.tasks.length}</span>
+      </header>
 
-      {/* Tab content: the urgency filter belongs to My queue, so it sits
-          inside the panel, above the list. */}
-      <div className="cc-panel" role="tabpanel" id="cct-panel" aria-labelledby={view === "queue" ? "cct-tab-queue" : "cct-tab-mine"}>
-      {view === "queue" && hub.tasks.length > 0 && (
+      {hub.tasks.length > 0 && (
         <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
       )}
 
       {list.length === 0 ? (
-        view === "queue"
-          ? <EmptyState title="All caught up" sub="Nothing waits on your role right now. New work from Bills, Invoices, Payments and the ledger shows up here." />
-          : <EmptyState title="Nothing assigned to you" sub={`No ${AP_CLOSE_PERIOD_LABEL} close items have your name on them.`} />
+        <EmptyState title="All caught up" sub="Nothing waits on your role right now. New work from Bills, Invoices, Payments and the ledger shows up here." />
       ) : (
         <div className="cc-list">
-          {shown.map((t) => (view === "queue" ? (
+          {shown.map((t) => (
             <TaskRow
               key={t.id}
               count={t.count}
@@ -236,17 +215,7 @@ function YourTasks({ hub, mine, navigate }) {
               severity={t.severity}
               onOpen={() => navigate(t.to)}
             />
-          ) : (
-            <TaskRow
-              key={t.id}
-              label={`${GATE_ACTION[t.gate]?.label || "Open"} · ${t.vendor}`}
-              module={GATE_BY_ID[t.gate]?.label || "Close"}
-              sub={t.status_clause}
-              amount={t.amount}
-              severity={t.is_blocker ? "blocking" : "action"}
-              onOpen={() => navigate(GATE_ACTION[t.gate].route(t))}
-            />
-          )))}
+          ))}
           {list.length > TOP_N && (
             <button type="button" className="cc-more" onClick={() => setShowAll((v) => !v)}>
               {hidden > 0 ? `Show ${hidden} more` : "Show fewer"}
@@ -254,7 +223,6 @@ function YourTasks({ hub, mine, navigate }) {
           )}
         </div>
       )}
-      </div>
     </section>
   );
 }
@@ -284,14 +252,6 @@ export default function CommandCenterPage() {
     [bills, invoices, entries, agingLines, requestStatusOf, payments, closedThrough, autoAssignLateBills, hasCapability, reconOverlay],
   );
 
-  // The same assignment the close board's "By assignee" counts.
-  const mine = useMemo(
-    () => AP_CLOSE_RECORDS
-      .filter((r) => r.assignee?.id === user.id && !r.done)
-      .sort((a, b) => Number(b.is_blocker) - Number(a.is_blocker) || (b.amount || 0) - (a.amount || 0)),
-    [user.id],
-  );
-
   const firstName = (user.name || "").trim().split(/\s+/)[0] || "there";
 
   return (
@@ -303,7 +263,7 @@ export default function CommandCenterPage() {
           </header>
 
           <CloseProgress reconOverlay={reconOverlay} />
-          <YourTasks hub={taskHub} mine={mine} navigate={navigate} />
+          <YourTasks hub={taskHub} navigate={navigate} />
         </div>
       </div>
     </div>

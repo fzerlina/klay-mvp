@@ -13,26 +13,20 @@
   color: var(--color-text-primary);
 }
 
-.cc-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-/* ── Whose tasks: underline tabs (storybook spec), rule under the row ──── */
-.cc-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--color-border-default); margin-bottom: 16px; }
-.cc-tab { margin-bottom: -1px; }
-.cc-tab {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 2px 4px 0;
-  background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
-  font-family: var(--font-sans); font-size: 14px; line-height: 22px; color: var(--color-text-secondary);
+/* ── Your tasks heading: title + count pill (same pill as the group counts) */
+.cc-sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.cc-sec-title {
+  margin: 0; font-family: var(--font-heading); font-size: 18px; line-height: 26px; font-weight: 400;
+  color: var(--color-text-primary);
 }
-.cc-tab[aria-selected="true"] { color: var(--color-brand, #B83D08); border-bottom-color: var(--color-brand, #B83D08); }
-.cc-tab-count {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 2px;
+.cc-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
   border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 700;
   color: var(--color-text-tertiary); background: var(--color-border-default);
 }
-.cc-tab[aria-selected="true"] .cc-tab-count { color: #FDF3E0; background: var(--color-brand, #B83D08); }
 
 /* ── Urgency filter chips (storybook chip) ─────────────────────────────── */
-/* Inside the My queue panel, above the list. */
+/* Under the Your tasks heading, above the list. */
 .cc-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .cc-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 4px 10px;
@@ -53,8 +47,6 @@
   background: transparent; text-align: left; cursor: pointer; font-family: var(--font-sans);
   transition: background var(--transition-fast);
 }
-/* Assigned to me rows are single records: no count column. */
-.cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 120px 16px; }
 .cc-row:first-child { border-top: none; }
 .cc-row:hover { background: var(--color-action-wash, #FBF9F6); }
 .cc-row:focus-visible { outline: 2px solid var(--color-action); outline-offset: -2px; }
@@ -90,7 +82,6 @@
 /* ── Narrow screens ────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
   .cc-row { grid-template-columns: 3px 40px minmax(0, 1fr) 16px; gap: 10px; }
-  .cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 16px; }
   .cc-row-amt { display: none; }
   .cc-row-lbl-line { flex-wrap: wrap; row-gap: 2px; }
   .cc-row-lbl, .cc-row-sub { white-space: normal; }
