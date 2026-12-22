@@ -47,7 +47,8 @@ function closeChecks(reconOverlay) {
     { id: "bills", ...g("bills"), todo: (n) => `${plural(n, "bill")} to post`, done: "All bills posted" },
     { id: "exc", ...g("exc"), todo: (n) => `${plural(n, "exception")} to resolve`, done: "No open exceptions" },
     { id: "lock", ...g("lock"), todo: (n) => `${plural(n, "bill")} in a locked period`, done: "No bills in a locked period" },
-    { id: "accr", ...g("accr"), todo: (n) => `${plural(n, "accrual")} to review`, done: "Accruals reviewed" },
+    // Accruals are left out while the Close module is off (22 Dec 2026): their
+    // only review screen is the close board.
     { id: "bank", left: bank.unrec, blocking: 0, todo: (n) => `${plural(n, "bank account")} to reconcile`, done: "Bank accounts reconciled" },
     { id: "sub", left: subOff, blocking: subOff, todo: (n) => `${plural(n, "subledger")} not tying to the GL`, done: "Subledger ties to the GL" },
   ];
