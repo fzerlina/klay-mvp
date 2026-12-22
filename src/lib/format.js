@@ -9,6 +9,19 @@ export function formatRupiah(n) {
   return "Rp " + n.toLocaleString("id-ID");
 }
 
+// Short form for scanning lists: Rp 20,6 M (miliar), Rp 516,9 jt (juta).
+// Same units as Director's Summary. Empty / zero → em-dash.
+export function formatRupiahShort(n) {
+  if (n == null || n === 0) return DASH;
+  const a = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  const f = (v) => v.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  if (a >= 1e12) return `${sign}Rp ${f(a / 1e12)} T`;
+  if (a >= 1e9) return `${sign}Rp ${f(a / 1e9)} M`;
+  if (a >= 1e6) return `${sign}Rp ${f(a / 1e6)} jt`;
+  return `${sign}Rp ${a.toLocaleString("id-ID")}`;
+}
+
 // Same, but a real zero prints as Rp 0 rather than a dash. Use this where zero
 // is a FACT rather than an absence — a stock ledger that has been replayed and
 // nets to nothing has a value of Rp 0, and collapsing that into the same dash

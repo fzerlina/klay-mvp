@@ -283,6 +283,19 @@ export function computeApCloseSummary(records = AP_CLOSE_RECORDS) {
   };
 }
 
+// Close status — one label for the period, shared by /close and Command
+// Center so the two can never disagree (22 Dec 2026). "Ready" is the same rule
+// that unlocks the Close button: no open blockers.
+export function closeDaysToTarget(asOf) {
+  return -daysSince(AP_CLOSE_TARGET_DATE, asOf);
+}
+export function closeStatus({ ready, closed = false, daysToTarget = closeDaysToTarget() } = {}) {
+  if (closed) return { key: "closed", text: "Closed" };
+  if (ready) return { key: "ready", text: "Ready to close" };
+  if (daysToTarget < 0) return { key: "late", text: "Late" };
+  return { key: "progress", text: "In progress" };
+}
+
 // Period posting completion — the top progress bar. Computed from the real bills
 // seed so it agrees with the Bills module: of the period's bills, how many are
 // committed to the GL (posted or paid).

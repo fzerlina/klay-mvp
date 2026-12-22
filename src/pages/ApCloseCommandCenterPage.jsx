@@ -20,6 +20,7 @@ import {
   computeClosedInsights,
   recordSeverity,
   formatRp,
+  closeStatus,
 } from "../data/seed/apClose";
 import { ACCRUAL_CANDIDATES } from "../data/seed/accrualCandidates";
 import { daysSince } from "../lib/clock";
@@ -545,11 +546,10 @@ export default function ApCloseCommandCenterPage() {
 
   // Header status — Status / Target close / Days to close (Dual-Entry style).
   const isClosedView = histClosed || (isCurrent && closed);
-  const status = isClosedView
-    ? { cls: "closed", text: "Closed" }
-    : summary.ready
-      ? { cls: "green", text: "Ready to close" }
-      : { cls: "amber", text: "In progress" };
+  // Shared with Command Center's Company close (closeStatus in apClose.js).
+  const STATUS_CLS = { closed: "closed", ready: "green", late: "red", progress: "amber" };
+  const shared = closeStatus({ ready: summary.ready, closed: isClosedView, daysToTarget: daysToClose });
+  const status = { cls: STATUS_CLS[shared.key], text: shared.text };
   const daysText = daysToClose > 0
     ? `${daysToClose} days`
     : daysToClose === 0 ? "Due today" : `${Math.abs(daysToClose)} days over`;

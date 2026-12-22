@@ -36,6 +36,7 @@
 .apc-status-dot{width:8px;height:8px;border-radius:50%;background:var(--sev);flex-shrink:0}
 .apc-status-green{color:var(--color-success-text)}
 .apc-status-amber{color:var(--color-warning-text)}
+.apc-status-red{color:var(--color-danger-text)}
 .apc-status-closed{color:var(--color-text-primary)}
 
 /* Period (month) switcher */

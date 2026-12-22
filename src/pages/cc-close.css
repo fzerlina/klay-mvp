@@ -1,67 +1,181 @@
-/* Command Center — one dashboard (12 Dec 2026). Two unboxed sections on the
-   page background: Company close (entity view, everyone) and Your tasks (the
-   person's own work). Company close reuses the Your tasks parts — task tag,
-   severity strip, dots and tones — so the two read as one page. */
+/* Command Center — one dashboard (rebuilt 22 Dec 2026, see
+   docs/research/command-center). Company close (entity view, everyone) above
+   Your tasks (the person's own work). Unboxed sections on the page background;
+   the lists inside them are white cards, like every table in the app. */
 
-.hm-head.lg-head { padding-bottom: 24px; }
+.cc-dash { --cc-open: #BA5A0E; max-width: 1280px; padding-top: 28px; }
 
-/* ── Section shell, shared by Company close and Your tasks ─────────────── */
-.cc-sec + .cc-sec { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--color-border-default); }
-.cc-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+/* ── Header: one line ──────────────────────────────────────────────────── */
+.cc-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 28px; }
+.cc-head-title {
+  margin: 0; font-family: var(--font-heading); font-size: 24px; line-height: 32px; font-weight: 400;
+  color: var(--color-text-primary);
+}
+.cc-head-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.ccc-sep { color: var(--color-text-disabled); }
+
+/* ── Section shell ─────────────────────────────────────────────────────── */
+.cc-sec + .cc-sec { margin-top: 40px; }
+.cc-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 .cc-sec-title {
   margin: 0; font-family: var(--font-heading); font-size: 18px; line-height: 26px; font-weight: 400;
   color: var(--color-text-primary);
 }
 .cc-sec-period { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-secondary); }
-.cc-sec-meta {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12px; line-height: 20px; color: var(--color-text-tertiary);
-}
-.cc-sec-meta strong { color: var(--color-text-primary); font-weight: 600; }
-.cc-sec-meta [data-over] { color: var(--color-danger-text); font-weight: 600; }
-/* "See close tasks →" — sits after the target date, same style as "Open Bills →". */
-.cc-sec-link { margin-left: 12px; }
-.ccc-sep { color: var(--color-text-disabled); }
+.cc-sec-link { margin-left: auto; }
+.cc-sec-note { margin: -8px 0 14px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
 
-/* Your tasks: the severity strip sits under the section title, not under a
-   white header band, so it needs its own bottom rule and spacing. */
-.cc-dash .hm-sev-strip { margin: 0 0 24px; border-bottom: 1px solid var(--color-border-default); }
-
-/* ── Company close ─────────────────────────────────────────────────────── */
-/* Status uses .hm-task-tag (the task rows' pill), which has no green tone. */
+/* The status pill reuses .hm-task-tag, which has no green tone. */
 .hm-task-tag[data-tone="ok"] { color: var(--color-success-text); background: var(--color-success-surface); }
 
-/* Summary — same type as a task row's sub line. */
-.ccc-summary { margin: 0 0 14px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
-.ccc-summary strong { color: var(--color-text-primary); font-weight: 700; }
-.ccc-summary .ccc-blocking { color: var(--color-danger-text); }
+/* ── Company close ─────────────────────────────────────────────────────── */
+.ccc-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 32px; align-items: start; }
 
-/* Category strip — mirrors .hm-sev-strip / .hm-sev-cell. */
-.ccc-cats {
+.ccc-lead { display: flex; flex-direction: column; gap: 14px; padding-top: 4px; }
+.ccc-big { margin: 0; font-size: 14px; line-height: 22px; color: var(--color-text-secondary); }
+.ccc-big strong {
+  font-family: var(--font-sans); font-size: 32px; line-height: 36px; font-weight: 600; letter-spacing: -.02em;
+  color: var(--color-text-primary); margin-right: 2px;
+}
+
+/* One segment per check, in the same order as the list. */
+.ccc-bar { display: flex; gap: 3px; height: 8px; }
+.ccc-bar-seg { flex: 1; border-radius: 999px; background: var(--color-border-default); }
+.ccc-bar-seg[data-state="clear"]    { background: var(--color-success-text); }
+.ccc-bar-seg[data-state="open"]     { background: var(--cc-open); opacity: .6; }
+.ccc-bar-seg[data-state="blocking"] { background: var(--color-danger-text); }
+
+.ccc-dates { display: flex; gap: 28px; margin: 0; }
+.ccc-dates > div { display: flex; flex-direction: column; gap: 2px; }
+.ccc-dates dt { font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: var(--color-text-tertiary); }
+.ccc-dates dd { margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; color: var(--color-text-primary); }
+.ccc-dates dd[data-late] { color: var(--color-danger-text); }
+
+.ccc-callout {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--color-danger-surface); color: var(--color-danger-text);
+}
+.ccc-callout[data-tone="ok"] { background: var(--color-success-surface); color: var(--color-success-text); }
+.ccc-callout-title { font-size: 14px; line-height: 22px; font-weight: 600; }
+.ccc-callout-body { font-size: 12px; line-height: 20px; color: var(--color-text-secondary); }
+
+.ccc-list {
   list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
-  border-top: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default);
+  background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; overflow: hidden;
 }
-.ccc-cat {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0;
-  padding: 16px 20px; border-left: 1px solid var(--color-border-default);
+.ccc-row {
+  display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 64px; align-items: center; gap: 14px;
+  padding: 11px 16px; border-top: 1px solid var(--color-border-default);
 }
-.ccc-cat:first-child { border-left: none; padding-left: 0; }
-.ccc-cat-top { display: flex; align-items: center; gap: 9px; }
-.ccc-cat[data-state="blocking"] .hm-sev-dot { background: var(--color-danger-text, #A32D2D); }
-.ccc-cat[data-state="open"]     .hm-sev-dot { background: #BA5A0E; }
-.ccc-cat[data-state="clear"]    .hm-sev-dot { background: var(--color-success-text); }
-.ccc-cat-lbl, .ccc-cat-sub { font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ccc-cat-lbl { font-weight: 500; color: var(--color-text-secondary); }
-.ccc-cat-sub { color: var(--color-text-tertiary); }
-.ccc-cat[data-state="blocking"] .ccc-cat-sub { color: var(--color-danger-text); }
-.ccc-cat[data-state="clear"]    .ccc-cat-sub { color: var(--color-success-text); }
+.ccc-row:first-child { border-top: none; }
+.ccc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cc-open); }
+.ccc-row[data-state="blocking"] .ccc-dot { background: var(--color-danger-text); }
+.ccc-row[data-state="clear"]    .ccc-dot { background: var(--color-success-text); }
+.ccc-row-body { display: flex; flex-direction: column; min-width: 0; }
+.ccc-row-lbl { font-size: 14px; line-height: 22px; font-weight: 500; color: var(--color-text-primary); }
+.ccc-row-detail { font-size: 12px; line-height: 18px; color: var(--color-text-tertiary); }
+.ccc-row-lbl, .ccc-row-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccc-row-state { font-size: 12px; line-height: 20px; color: var(--color-text-secondary); white-space: nowrap; text-align: right; }
+.ccc-row[data-state="blocking"] .ccc-row-state { color: var(--color-danger-text); font-weight: 600; }
+.ccc-row[data-state="clear"]    .ccc-row-state { color: var(--color-success-text); }
 
-@media (max-width: 960px) {
-  .ccc-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .ccc-cat:nth-child(3n+1) { border-left: none; padding-left: 0; }
-  .ccc-cat:nth-child(n+4) { border-top: 1px solid var(--color-border-default); }
-  /* Title, period, status and the link stay on one row; the target date drops below. */
-  .cc-sec-link { margin-left: auto; }
-  .cc-sec-meta { order: 1; margin-left: 0; flex-basis: 100%; }
+.ccc-owners { display: flex; justify-content: flex-end; }
+.ccc-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%; margin-left: -6px;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  color: var(--color-text-secondary); background: var(--color-surface-light);
+  border: 2px solid var(--color-surface-raised);
+}
+.ccc-avatar:first-child { margin-left: 0; }
+.ccc-avatar[data-you] { color: var(--color-action); background: var(--color-action-wash); }
+
+/* ── Your tasks: whose tasks (underline tabs, storybook spec) ──────────── */
+.cc-tabs { display: flex; gap: 16px; margin-left: 12px; align-self: flex-end; }
+.cc-tab {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 2px 4px 0;
+  background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+  font-family: var(--font-sans); font-size: 14px; line-height: 22px; color: var(--color-text-secondary);
+}
+.cc-tab[aria-selected="true"] { color: var(--color-brand, #B83D08); border-bottom-color: var(--color-brand, #B83D08); }
+.cc-tab-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 2px;
+  border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 700;
+  color: var(--color-text-tertiary); background: var(--color-border-default);
+}
+.cc-tab[aria-selected="true"] .cc-tab-count { color: #FDF3E0; background: var(--color-brand, #B83D08); }
+
+/* Urgency filter chips (storybook chip, xs-ish) */
+.cc-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.cc-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 4px 10px;
+  border-radius: 999px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised);
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-text-tertiary); cursor: pointer;
+}
+.cc-chip[aria-pressed="true"] { color: var(--color-action); background: var(--color-action-wash); border-color: var(--color-action-subtle); }
+.cc-chip-count { font-weight: 700; }
+
+/* Task rows */
+.cc-list {
+  display: flex; flex-direction: column;
+  background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; overflow: hidden;
+}
+.cc-row {
+  display: grid; grid-template-columns: 3px 60px minmax(0, 1fr) 120px 16px; align-items: center; gap: 14px;
+  padding: 12px 16px 12px 0; border: 0; border-top: 1px solid var(--color-border-default);
+  background: transparent; text-align: left; cursor: pointer; font-family: var(--font-sans);
+  transition: background var(--transition-fast);
+}
+.cc-row:first-child { border-top: none; }
+.cc-row:hover { background: var(--color-action-wash, #FBF9F6); }
+.cc-row:focus-visible { outline: 2px solid var(--color-action); outline-offset: -2px; }
+.cc-row-rail { align-self: stretch; margin: -12px 0; background: var(--cc-open); }
+.cc-row[data-sev="blocking"] .cc-row-rail { background: var(--color-danger-text); }
+.cc-row[data-sev="advisory"] .cc-row-rail { background: var(--color-border-default); }
+
+.cc-row-count { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.cc-row-num { font-family: var(--font-mono); font-size: 18px; line-height: 22px; font-weight: 700; color: var(--color-text-primary); }
+.cc-row-unit { font-size: 10px; line-height: 14px; color: var(--color-text-tertiary); }
+
+.cc-row-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-row-lbl-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cc-row-lbl { font-size: 14px; line-height: 22px; font-weight: 600; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-row-lbl-line .hm-task-tag { height: 20px; padding: 2px 8px; }
+.cc-row-sub { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-row-module { font-weight: 500; color: var(--color-text-secondary); }
+.cc-row-sep { margin: 0 6px; color: var(--color-text-disabled); }
+
+.cc-row-amt { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--color-text-secondary); text-align: right; white-space: nowrap; }
+.cc-row-chev { color: var(--color-text-tertiary); }
+.cc-row:hover .cc-row-chev { color: var(--color-action); }
+
+.cc-more {
+  margin-top: 10px; padding: 0; background: none; border: 0; cursor: pointer;
+  font-family: var(--font-sans); font-size: 12px; line-height: 20px; font-weight: 500; color: var(--color-action);
+}
+.cc-more:hover { color: var(--color-action-hover); }
+
+.cc-empty { background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px; }
+
+/* ── Narrow screens ────────────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .ccc-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}
+@media (max-width: 720px) {
+  .cc-tabs { margin-left: 0; flex-basis: 100%; }
+  .cc-sec-link { margin-left: 0; order: 1; flex-basis: 100%; }
+  .ccc-row { grid-template-columns: 8px minmax(0, 1fr); row-gap: 0; }
+  .ccc-row-state { grid-column: 2; text-align: left; }
+  .ccc-owners { display: none; }
+  .cc-row { grid-template-columns: 3px 56px minmax(0, 1fr) 16px; }
+  .cc-row-amt { display: none; }
+  .cc-row-lbl-line { flex-wrap: wrap; row-gap: 2px; }
+  .cc-row-lbl, .cc-row-sub { white-space: normal; }
+}
+
+/* Assigned to me rows are single records: no count column. */
+.cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 120px 16px; }
+@media (max-width: 720px) {
+  .cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 16px; }
 }
