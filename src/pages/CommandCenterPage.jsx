@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, NavLink } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useBills } from "../state/BillsContext";
@@ -78,7 +78,6 @@ function CloseProgress({ reconOverlay }) {
         <span className="cp-when">
           Target {AP_CLOSE_TARGET_LABEL} · <span data-late={days < 0 || undefined}>{when}</span>
         </span>
-        <NavLink to="/close" className="cp-link">Open close →</NavLink>
       </header>
 
       <div className="cp-progress">
@@ -245,7 +244,7 @@ function YourTasks({ hub, mine, navigate }) {
               sub={t.status_clause}
               amount={t.amount}
               severity={t.is_blocker ? "blocking" : "action"}
-              onOpen={() => navigate(t.gate === "accr" ? "/close" : GATE_ACTION[t.gate].route(t))}
+              onOpen={() => navigate(GATE_ACTION[t.gate].route(t))}
             />
           )))}
           {list.length > TOP_N && (

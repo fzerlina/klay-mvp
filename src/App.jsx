@@ -50,7 +50,8 @@ import AssetDetailPage from "./pages/AssetDetailPage";
 import GeneralLedgerPage from "./pages/GeneralLedgerPage";
 import TrialBalancePage from "./pages/TrialBalancePage";
 import BalanceSheetPage from "./pages/BalanceSheetPage";
-import ApCloseCommandCenterPage from "./pages/ApCloseCommandCenterPage";
+// ApCloseCommandCenterPage (/close) is off for now (22 Dec 2026): the Close
+// module is hidden and its routes land on Command Center. The page file stays.
 import BankReconciliationPage from "./pages/BankReconciliationPage";
 import NonBankReconciliationPage from "./pages/NonBankReconciliationPage";
 import BankAccountsSettingsPage from "./pages/BankAccountsSettingsPage";
@@ -207,7 +208,7 @@ export default function App() {
                 <Route path="/payments" element={<PaymentsPage />} />
                 {/* AP Aging table folded into the Cashflow Report (Reports hub). */}
                 <Route path="/ap-aging" element={<Navigate to="/reports/cashflow?tab=ap" replace />} />
-                <Route path="/ap/close" element={<Navigate to="/close" replace />} />
+                <Route path="/ap/close" element={<Navigate to="/command-center" replace />} />
                 <Route path="/invoices" element={<InvoicesPage />} />
                 <Route path="/invoices/new" element={<NewInvoiceRoute />} />
                 <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
@@ -243,7 +244,7 @@ export default function App() {
                 <Route path="/reports/cash-flow" element={<CashFlowPage />} />
                 <Route path="/reports/directors-summary" element={<DirectorsSummaryPage />} />
                 <Route path="/trial-balance" element={<TrialBalancePage />} />
-                <Route path="/close" element={<ApCloseCommandCenterPage />} />
+                <Route path="/close" element={<Navigate to="/command-center" replace />} />
                 <Route path="/bank-reconciliation" element={<BankReconciliationPage />} />
                 <Route path="/non-bank-reconciliation" element={<NonBankReconciliationPage />} />
                 <Route path="/bank-accounts" element={<Navigate to="/settings/reconciliation/bank-accounts" replace />} />

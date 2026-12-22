@@ -37,9 +37,7 @@ const I = {
 const NAV_GROUPS = [
   { label: "Overview", items: [
     { label: "Command Center", to: "/command-center", icon: I.home },
-    // Month-end close board. Open to everyone, like the Company close section on
-    // Command Center that links here; the page itself limits who can act.
-    { label: "Close", to: "/close", icon: I.close },
+    // The Close module (/close) is off for now (22 Dec 2026).
     { label: "Reports", to: "/reports", module: "reports", icon: I.reports },
   ] },
   { label: "Payables", items: [
