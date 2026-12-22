@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, NavLink } from "react-router-dom";
 import { useCurrentUser } from "../state/CurrentUserContext";
 import { useBankRecon } from "../state/BankReconContext";
 import { useBills } from "../state/BillsContext";
@@ -7,34 +7,101 @@ import { useInvoices } from "../state/InvoicesContext";
 import { useJournalEntries } from "../state/JournalEntriesContext";
 import { usePayments } from "../state/PaymentsContext";
 import { useClosePeriod } from "../state/ClosePeriodContext";
-import { ROLES } from "../data/seed/roles";
 import { buildAgingLines } from "../lib/apAging";
 import { computeHomeTasks } from "../lib/homeTasks";
-import { formatRupiahShort, formatDateEn } from "../lib/format";
+import { formatRupiahShort } from "../lib/format";
 import { TODAY } from "../lib/clock";
 import {
   AP_CLOSE_PERIOD_LABEL,
   AP_CLOSE_RECORDS,
+  AP_CLOSE_TARGET_LABEL,
   GATE_ACTION,
   GATE_BY_ID,
+  computeGates,
+  computeApCloseSummary,
+  computeReconciliation,
+  computeBankRecon,
+  closeStatus,
+  closeDaysToTarget,
 } from "../data/seed/apClose";
 import "./home.css";
 import "./command-center.css";
 import "./modules.css";
 
-// Command Center — the landing page: Your tasks only (22 Dec 2026).
-//   • My queue — everything the role can act on (homeTasks.js), ranked.
-//   • Assigned to me — close items with the person's name on them.
-// Company close (the entity view agreed with Michael on 11 Dec) is off the
-// page for now; it lived here as CompanyClose up to commit c1cd7df. Layout
-// from the benchmark in docs/research/command-center.
+// Command Center — the landing page (22 Dec 2026):
+//   • Close progress — one card: status, target, a progress bar and a plain
+//     list of what's left. The same for everyone.
+//   • Your tasks — My queue (everything the role can act on, homeTasks.js)
+//     and Assigned to me (close items with the person's name on them).
+// Layout from the benchmark in docs/research/command-center.
 
-function primaryRoleLabel(roleKeys = []) {
-  const names = roleKeys.map((k) => ROLES.find((r) => r.key === k)?.name || k);
-  if (names.length === 0) return "No role";
-  if (names.length === 1) return names[0];
-  return `${names[0]} +${names.length - 1}`;
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ── Close progress ────────────────────────────────────────────────────────
+// Six checks, each said in plain words: what's left, or that it's done.
+// Blocking checks first, done checks last.
+function closeChecks(reconOverlay) {
+  const byId = Object.fromEntries(computeGates().map((g) => [g.id, g]));
+  const recon = computeReconciliation();
+  const subOff = [recon.a, recon.b].filter((x) => !x.withinThreshold).length;
+  const bank = computeBankRecon(reconOverlay);
+  const g = (id) => ({ left: byId[id]?.openCount || 0, blocking: byId[id]?.blockerCount || 0 });
+  return [
+    { id: "bills", ...g("bills"), todo: (n) => `${plural(n, "bill")} to post`, done: "All bills posted" },
+    { id: "exc", ...g("exc"), todo: (n) => `${plural(n, "exception")} to resolve`, done: "No open exceptions" },
+    { id: "lock", ...g("lock"), todo: (n) => `${plural(n, "bill")} in a locked period`, done: "No bills in a locked period" },
+    { id: "accr", ...g("accr"), todo: (n) => `${plural(n, "accrual")} to review`, done: "Accruals reviewed" },
+    { id: "bank", left: bank.unrec, blocking: 0, todo: (n) => `${plural(n, "bank account")} to reconcile`, done: "Bank accounts reconciled" },
+    { id: "sub", left: subOff, blocking: subOff, todo: (n) => `${plural(n, "subledger")} not tying to the GL`, done: "Subledger ties to the GL" },
+  ];
 }
+
+function CloseProgress({ reconOverlay }) {
+  const checks = useMemo(() => {
+    const rank = (c) => (c.left === 0 ? 2 : c.blocking > 0 ? 0 : 1);
+    return closeChecks(reconOverlay)
+      .map((c, i) => ({ ...c, i }))
+      .sort((a, b) => rank(a) - rank(b) || a.i - b.i);
+  }, [reconOverlay]);
+  const summary = useMemo(() => computeApCloseSummary(), []);
+  const done = checks.filter((c) => c.left === 0).length;
+  const days = closeDaysToTarget();
+  const status = closeStatus({ ready: summary.ready, daysToTarget: days });
+  const when = days > 0 ? `${plural(days, "day")} left` : days === 0 ? "due today" : `${plural(Math.abs(days), "day")} late`;
+  const pct = Math.round((done / checks.length) * 100);
+
+  return (
+    <section className="cp" aria-labelledby="cp-title">
+      <header className="cp-head">
+        <h2 id="cp-title" className="cp-title">{AP_CLOSE_PERIOD_LABEL} close</h2>
+        <span className="hm-task-tag" data-tone={{ ready: "ok", late: "danger", progress: "warn" }[status.key]}>{status.text}</span>
+        <span className="cp-when">
+          Target {AP_CLOSE_TARGET_LABEL} · <span data-late={days < 0 || undefined}>{when}</span>
+        </span>
+        <NavLink to="/close" className="cp-link">Open close →</NavLink>
+      </header>
+
+      <div className="cp-progress">
+        <div className="cp-bar" role="progressbar" aria-valuemin={0} aria-valuemax={checks.length} aria-valuenow={done}
+          aria-label={`${done} of ${checks.length} checks done`}>
+          <span className="cp-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+        <span className="cp-count"><strong>{done} of {checks.length}</strong> checks done</span>
+      </div>
+
+      <ul className="cp-list">
+        {checks.map((c) => (
+          <li key={c.id} className="cp-item" data-state={c.left === 0 ? "done" : c.blocking > 0 ? "blocking" : "open"}>
+            <span className="cp-mark" aria-hidden>{c.left === 0 ? "✓" : ""}</span>
+            <span className="cp-text">{c.left === 0 ? c.done : c.todo(c.left)}</span>
+            {c.left > 0 && c.blocking > 0 && <span className="cp-flag">Blocks close</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 
 function Chevron() {
   return (
@@ -132,24 +199,25 @@ function YourTasks({ hub, mine, navigate }) {
 
   return (
     <section className="cc-sec" aria-labelledby="cct-title">
-      {/* One toolbar: whose tasks on the left, urgency filter on the right.
-          The page is only tasks, so the section title is for screen readers. */}
+      {/* The page is only tasks, so the section title is for screen readers. */}
       <h2 id="cct-title" className="cc-vh">Your tasks</h2>
-      <div className="cc-toolbar">
-        <div className="cc-tabs" role="tablist" aria-label="Whose tasks">
-          <button type="button" role="tab" aria-selected={view === "queue"} className="cc-tab" onClick={() => pick("queue")}
-            title="Everything your role can act on, most urgent first">
-            My queue <span className="cc-tab-count">{hub.tasks.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={view === "mine"} className="cc-tab" onClick={() => pick("mine")}
-            title={`${AP_CLOSE_PERIOD_LABEL} close items with your name on them`}>
-            Assigned to me <span className="cc-tab-count">{mine.length}</span>
-          </button>
-        </div>
-        {view === "queue" && hub.tasks.length > 0 && (
-          <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
-        )}
+      <div className="cc-tabs" role="tablist" aria-label="Whose tasks">
+        <button type="button" role="tab" id="cct-tab-queue" aria-controls="cct-panel" aria-selected={view === "queue"} className="cc-tab" onClick={() => pick("queue")}
+          title="Everything your role can act on, most urgent first">
+          My queue <span className="cc-tab-count">{hub.tasks.length}</span>
+        </button>
+        <button type="button" role="tab" id="cct-tab-mine" aria-controls="cct-panel" aria-selected={view === "mine"} className="cc-tab" onClick={() => pick("mine")}
+          title={`${AP_CLOSE_PERIOD_LABEL} close items with your name on them`}>
+          Assigned to me <span className="cc-tab-count">{mine.length}</span>
+        </button>
       </div>
+
+      {/* Tab content: the urgency filter belongs to My queue, so it sits
+          inside the panel, above the list. */}
+      <div className="cc-panel" role="tabpanel" id="cct-panel" aria-labelledby={view === "queue" ? "cct-tab-queue" : "cct-tab-mine"}>
+      {view === "queue" && hub.tasks.length > 0 && (
+        <Chips value={sev} onChange={(k) => { setSev(k); setShowAll(false); }} options={chipOptions} />
+      )}
 
       {list.length === 0 ? (
         view === "queue"
@@ -187,6 +255,7 @@ function YourTasks({ hub, mine, navigate }) {
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -232,13 +301,9 @@ export default function CommandCenterPage() {
         <div className="hm-body cc-dash">
           <header className="cc-head">
             <h1 className="cc-head-title">Welcome back, {firstName}</h1>
-            <span className="cc-head-meta">
-              {primaryRoleLabel(user.roleKeys)}
-              <span className="cc-sep" aria-hidden>·</span>
-              As of {formatDateEn(TODAY)}
-            </span>
           </header>
 
+          <CloseProgress reconOverlay={reconOverlay} />
           <YourTasks hub={taskHub} mine={mine} navigate={navigate} />
         </div>
       </div>

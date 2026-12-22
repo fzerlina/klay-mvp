@@ -170,6 +170,17 @@ The user asked to remove the Company close section "for now" and keep only Your 
 - **Width capped at 1040 px** so each amount sits near its label. **"Show N more"** is now the list's footer row, inside the card.
 - Header: greeting, then role · date on the line below.
 
+## 6. Close progress back, simpler (22 Dec 2026, later still)
+
+- **Header** is just the greeting. Role and date are gone.
+- **Filter chips sit inside the My queue tab's panel,** under the tab row and above the list. They're no longer in the tab bar.
+- **Close progress is back as one card above Your tasks,** easy to read top to bottom:
+  1. "April 2025 close", the status pill (shared `closeStatus()`), "Target 5 May 2025 · 12 days left", and "Open close →".
+  2. One plain progress bar: "1 of 6 checks done".
+  3. What's left in plain words, three per row, blocking first, done last and muted: "3 bills to post · Blocks close", "2 exceptions to resolve · Blocks close", "1 bill in a locked period", "4 accruals to review", "14 bank accounts to reconcile", "✓ Subledger ties to the GL".
+- No owners, no per-check counts in their own column, and no callout box: the list says it all.
+- **"Clear close blockers" is out of My queue again,** because the card shows the blockers. `closeTasks` stays exported in `homeTasks.js` in case the card goes.
+
 ## Sources
 
 Close: help.floqast.com articles 360002040092 (Workflow Progress, All Entities), 46447257205787 (To Do List), 360004982052 (Hard Due Dates) · docs.oracle.com NetSuite article_3203353024 and article_3205250261 (Intelligent Close Manager), section_N1455781 (Period Close Checklist) · docs.dualentry.com close-management/month-end-close-checklist · numeric.io/product/close, numeric.io/mcp-use-cases/close-pulse · blackline.com/task-management · docs.rillet.com close checklist intro.

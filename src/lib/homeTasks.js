@@ -197,9 +197,9 @@ function bankTasks(ctx) {
 }
 
 // Month-End Close — blockers holding the period (close owners: approve/post).
-// With Company close off Command Center (22 Dec 2026), this row is where the
-// close shows up on the home page.
-function closeTasks(ctx) {
+// Not in TASK_PROVIDERS while the close card is on Command Center (22 Dec
+// 2026); exported so it can come back if the card goes.
+export function closeTasks(ctx) {
   const { hasCapability } = ctx;
   const isOwner = hasCapability("ap.approve") || hasCapability("ap.post");
   if (!isOwner) return [];
@@ -212,7 +212,9 @@ function closeTasks(ctx) {
 }
 
 export const TASK_PROVIDERS = [
-  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks, closeTasks,
+  // closeTasks is off: the close card on Command Center shows the blockers
+  // (22 Dec 2026). Kept for when that card is not on the page.
+  billsTasks, paymentTasks, invoiceTasks, journalTasks, bankTasks,
 ];
 
 // Run every provider against the assembled ctx and roll the results up into the

@@ -6,25 +6,18 @@
 /* A list reads best when label and amount stay close: cap the width. */
 .cc-dash { --cc-open: #BA5A0E; max-width: 1040px; padding-top: 32px; }
 
-/* ── Header: greeting, then role and date ──────────────────────────────── */
-.cc-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 24px; }
+/* ── Header: the greeting ───────────────────────────────────────────────────────────────────────────── */
+.cc-head { margin-bottom: 20px; }
 .cc-head-title {
   margin: 0; font-family: var(--font-heading); font-size: 24px; line-height: 32px; font-weight: 400;
   color: var(--color-text-primary);
 }
-.cc-head-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
-.cc-sep { color: var(--color-text-disabled); }
 
-/* ── Toolbar: tabs left, chips right, one rule under both ──────────────── */
 .cc-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.cc-toolbar {
-  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  margin-bottom: 16px; border-bottom: 1px solid var(--color-border-default);
-}
-.cc-toolbar .cc-chips { margin: 0 0 8px; }
 
-/* ── Whose tasks: underline tabs (storybook spec) ──────────────────────── */
-.cc-tabs { display: flex; gap: 16px; margin-bottom: -1px; }
+/* ── Whose tasks: underline tabs (storybook spec), rule under the row ──── */
+.cc-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--color-border-default); margin-bottom: 16px; }
+.cc-tab { margin-bottom: -1px; }
 .cc-tab {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 2px 4px 0;
   background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
@@ -39,7 +32,8 @@
 .cc-tab[aria-selected="true"] .cc-tab-count { color: #FDF3E0; background: var(--color-brand, #B83D08); }
 
 /* ── Urgency filter chips (storybook chip) ─────────────────────────────── */
-.cc-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Inside the My queue panel, above the list. */
+.cc-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .cc-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 4px 10px;
   border-radius: 999px; border: 1px solid var(--color-border-default); background: var(--color-surface-raised);
@@ -95,12 +89,62 @@
 
 /* ── Narrow screens ────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
-  .cc-toolbar { flex-direction: column; align-items: stretch; border-bottom: 0; }
-  .cc-tabs { border-bottom: 1px solid var(--color-border-default); margin-bottom: 0; }
-  .cc-toolbar .cc-chips { margin: 0; }
   .cc-row { grid-template-columns: 3px 40px minmax(0, 1fr) 16px; gap: 10px; }
   .cc-row[data-nocount] { grid-template-columns: 3px minmax(0, 1fr) 16px; }
   .cc-row-amt { display: none; }
   .cc-row-lbl-line { flex-wrap: wrap; row-gap: 2px; }
   .cc-row-lbl, .cc-row-sub { white-space: normal; }
+}
+
+/* ── Close progress — one card above Your tasks (22 Dec 2026) ──────────── */
+/* Read top to bottom: which close and how it stands, a bar, then what's
+   left in plain words. Blocking items first, done items last and muted. */
+.cp {
+  margin-bottom: 32px; padding: 18px 20px 16px;
+  background: var(--color-surface-raised); border: 1px solid var(--color-border-default); border-radius: 14px;
+}
+.cp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cp-title {
+  margin: 0; font-family: var(--font-heading); font-size: 18px; line-height: 26px; font-weight: 400;
+  color: var(--color-text-primary);
+}
+.hm-task-tag[data-tone="ok"] { color: var(--color-success-text); background: var(--color-success-surface); }
+.cp-when { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); }
+.cp-when [data-late] { color: var(--color-danger-text); font-weight: 600; }
+.cp-link {
+  margin-left: auto; font-size: 12px; line-height: 20px; font-weight: 500;
+  color: var(--color-action); text-decoration: none; white-space: nowrap;
+}
+.cp-link:hover { color: var(--color-action-hover); }
+
+.cp-progress { display: flex; align-items: center; gap: 12px; margin: 14px 0 14px; }
+.cp-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--color-border-default); overflow: hidden; }
+.cp-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--color-success-text); }
+.cp-count { font-size: 12px; line-height: 20px; color: var(--color-text-tertiary); white-space: nowrap; }
+.cp-count strong { color: var(--color-text-primary); font-weight: 600; }
+
+.cp-list {
+  list-style: none; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--color-border-default);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px;
+}
+.cp-item { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 22px; color: var(--color-text-primary); }
+.cp-mark {
+  flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; line-height: 1; font-weight: 700;
+  border: 2px solid var(--cc-open);
+}
+.cp-item[data-state="blocking"] .cp-mark { border-color: var(--color-danger-text); }
+.cp-item[data-state="done"] { color: var(--color-text-tertiary); }
+.cp-item[data-state="done"] .cp-mark { border-color: var(--color-success-text); background: var(--color-success-text); color: #fff; }
+.cp-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-flag { flex-shrink: 0; font-size: 10px; line-height: 16px; font-weight: 600; color: var(--color-danger-text); }
+
+@media (max-width: 960px) {
+  .cp-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .cp-list { grid-template-columns: minmax(0, 1fr); }
+  .cp-link { margin-left: 0; flex-basis: 100%; }
+  .cp-text { white-space: normal; }
 }
