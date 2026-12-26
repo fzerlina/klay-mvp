@@ -20,7 +20,7 @@ export function NoAccess({ moduleKey, title, body }) {
           {body || (
             <>
               You're viewing as <strong>{user.name}</strong>, who doesn't have permission for the
-              {" "}{moduleLabel} module. Switch persona from the profile menu, or head back to a page you can open.
+              {" "}{moduleLabel} module. Shift+click the profile menu to switch persona, or head back to a page you can open.
             </>
           )}
         </p>
