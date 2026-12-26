@@ -114,15 +114,22 @@ function Notifications() {
   );
 }
 
-// User menu (Storybook "Shell / User Menu — pill"). In the prototype it switches
-// the demo persona, which re-runs every can()/level() gate in the app.
+// User menu (Storybook "Shell / User Menu — pill"). A click opens the product
+// menu: Logout only, styled as production's UserMenu. The prototype has no login
+// screen, so Logout just closes the menu. Shift+click opens the demo persona
+// switcher instead, which re-runs every can()/level() gate in the app.
 function UserMenu() {
   const { user, setUserId } = useCurrentUser();
   const [open, setOpen] = useState(false);
+  const [demo, setDemo] = useState(false);
   const ref = useOutsideClose(open, setOpen);
+  const toggle = (e) => {
+    setDemo(e.shiftKey);
+    setOpen((o) => !o);
+  };
   return (
     <div className="gh-user-wrap" ref={ref}>
-      <button type="button" className={`gh-user${open ? " open" : ""}`} onClick={() => setOpen((o) => !o)}
+      <button type="button" className={`gh-user${open ? " open" : ""}`} onClick={toggle}
         aria-haspopup="menu" aria-expanded={open}>
         <span className="gh-av">{initials(user.name)}</span>
         <span className="gh-user-id">
@@ -131,7 +138,15 @@ function UserMenu() {
         </span>
         <svg className="gh-caret" viewBox="0 0 12 12" aria-hidden><polyline points="3 5 6 8 9 5" /></svg>
       </button>
-      {open && (
+      {open && !demo && (
+        <div className="gh-menu gh-menu-account" role="menu">
+          <button type="button" role="menuitem" className="gh-logout" onClick={() => setOpen(false)}>
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M9 7.5C9.3 4 11.1 2.5 15 2.5h.2c4.3 0 6 1.7 6 6v7c0 4.3-1.7 6-6 6H15c-3.9 0-5.7-1.5-6-4.9" /><path d="M15 12H3.6M5.9 8.6 2.5 12l3.4 3.4" /></svg>
+            Logout
+          </button>
+        </div>
+      )}
+      {open && demo && (
         <div className="gh-menu" role="menu">
           <div className="gh-menu-hdr">Viewing as</div>
           {PERSONAS.map((p) => (
